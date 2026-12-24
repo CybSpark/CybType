@@ -31,6 +31,7 @@ cl %FLAGS% control.cpp rules.cpp personal_config.cpp /Fe:dist\CybTypeControl.exe
 cl %FLAGS% probe.cpp rules.cpp personal_config.cpp /Fe:dist\CybTypeTsfProbe.exe /link "%RUSTLIB%" %RUST_SYSTEM% user32.lib shell32.lib ole32.lib uuid.lib advapi32.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% com_smoke.cpp /Fe:dist\com_smoke.exe /link ole32.lib uuid.lib advapi32.lib || exit /b 1
 dist\com_smoke.exe "%CD%\dist\CybTypeTsf.dll" || exit /b 1
+cl %FLAGS% installer_check.cpp /Fe:dist\installer_check.exe /link ole32.lib oleaut32.lib uuid.lib user32.lib || exit /b 1
 if /I "%~1"=="diagnostics" (
   cl %FLAGS% notepad_acceptance.cpp /Fe:dist\notepad_acceptance.exe /link ole32.lib user32.lib uuid.lib || exit /b 1
 )

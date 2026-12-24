@@ -1,0 +1,172 @@
+; CybType developer preview: one x64 Windows installer, both TSF bitnesses.
+; Inno Setup 6.7+; inputs are the repo's previously built DLLs and panel.
+#define PreviewVersion "0.2.0-preview"
+#define ClsidKey "Software\Classes\CLSID\{{8e0358c4-5979-46f1-b021-0e4822151071}"
+[Setup]
+AppId={{B1E4D698-D963-4712-9A7C-6F478214CF4D}
+AppName=CybType (Developer Preview)
+AppVersion={#PreviewVersion}
+AppPublisher=CybSpark
+AppPublisherURL=https://github.com/CybSpark/CybType
+DefaultDirName={autopf}\CybSpark\CybTypePreview
+DefaultGroupName=CybType Preview
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+UsePreviousAppDir=no
+UsePreviousGroup=no
+ArchitecturesAllowed=x64os
+ArchitecturesInstallIn64BitMode=x64os
+PrivilegesRequired=admin
+MinVersion=10.0.17763
+OutputDir=output
+OutputBaseFilename=CybType-Windows-x64-x86-Preview-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\x64\CybTypeControl.exe
+UninstallDisplayName=CybType (Developer Preview)
+CloseApplications=no
+RestartApplications=no
+RestartIfNeededByRun=no
+LicenseFile=..\LICENSE
+InfoBeforeFile=INSTALL-NOTICE.txt
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
+
+[Files]
+; Register profiles exactly once, in the native 64-bit view.
+; Inno logs the self-registration for rollback/removal; the x86 DLL
+; is not self-registered a second time (the TSF profiles are shared).
+Source: "..\windows\dist\CybTypeTsf.dll"; DestDir: "{app}\x64"; Flags: ignoreversion regserver 64bit
+Source: "..\windows\dist\CybTypeControl.exe"; DestDir: "{app}\x64"; Flags: ignoreversion
+Source: "..\windows\dist\CybTypeTsfProbe.exe"; DestDir: "{app}\x64"; Flags: ignoreversion
+Source: "..\CybType.html"; DestDir: "{app}\x64"; Flags: ignoreversion
+Source: "..\windows\dist\x86\CybTypeTsf.dll"; DestDir: "{app}\x86"; Flags: ignoreversion
+Source: "..\windows\dist\x86\CybTypeTsfProbe.exe"; DestDir: "{app}\x86"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\windows\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\windows\README-x86.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\windows\WORD-ACCEPTANCE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "INSTALL-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "rust-notices\*"; DestDir: "{app}\rust-notices"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Registry]
+; Exact owned CLSID in the 32-bit registry view. No other COM keys changed.
+Root: HKLM32; Subkey: "{#ClsidKey}"; ValueType: string; ValueName: ""; ValueData: "CybType Text Service (Preview)"; Flags: uninsdeletekey
+Root: HKLM32; Subkey: "{#ClsidKey}\InprocServer32"; ValueType: string; ValueName: ""; ValueData: "{app}\x86\CybTypeTsf.dll"
+Root: HKLM32; Subkey: "{#ClsidKey}\InprocServer32"; ValueType: string; ValueName: "ThreadingModel"; ValueData: "Apartment"
+
+[Icons]
+Name: "{group}\CybType Control Panel"; Filename: "{app}\x64\CybTypeControl.exe"
+Name: "{group}\Uninstall CybType Preview"; Filename: "{uninstallexe}"
+
+[Code]
+const
+  ClsidRegistry = 'Software\Classes\CLSID\{8e0358c4-5979-46f1-b021-0e4822151071}';
+  ControlEvent = 'Local\CybSpark.CybType.PermitPreview.v1';
+  ReparsePoint = $400;
+  NoAttributes = $FFFFFFFF;
+
+function OpenEventW(Access: Cardinal; Inherit: Boolean; Name: string): THandle;
+  external 'OpenEventW@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean;
+  external 'CloseHandle@kernel32.dll stdcall';
+function GetFileAttributesW(Path: string): Cardinal;
+  external 'GetFileAttributesW@kernel32.dll stdcall';
+
+procedure ErrorNotice(const MessageText: string);
+begin
+  SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);
+end;
+
+function PanelOpen: Boolean;
+var H: THandle;
+begin
+  H := OpenEventW($00100000, False, ControlEvent);
+  Result := H <> 0;
+  if Result then CloseHandle(H);
+end;
+
+function ExistingRegistration: Boolean;
+begin
+  Result := RegKeyExists(HKLM64, ClsidRegistry) or
+            RegKeyExists(HKLM32, ClsidRegistry) or
+            RegKeyExists(HKCU64, ClsidRegistry) or
+            RegKeyExists(HKCU32, ClsidRegistry);
+end;
+
+function IsReparse(const Path: string): Boolean;
+var A: Cardinal;
+begin
+  A := GetFileAttributesW(Path);
+  Result := (A <> NoAttributes) and ((A and ReparsePoint) <> 0);
+end;
+
+function InitializeSetup: Boolean;
+begin
+  Result := False;
+  if PanelOpen then begin
+    ErrorNotice('Close the CybType panel and select a standard keyboard before installing.');
+    Exit;
+  end;
+  if ExistingRegistration then begin
+    ErrorNotice('A CybType COM registration already exists. Uninstall or unregister that preview first. This installer will not overwrite it.');
+    Exit;
+  end;
+  Result := True;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): string;
+var Expected, Parent: string;
+begin
+  Result := '';
+  Expected := ExpandConstant('{autopf}\CybSpark\CybTypePreview');
+  Parent := ExpandConstant('{autopf}\CybSpark');
+  if CompareText(ExpandConstant('{app}'), Expected) <> 0 then begin
+    Result := 'Installation must use the protected default Program Files directory.';
+    Exit;
+  end;
+  if IsReparse(ExpandConstant('{autopf}')) or IsReparse(Parent) or IsReparse(Expected) then begin
+    Result := 'Reparse-point installation directories are not supported.';
+    Exit;
+  end;
+  if DirExists(Expected) or FileExists(Expected) then begin
+    Result := 'The installation directory already exists. Cleanly remove the previous preview before retrying.';
+    Exit;
+  end;
+  if ExistingRegistration or PanelOpen then
+    Result := 'A conflicting registration or running control panel appeared. Setup must stop.';
+end;
+
+function OwnedPath(Root: Integer; const Expected: string): Boolean;
+var Registered: string;
+begin
+  Result := RegQueryStringValue(Root, ClsidRegistry + '\InprocServer32', '', Registered) and
+            (CompareText(Registered, Expected) = 0);
+end;
+
+function InitializeUninstall: Boolean;
+begin
+  Result := False;
+  if PanelOpen then begin
+    ErrorNotice('Close the CybType control panel and select a standard keyboard before uninstalling.');
+    Exit;
+  end;
+  if RegKeyExists(HKCU64, ClsidRegistry) or RegKeyExists(HKCU32, ClsidRegistry) then begin
+    ErrorNotice('A per-user CybType COM registration exists. Remove the conflicting manual preview first.');
+    Exit;
+  end;
+  if not OwnedPath(HKLM64, ExpandConstant('{app}\x64\CybTypeTsf.dll')) or
+     not OwnedPath(HKLM32, ExpandConstant('{app}\x86\CybTypeTsf.dll')) then begin
+    ErrorNotice('Registered components differ from this installation. No registry keys or files were removed.');
+    Exit;
+  end;
+  if IsReparse(ExpandConstant('{app}')) or IsReparse(ExpandConstant('{app}\x64')) or
+     IsReparse(ExpandConstant('{app}\x86')) then begin
+    ErrorNotice('Unexpected directory link detected. Uninstall stopped without changes.');
+    Exit;
+  end;
+  Result := True;
+end;

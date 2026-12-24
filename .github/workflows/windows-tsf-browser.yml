@@ -1,0 +1,46 @@
+name: Windows TSF real browser acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'rust-core/**'
+      - '.github/workflows/windows-tsf-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: windows\build.cmd diagnostics
+        shell: cmd
+      - run: windows\build-browser-test.cmd
+        shell: cmd
+      - name: Test only new isolated browser profiles and synthetic local text
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          $dll = (Resolve-Path windows/dist/CybTypeTsf.dll).Path
+          $reg = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
+          $r = Start-Process -FilePath $reg -ArgumentList @('/s', ('"' + $dll + '"')) -PassThru -Wait
+          if ($r.ExitCode -ne 0) { throw "Browser test registration failed: $($r.ExitCode)" }
+          try {
+            node windows/browser_acceptance.mjs
+            if ($LASTEXITCODE -ne 0) { throw "Browser acceptance failed: $LASTEXITCODE" }
+            if (-not (Test-Path browser-acceptance.json)) { throw 'Browser acceptance report missing' }
+          } finally {
+            $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
+            if ($u.ExitCode -ne 0) { throw "Browser test cleanup failed: $($u.ExitCode)" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CybType-real-browser-acceptance
+          path: browser-acceptance.json
+          if-no-files-found: warn

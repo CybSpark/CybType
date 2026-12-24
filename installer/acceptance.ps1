@@ -1,0 +1,166 @@
+param([Parameter(Mandatory=$true)][string]$SetupPath)
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -ne 'true') { throw 'CI-only acceptance; not for a normal computer.' }
+$SetupPath = (Resolve-Path -LiteralPath $SetupPath).Path
+$base = Join-Path $env:ProgramFiles 'CybSpark\CybTypePreview'
+$key = 'SOFTWARE\Classes\CLSID\{8e0358c4-5979-46f1-b021-0e4822151071}'
+$check64 = (Resolve-Path windows/dist/installer_check.exe).Path
+$check32 = (Resolve-Path windows/dist/x86/installer_check.exe).Path
+$rawProbe = (Resolve-Path windows/dist/CybTypeTsfProbe.exe).Path
+$logs = Join-Path (Get-Location) 'installer-results'
+New-Item -ItemType Directory -Force $logs | Out-Null
+Start-Transcript -Path (Join-Path $logs 'acceptance.txt') -Force
+$installed = $false
+$personal = $null
+$personalHash = $null
+
+function Open-Machine([Microsoft.Win32.RegistryView]$View) {
+    return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,$View)
+}
+function Read-Registration([Microsoft.Win32.RegistryView]$View) {
+    $b = Open-Machine $View
+    try {
+        $k = $b.OpenSubKey("$key\InprocServer32")
+        if (!$k) { return $null }
+        try { return @{ Path=$k.GetValue(''); Threading=$k.GetValue('ThreadingModel') } } finally { $k.Dispose() }
+    } finally { $b.Dispose() }
+}
+function Assert-Clean {
+    foreach ($v in 'Registry64','Registry32') {
+        $b=Open-Machine $v
+        try {
+            $k=$b.OpenSubKey($key)
+            if($k) { $k.Dispose(); throw "Owned CLSID already exists in $v." }
+        } finally { $b.Dispose() }
+    }
+    if(Test-Path -LiteralPath $base){throw 'Expected fresh protected installer directory, existing directory not touched.'}
+}
+function Run-Process([string]$Exe,[string[]]$Arguments,[int]$TimeoutMs=90000) {
+    $p=Start-Process -FilePath $Exe -ArgumentList $Arguments -PassThru
+    if (!$p.WaitForExit($TimeoutMs)) { $p.Kill(); throw "Timed out: $Exe" }
+    return $p.ExitCode
+}
+function Require-Exit([string]$Exe,[string[]]$Arguments,[int]$TimeoutMs=90000) {
+    $code=Run-Process $Exe $Arguments $TimeoutMs
+    if($code -ne 0){throw "Unexpected exit $code from $Exe"}
+}
+function Test-Registered {
+    foreach($arch in @('x64','x86')) {
+        $view=if($arch -eq 'x64'){'Registry64'}else{'Registry32'}
+        $entry=Read-Registration $view
+        $expected=Join-Path $base "$arch\CybTypeTsf.dll"
+        if(!$entry -or $entry.Path -ne $expected -or $entry.Threading -ne 'Apartment' -or !(Test-Path -LiteralPath $expected)){
+            throw "Incorrect $arch COM registration."
+        }
+        Write-Host "PASS: $arch registry view points to own installed DLL."
+    }
+    & $check64 --registered
+    if($LASTEXITCODE -ne 0){throw 'x64 registered class/profile check failed.'}
+    & $check32 --registered
+    if($LASTEXITCODE -ne 0){throw 'x86 registered class/profile check failed.'}
+}
+function Invoke-InstalledProbe([string]$Arch) {
+    Remove-Item -LiteralPath 'ui-acceptance.txt' -ErrorAction SilentlyContinue
+    $binary=Join-Path $base "$Arch\CybTypeTsfProbe.exe"
+    $rc=Run-Process $binary @('--acceptance') 90000
+    if(Test-Path 'ui-acceptance.txt'){
+        Copy-Item 'ui-acceptance.txt' (Join-Path $logs "$Arch-ui-acceptance.txt")
+        Get-Content 'ui-acceptance.txt'
+    }
+    if($rc -ne 0){throw "$Arch installed actual input test failed or was skipped: $rc"}
+    if(!(Test-Path 'ui-acceptance.txt')){throw "Missing $Arch acceptance report."}
+    Write-Host "PASS: actual input using installed $Arch profile/module."
+}
+function Standard-Keyboard {
+    & $check64 --standard-input
+    if($LASTEXITCODE -ne 0){throw 'Could not positively select a standard US keyboard before removal.'}
+}
+function Remove-Preview {
+    Standard-Keyboard
+    $uninstaller=Join-Path $base 'unins000.exe'
+    if(!(Test-Path -LiteralPath $uninstaller -PathType Leaf)){throw 'Exact uninstaller is absent.'}
+    Require-Exit $uninstaller @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + (Join-Path $logs 'remove.log') + '"'))
+    $script:installed=$false
+    foreach($view in 'Registry64','Registry32'){
+        $b=Open-Machine $view
+        try{
+            $k=$b.OpenSubKey($key)
+            if($k){$k.Dispose();throw "Registration remains in $view after uninstall."}
+        }finally{$b.Dispose()}
+    }
+    foreach($file in 'x64\CybTypeTsf.dll','x86\CybTypeTsf.dll','x64\CybTypeControl.exe','unins000.exe'){
+        if(Test-Path -LiteralPath (Join-Path $base $file)){throw "Installed file remains: $file"}
+    }
+    & $check64 --absent
+    if($LASTEXITCODE -ne 0){throw 'x64 COM or language registration remains after uninstall.'}
+    & $check32 --absent
+    if($LASTEXITCODE -ne 0){throw 'x86 COM or language registration remains after uninstall.'}
+    Write-Host 'PASS: both registry views, language profiles and installed binaries removed.'
+}
+try {
+    Assert-Clean
+    $defaultSupported = $null -ne (Get-Command Get-WinDefaultInputMethodOverride -ErrorAction SilentlyContinue)
+    if($defaultSupported){$before=(Get-WinDefaultInputMethodOverride | ConvertTo-Json -Compress -Depth 4)}
+    # Refuse a pre-existing, deliberately created own-CLSID fixture.
+    $fixture = Open-Machine 'Registry32'
+    $fixtureKey=$fixture.CreateSubKey($key)
+    try{
+        $fixtureKey.SetValue('', 'CYBTYPE_SYNTHETIC_CONFLICT')
+        $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'conflict.log') + '"'))
+        if($rc -eq 0 -or $fixtureKey.GetValue('') -ne 'CYBTYPE_SYNTHETIC_CONFLICT' -or (Test-Path -LiteralPath $base)){
+            throw 'Installer did not preserve the synthetic pre-existing registration.'
+        }
+        Write-Host 'PASS: setup refused the conflicting existing registration without modifying it.'
+    }finally{
+        $same=$fixtureKey.GetValue('') -eq 'CYBTYPE_SYNTHETIC_CONFLICT'
+        $fixtureKey.Dispose()
+        if($same){$fixture.DeleteSubKeyTree($key,$false)}
+        $fixture.Dispose()
+    }
+    Assert-Clean
+    Require-Exit $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'install.log') + '"'))
+    $installed=$true
+    Test-Registered
+    if($defaultSupported -and (Get-WinDefaultInputMethodOverride | ConvertTo-Json -Compress -Depth 4) -ne $before){
+        throw 'Installer changed the Windows default input method override.'
+    }
+    Invoke-InstalledProbe 'x64'
+    Invoke-InstalledProbe 'x86'
+
+    # A user-authored synthetic dictionary must survive removal. No real file is overwritten.
+    $personal=Join-Path $env:LOCALAPPDATA 'CybSpark\CybType\personal.txt'
+    if(Test-Path -LiteralPath $personal){throw 'Unexpected existing settings file; not overwritten.'}
+    New-Item -ItemType Directory -Path (Split-Path $personal) -Force | Out-Null
+    [System.IO.File]::WriteAllText($personal,("# Synthetic preservation test only" + [Environment]::NewLine),[System.Text.UTF8Encoding]::new($false))
+    $personalHash=(Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash
+    Remove-Preview
+    if(!(Test-Path -LiteralPath $personal) -or (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $personalHash){
+        throw 'Uninstall did not preserve the synthetic personal dictionary.'
+    }
+    Write-Host 'PASS: uninstall preserved user settings.'
+    if($defaultSupported -and (Get-WinDefaultInputMethodOverride | ConvertTo-Json -Compress -Depth 4) -ne $before){
+        throw 'Install/uninstall changed the Windows default input method override.'
+    }
+
+    $rc=Run-Process $rawProbe @('--post-uninstall') 60000
+    if(Test-Path 'post-uninstall.txt'){
+        Copy-Item 'post-uninstall.txt' (Join-Path $logs 'post-uninstall.txt')
+        Get-Content 'post-uninstall.txt'
+    }
+    if($rc -ne 0){throw "Ordinary typing after uninstall not verified: $rc"}
+    Write-Host 'PASS: installer dual-architecture lifecycle and normal Windows typing after uninstall.'
+} finally {
+    if($installed){
+        try{
+            # Never remove an unexpected registration manually.
+            $a=Read-Registration 'Registry64';$b=Read-Registration 'Registry32'
+            if($a -and $b -and $a.Path -eq (Join-Path $base 'x64\CybTypeTsf.dll') -and $b.Path -eq (Join-Path $base 'x86\CybTypeTsf.dll')){
+                Remove-Preview
+            }
+        }catch{Write-Warning "Disposable runner cleanup did not complete: $_"}
+    }
+    if($personalHash -and (Test-Path -LiteralPath $personal) -and (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -eq $personalHash){
+        Remove-Item -LiteralPath $personal
+    }
+    Stop-Transcript
+}

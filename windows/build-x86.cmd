@@ -39,6 +39,7 @@ cl %FLAGS% ..\..\control.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTy
 cl %FLAGS% ..\..\probe.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeTsfProbe.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% user32.lib shell32.lib ole32.lib uuid.lib advapi32.lib /SUBSYSTEM:WINDOWS || goto :failed
 cl %FLAGS% ..\..\com_smoke.cpp /Fe:com_smoke.exe /link /MACHINE:X86 ole32.lib uuid.lib advapi32.lib || goto :failed
 com_smoke.exe "%CD%\CybTypeTsf.dll" || goto :failed
+cl %FLAGS% ..\..\installer_check.cpp /Fe:installer_check.exe /link /MACHINE:X86 ole32.lib oleaut32.lib uuid.lib user32.lib || goto :failed
 popd
 exit /b 0
 :failed

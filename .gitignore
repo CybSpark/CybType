@@ -12,3 +12,8 @@ windows/*.obj
 windows/*.exp
 windows/*.lib
 windows/*.pdb
+
+# Installer build outputs
+installer/output/
+installer/rust-notices/
+installer-results/

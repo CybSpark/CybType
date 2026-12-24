@@ -1,0 +1,20 @@
+CybType Developer Preview — Windows x64 only
+================================================
+This unsigned developer installer installs matching x64 and x86 text service
+modules for Windows x64, plus one x64 control panel. Do not use on a production
+PC or with confidential documents. Do not disable your system security policy.
+
+No auto-start, no automatic profile selection, no network/telemetry and no
+change of the default input method. Start the control panel explicitly, then
+choose the CybType profile through Windows language settings / Win+Space.
+Enable individual experimental modes only after verifying them on a test PC.
+
+For removal: exit the control panel, switch to a standard keyboard, and close
+test editors first. The uninstaller removes only the owned COM registration
+and installed preview files; local personal rules and exclusions are preserved.
+If installed components or paths differ from the expected files, uninstall
+stops rather than deleting an unrelated registration. A restart may be needed
+if an application still has the text service loaded.
+
+Microsoft Word is an unverified, separately gated test candidate. Actual
+browser support varies by text field and its input scope.

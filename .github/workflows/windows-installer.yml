@@ -1,0 +1,59 @@
+name: Windows dual-architecture installer preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'rust-core/**'
+      - 'installer/**'
+      - 'CybType.html'
+      - '.github/workflows/windows-installer.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native x64 preview
+        shell: cmd
+        run: windows\build.cmd
+      - name: Build native x86 preview
+        shell: cmd
+        run: windows\build-x86.cmd
+      - name: Build unsigned Inno Setup installer
+        shell: pwsh
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 compiler not installed on the runner; no third-party install attempted.' }
+          (Get-Item $iscc).VersionInfo.FileVersion
+          $notices = Join-Path (rustc --print sysroot).Trim() 'share/doc/rust'
+          New-Item -ItemType Directory -Force installer/rust-notices | Out-Null
+          Get-ChildItem $notices -File | Where-Object { $_.Name -match '^(LICENSE|COPYRIGHT|NOTICE)' } | Copy-Item -Destination installer/rust-notices
+          if (!(Get-ChildItem installer/rust-notices -File)) { throw 'Runtime notices missing.' }
+          & $iscc 'installer/CybType.iss'
+          if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
+      - name: Verify install, both bitnesses, uninstall and ordinary typing on fresh hosted Windows
+        shell: pwsh
+        run: installer/acceptance.ps1 -SetupPath installer/output/CybType-Windows-x64-x86-Preview-Setup.exe
+      - name: Prepare verified installer artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item installer/output/CybType-Windows-x64-x86-Preview-Setup.exe,installer/INSTALL-NOTICE.txt,LICENSE package
+          $hash=(Get-FileHash package/CybType-Windows-x64-x86-Preview-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          Get-Content package/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CybType-Windows-Dual-Architecture-Installer-Preview
+          path: package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CybType-Installer-Acceptance
+          path: installer-results/
+          if-no-files-found: warn

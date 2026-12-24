@@ -115,6 +115,19 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!raw_field(normal))return report(12,"FAIL: pause did not preserve input in unlisted process.");
  return report(0,"PASS: opt-in real TSF input in a previously unlisted executable; correction and F8, private/default/URL fields, exact case-insensitive app exclusion, removal and pause verified.");
 }
+int post_uninstall(HWND w){
+ wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
+ if(_wcsicmp(ci,L"true")!=0)return 77;
+ std::ofstream out("post-uninstall.txt",std::ios::trunc);
+ pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
+ if(GetForegroundWindow()!=w||GetFocus()!=normal||LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(0)))!=LangEn){
+   out<<"SKIP: ordinary English editor/focus not confirmed after uninstall.\n";return 77;
+ }
+ if(!enter_test(w)||!equals(normal,L"ghbdtn ")){
+   out<<"FAIL: ordinary typing did not pass through after uninstall.\n";return 1;
+ }
+ out<<"PASS: ordinary Windows typing unchanged after uninstall.\n";return 0;
+}
 int acceptance(HWND w){
  std::ofstream out("ui-acceptance.txt",std::ios::trunc);
  const auto report=[&](int rc,const char* message){out<<message<<"\n";out.flush();return rc;};
@@ -353,6 +366,9 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  if(arguments&&(std::wstring_view(arguments)==L"--universal-off"||std::wstring_view(arguments)==L"--universal-acceptance")){
    int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance",testPermit.h,testGlobal.h);
    DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
+ }
+ if(arguments&&std::wstring_view(arguments)==L"--post-uninstall"){
+   int rc=post_uninstall(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
  }
  if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;}
  MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return static_cast<int>(msg.wParam);
