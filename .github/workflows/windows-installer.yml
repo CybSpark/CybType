@@ -36,13 +36,40 @@ jobs:
         run: |
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
           if (!(Test-Path -LiteralPath $iscc -PathType Leaf)) { throw 'Inno Setup 6 compiler not installed on the runner; no third-party install attempted.' }
-          (Get-Item $iscc).VersionInfo.FileVersion
           $notices = Join-Path (rustc --print sysroot).Trim() 'share/doc/rust'
           New-Item -ItemType Directory -Force installer/rust-notices | Out-Null
           Get-ChildItem $notices -File | Where-Object { $_.Name -match '^(LICENSE|COPYRIGHT|NOTICE)' } | Copy-Item -Destination installer/rust-notices
           if (!(Get-ChildItem installer/rust-notices -File)) { throw 'Runtime notices missing.' }
-          & $iscc 'installer/CybType.iss'
+          & $iscc 'installer/CybType.iss' | Tee-Object -FilePath installer-compiler.log
           if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
+          $versionLine = @(Select-String -Path installer-compiler.log -Pattern '^\s*Compiler engine version: Inno Setup ([0-9.]+)\s*
+      - name: Verify install, both bitnesses, uninstall and ordinary typing on fresh hosted Windows
+        shell: pwsh
+        run: installer/acceptance.ps1 -SetupPath installer/output/CybType-Windows-x64-x86-Preview-Setup.exe
+      - name: Prepare verified installer artifact
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item installer/output/CybType-Windows-x64-x86-Preview-Setup.exe,installer/INSTALL-NOTICE.txt,LICENSE package
+          $hash=(Get-FileHash package/CybType-Windows-x64-x86-Preview-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          Get-Content package/SHA256SUMS.txt
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
+          @("source_commit=$env:GITHUB_SHA", "run_id=$env:GITHUB_RUN_ID", "run_attempt=$env:GITHUB_RUN_ATTEMPT", "runner_os=$env:RUNNER_OS", "runner_arch=$env:RUNNER_ARCH", "image_os=$env:ImageOS", "image_version=$env:ImageVersion", (rustc --version), (cargo --version), "Inno Setup $((Get-Content installer-compiler-version.txt -Raw).Trim())", "inno_compiler_sha256=$((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant())") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-Windows-Dual-Architecture-Installer-Preview
+          path: package/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CybType-Installer-Acceptance
+          path: installer-results/
+          if-no-files-found: warn
+)
+          if ($versionLine.Count -ne 1) { throw 'Inno compiler version not uniquely reported by actual build' }
+          $versionLine[0].Matches[0].Groups[1].Value | Set-Content -Encoding ascii installer-compiler-version.txt
       - name: Verify install, both bitnesses, uninstall and ordinary typing on fresh hosted Windows
         shell: pwsh
         run: installer/acceptance.ps1 -SetupPath installer/output/CybType-Windows-x64-x86-Preview-Setup.exe
