@@ -63,19 +63,30 @@ bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowT
 // A separately named executable, NOT in the old process allowlist.
 // The fixture exercises real TSF key delivery in an arbitrary ordinary
 // application and verifies that application identity alone is insufficient.
-int universal_acceptance(HWND w,bool universal){
+int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  std::ofstream out(universal?"universal-acceptance.txt":"universal-off.txt",std::ios::trunc);
- const auto report=[&](int rc,const char* text){out<<text<<"\n";out.flush();return rc;};
+ const auto report=[&](int rc,const char* text){
+   out<<text<<"\n";
+#ifdef CYBTYPE_TEST_DIAGNOSTICS
+   HMODULE dll=GetModuleHandleW(L"CybTypeTsf.dll");
+   if(dll){
+     using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
+     auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
+     unsigned v[64]{};unsigned n=f?f(v,64):0;
+     const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo"};
+     for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<v[k]<<" ";
+     out<<"\n";
+   }else out<<"TSF DLL not loaded.\n";
+#endif
+   out.flush();return rc;
+ };
  wchar_t ci[16]{},path[MAX_PATH]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);GetModuleFileNameW(nullptr,path,MAX_PATH);
  auto name=wcsrchr(path,L'\\');name=name?name+1:path;
  if(_wcsicmp(ci,L"true")!=0||_wcsicmp(name,L"CybTypeGenericProbe.exe")!=0)return report(77,"SKIP: only the separate synthetic executable on disposable CI.");
  if(!scope_initialized||!extra_scopes)return report(77,"SKIP: explicit probe scopes unavailable.");
  pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
  if(GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: no interactive foreground.");
- HANDLE permit=cybtype::create_control_event(),global=cybtype::create_universal_event();
- if(!permit||!global){if(permit)CloseHandle(permit);if(global)CloseHandle(global);return report(1,"FAIL: session permission unavailable.");}
- struct EventGuard{HANDLE h;~EventGuard(){cybtype::set_enabled(h,false);CloseHandle(h);}} pg{permit},gg{global};
- if(cybtype::universal_mode()||!cybtype::set_enabled(permit,true)||!cybtype::set_enabled(global,universal))return report(2,"FAIL: universal mode did not default off.");
+ if(!permit||!global||!cybtype::enabled()||cybtype::universal_mode()!=universal)return report(2,"FAIL: session opt-in/off not established before TSF activation.");
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
  if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
@@ -83,7 +94,8 @@ int universal_acceptance(HWND w,bool universal){
  if(FAILED(hr)||active.clsid!=CLSID_CybType||GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: actual TSF profile/focus unavailable.");
  if(!enter_test(w))return report(77,"SKIP: synthetic input not delivered.");
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
- if(!equals(normal,L"привет ")||!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process correction/undo failed.");
+ if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
+ if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
  auto raw_field=[&](HWND field){SetWindowTextW(field,L"");SetFocus(field);pump(250);return GetFocus()==field&&enter_test(w)&&equals(field,L"ghbdtn ");};
  if(!raw_field(password)||!raw_field(default_field)||!raw_field(url_field))
    return report(5,"FAIL: masked, ambiguous IS_DEFAULT or URL field was not passed through.");
@@ -314,6 +326,17 @@ int acceptance(HWND w){
 }
 }
 int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
+ const std::wstring_view arg=arguments?arguments:L"";
+ const bool generic_test=arg==L"--universal-off"||arg==L"--universal-acceptance";
+ struct TestEvent{HANDLE h=nullptr;~TestEvent(){if(h){cybtype::set_enabled(h,false);CloseHandle(h);}}} testPermit,testGlobal;
+ if(generic_test){
+   wchar_t ci[16]{},path[MAX_PATH]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);GetModuleFileNameW(nullptr,path,MAX_PATH);
+   auto name=wcsrchr(path,L'\\');name=name?name+1:path;
+   if(_wcsicmp(ci,L"true")!=0||_wcsicmp(name,L"CybTypeGenericProbe.exe")!=0)return 77;
+   testPermit.h=cybtype::create_control_event();testGlobal.h=cybtype::create_universal_event();
+   if(!testPermit.h||!testGlobal.h||cybtype::universal_mode()||
+      !cybtype::set_enabled(testPermit.h,true)||!cybtype::set_enabled(testGlobal.h,arg==L"--universal-acceptance"))return 2;
+ }
  const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(init))return 1;
  HMODULE rich=LoadLibraryExW(L"msftedit.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -328,7 +351,7 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  if(!w){CoUninitialize();return 3;}
  ShowWindow(w,n);SetFocus(normal);
  if(arguments&&(std::wstring_view(arguments)==L"--universal-off"||std::wstring_view(arguments)==L"--universal-acceptance")){
-   int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance");
+   int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance",testPermit.h,testGlobal.h);
    DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
  }
  if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;}
