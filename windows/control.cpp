@@ -209,7 +209,7 @@ void open_journal(HWND owner){
 }
 LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
- case WM_CREATE:
+ case WM_CREATE:{
    HWND title=add(hwnd,L"STATIC",L"CybType",0,18,16,450,30);
    if(headingFont)SendMessageW(title,WM_SETFONT,reinterpret_cast<WPARAM>(headingFont),TRUE);
    status=add(hwnd,L"STATIC",L"",0,18,54,455,40);
@@ -231,7 +231,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,486,459,35,IdExit);
    nid.cbSize=sizeof(nid);nid.hWnd=hwnd;nid.uID=1;nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;nid.uCallbackMessage=TrayMsg;
    nid.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(nid.szTip,L"CybType");
-   tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;refresh();return 0;
+   tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;refresh();return 0;}
  case WM_CTLCOLORSTATIC:
    SetTextColor(reinterpret_cast<HDC>(wp),Ink);SetBkMode(reinterpret_cast<HDC>(wp),TRANSPARENT);
    return reinterpret_cast<LRESULT>(background);
