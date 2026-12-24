@@ -87,3 +87,11 @@ The separate [browser acceptance workflow](.github/workflows/windows-tsf-browser
 opens newly created local synthetic pages in isolated browser profiles. A
 PASS_THROUGH_ONLY or SKIP_NOT_VERIFIED report is not evidence that corrections work
 in that browser. Unsupported/unknown input scopes remain passive.
+
+## Screenshots
+
+Actual browser editor and isolated Windows control-panel captures from automated tests.
+
+![CybType editor](docs/editor.webp)
+
+![CybType Windows control panel](docs/control-panel.png)
