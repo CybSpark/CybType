@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <initguid.h>
 #include <msctf.h>
 #include <inputscope.h>
 #include <oleauto.h>
