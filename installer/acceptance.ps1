@@ -121,6 +121,19 @@ function Remove-Preview {
     $uninstaller=Join-Path $base 'unins000.exe'
     if(!(Test-Path -LiteralPath $uninstaller -PathType Leaf)){throw 'Exact uninstaller is absent.'}
     Require-Exit $uninstaller @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/LOG="' + (Join-Path $logs 'remove.log') + '"'))
+    # Inno's first process launches a second uninstall phase. Wait until
+    # its exact log is closed and successful before checking queued files.
+    $rawLog=$null
+    for($i=0;$i -lt 60;$i++){
+        try{
+            $candidate=[System.IO.File]::ReadAllText((Join-Path $logs 'remove.log'))
+            if($candidate -match 'Uninstallation process succeeded\.' -and $candidate -match 'Log closed\.'){
+                $rawLog=$candidate;break
+            }
+        }catch [System.IO.IOException]{}
+        Start-Sleep -Milliseconds 250
+    }
+    if(!$rawLog){throw 'Uninstaller second phase did not report completed cleanup.'}
     $script:installed=$false
     foreach($view in 'Registry64','Registry32'){
         $b=Open-Machine $view
@@ -132,7 +145,6 @@ function Remove-Preview {
     foreach($file in 'x64\CybTypeTsf.dll','x86\CybTypeTsf.dll','x64\CybTypeControl.exe','unins000.exe'){
         $full=Join-Path $base $file
         if(Test-Path -LiteralPath $full){
-            $rawLog=[System.IO.File]::ReadAllText((Join-Path $logs 'remove.log'))
             $literal=[regex]::Escape("Deleting file: $full")
             $ownLog=$rawLog -match ("(?im)"+$literal+"[^\r\n]*\r?\n[^\r\n]*Will delete on restart\.") -and $rawLog -match 'Need to restart Windows\? Yes'
             if($file.EndsWith('CybTypeTsf.dll') -and (Is-ScheduledDelete $full)){
