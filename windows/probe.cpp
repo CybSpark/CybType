@@ -209,7 +209,12 @@ int acceptance(HWND w){
          if(!instant||!cybtype::set_enabled(instant,true)){rc=29;reason="FAIL: instant session toggle unavailable.";}
          else {
            SetFocus(normal);SetWindowTextW(normal,L"");pump(300);
-           if(!enter_test(w)||!equals(normal,L"привет ")||!active_is(LangRu,ProfileRu)){
+           bool entered=enter_test(w),word_ok=equals(normal,L"привет "),language_ok=active_is(LangRu,ProfileRu);
+           if(!entered||!word_ok||!language_ok){
+             wchar_t synthetic[128]{};int count=GetWindowTextW(normal,synthetic,128);
+             LANGID now=0;languages->GetCurrentLanguage(&now);
+             out<<"instant test: delivered="<<entered<<" word="<<word_ok<<" profile="<<language_ok<<" language="<<std::hex<<now<<" units=";
+             for(int i=0;i<count;++i)out<<static_cast<unsigned>(synthetic[i])<<" ";out<<"\n";
              rc=30;reason="FAIL: instant Space did not switch actual profile.";
            }else if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn ")||!active_is(LangEn,ProfileEn)){
              rc=31;reason="FAIL: F8 after Space did not restore exact word and prior profile.";
