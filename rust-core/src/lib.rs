@@ -54,6 +54,33 @@ impl Personal {
         self.exceptions.iter().any(|w| w == word) || self.words.iter().any(|w| w == word)
     }
 }
+pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
+
+/// Parse an explicitly user-edited UTF-8 dictionary. There is no learning
+/// from typed text and no automatic writing. Invalid lines reject the whole
+/// change and return a 1-based line number (0 for invalid encoding/size).
+pub fn parse_personal(bytes: &[u8]) -> Result<Personal, u32> {
+    if bytes.len() > MAX_CONFIG_BYTES { return Err(0); }
+    let text=std::str::from_utf8(bytes).map_err(|_|0u32)?;
+    let text=text.strip_prefix('\u{feff}').unwrap_or(text);
+    let mut personal=Personal::default();
+    for (i,line) in text.lines().enumerate() {
+        let line=line.trim();
+        if line.is_empty() || line.starts_with('#') { continue; }
+        if line.encode_utf16().count()>256 || line.chars().any(|c|c.is_control()) {
+            return Err((i+1) as u32);
+        }
+        let fields:Vec<_>=line.split('|').map(str::trim).collect();
+        let ok=match fields.as_slice(){
+            ["word"|"слово", word]=>personal.add_word(word),
+            ["exception"|"запрет", word]=>personal.add_exception(word),
+            ["shortcut"|"сокращение", key, expansion]=>personal.add_shortcut(key, expansion),
+            _=>false,
+        };
+        if !ok { return Err((i+1) as u32); }
+    }
+    Ok(personal)
+}
 fn insert_word(list: &mut Vec<String>, word: &str) -> bool {
     if !plain_word(word) || word.encode_utf16().count() > 40 {
         return false;
@@ -267,6 +294,13 @@ pub unsafe extern "C" fn cybtype_correct_utf16(
     mode: u32,
     flags: *mut u32,
 ) -> i32 {
+    // SAFETY: this wrapper passes the caller's validated ABI buffers through.
+    unsafe { correct_ffi(input,input_len,output,output_capacity,mode,flags,&Personal::default()) }
+}
+unsafe fn correct_ffi(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
+    flags:*mut u32,personal:&Personal,
+)->i32 {
     if input.is_null() || output.is_null() || flags.is_null()
         || input_len as usize > MAX_OWNED_UTF16
         || output_capacity as usize > MAX_OWNED_UTF16
@@ -281,7 +315,7 @@ pub unsafe extern "C" fn cybtype_correct_utf16(
         // SAFETY: caller provides readable aligned input per ABI contract.
         let source = unsafe { std::slice::from_raw_parts(input,input_len as usize) };
         let text = String::from_utf16(source).ok()?;
-        let corrected = correct_boundary(&text,mode,&Personal::default());
+        let corrected = correct_boundary(&text,mode,personal);
         let changed = corrected.text != text;
         let mut units = [0u16; MAX_OWNED_UTF16];
         let mut n = 0usize;
@@ -296,6 +330,87 @@ pub unsafe extern "C" fn cybtype_correct_utf16(
     let Ok(Some((units,n,bits)))=attempt else { return -1 };
     // SAFETY: caller provides writable non-overlapping aligned output/flags.
     unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(),output,n); flags.write(bits); }
+    n as i32
+}
+
+/// Allocates an opaque, immutable parsed dictionary for the native adapter.
+/// Error is a 1-based invalid line, or 0 for invalid input/encoding.
+/// # Safety
+/// Caller provides a read-only buffer of len bytes and one writable u32.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_personal_parse(
+    bytes:*const u8,len:u32,error:*mut u32,
+)->*mut Personal {
+    if bytes.is_null() || error.is_null() || len as usize>MAX_CONFIG_BYTES ||
+       (error as usize)%std::mem::align_of::<u32>()!=0 {
+        return std::ptr::null_mut();
+    }
+    let attempt=std::panic::catch_unwind(||{
+        // SAFETY: caller provides a readable byte buffer for the duration.
+        parse_personal(unsafe{std::slice::from_raw_parts(bytes,len as usize)})
+    });
+    let (ptr,line)=match attempt{
+        Ok(Ok(p))=>(Box::into_raw(Box::new(p)),0),
+        Ok(Err(line))=>(std::ptr::null_mut(),line),
+        Err(_)=>(std::ptr::null_mut(),0),
+    };
+    // SAFETY: caller provides writable aligned error output.
+    unsafe{error.write(line)};
+    ptr
+}
+/// # Safety
+/// Pointer must be null or the unique, not-yet-released handle from parse.
+/// No concurrent calls may use the handle while freeing it.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_personal_free(personal:*mut Personal) {
+    if !personal.is_null() {
+        // SAFETY: ownership of exactly this Rust allocation is returned.
+        drop(unsafe{Box::from_raw(personal)});
+    }
+}
+/// # Safety
+/// Same buffer contract as cybtype_correct_utf16. Personal is null or a
+/// valid immutable handle returned by parse, not freed during this call.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_correct_personal_utf16(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
+    flags:*mut u32,personal:*const Personal,
+)->i32 {
+    let empty=Personal::default();
+    // SAFETY: caller guarantees the opaque handle is valid for this call.
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p)}
+}
+/// Returns the first displayable prefix completion, zero if none, -1 on
+/// invalid input. No completion is applied here.
+/// # Safety
+/// Aligned, non-overlapping buffers as above, and same dictionary contract.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_suggest_utf16(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,
+    personal:*const Personal,
+)->i32 {
+    if input.is_null()||output.is_null()||input_len as usize>MAX_OWNED_UTF16||
+       output_capacity as usize>MAX_OWNED_UTF16||
+       (input as usize)%std::mem::align_of::<u16>()!=0||
+       (output as usize)%std::mem::align_of::<u16>()!=0 { return -1; }
+    let empty=Personal::default();
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    let attempt=std::panic::catch_unwind(||{
+        let text=String::from_utf16(unsafe{std::slice::from_raw_parts(input,input_len as usize)}).ok()?;
+        let suggestions=suggest(&text,p);
+        let mut units=[0u16;MAX_OWNED_UTF16];let mut n=0usize;
+        if let Some(word)=suggestions.first(){
+            let corrected=case_like(&text,word);
+            for c in corrected.encode_utf16(){
+                if n>=output_capacity as usize{return None;}
+                units[n]=c;n+=1;
+            }
+        }
+        Some((units,n))
+    });
+    let Ok(Some((units,n)))=attempt else{return -1};
+    unsafe{std::ptr::copy_nonoverlapping(units.as_ptr(),output,n)};
     n as i32
 }
 
@@ -378,6 +493,29 @@ mod tests {
         assert_eq!(unsafe{cybtype_correct_utf16(source.as_ptr(),source.len() as u32,out.as_mut_ptr(),1,2,&mut flags)},-1);
         assert_eq!(out,[321u16;80]);
         assert_eq!(flags,123);
+    }
+    #[test]
+    fn config_and_native_abi() {
+        let raw="# synthetic dictionary\nслово|киберзащита\nзапрет|ghbdtn\nсокращение|дбр|Добрый день\n".as_bytes();
+        let p=parse_personal(raw).unwrap();
+        assert_eq!(correct_boundary("ghbdtn ",Mode::Smart,&p).text,"ghbdtn ");
+        assert_eq!(correct_boundary("дбр ",Mode::Smart,&p).text,"Добрый день ");
+        assert!(suggest("киберз",&p).contains(&"киберзащита".to_owned()));
+        assert_eq!(parse_personal(b"word|ok\ninvalid|nope").unwrap_err(),2);
+        assert!(parse_personal(b"shortcut|x|x|y").is_err());
+        assert!(parse_personal(&vec![b'x';MAX_CONFIG_BYTES+1]).is_err());
+        let mut error=123u32;
+        let handle=unsafe{cybtype_personal_parse(raw.as_ptr(),raw.len() as u32,&mut error)};
+        assert!(!handle.is_null());assert_eq!(error,0);
+        let mut out=[0u16;80];let mut flags=0u32;
+        let word:Vec<u16>="дбр ".encode_utf16().collect();
+        let n=unsafe{cybtype_correct_personal_utf16(word.as_ptr(),word.len() as u32,out.as_mut_ptr(),80,2,&mut flags,handle)};
+        assert!(n>0);assert_eq!(String::from_utf16(&out[..n as usize]).unwrap(),"Добрый день ");
+        let prefix:Vec<u16>="киберз".encode_utf16().collect();
+        let n=unsafe{cybtype_suggest_utf16(prefix.as_ptr(),prefix.len() as u32,out.as_mut_ptr(),80,handle)};
+        assert!(n>0);assert_eq!(String::from_utf16(&out[..n as usize]).unwrap(),"киберзащита");
+        unsafe{cybtype_personal_free(handle)};
+        unsafe{cybtype_personal_free(std::ptr::null_mut())};
     }
     #[test]
     fn no_external_dependencies_and_bounded_synthetic_stress() {

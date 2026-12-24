@@ -6,7 +6,7 @@
 
 - A user-selected English/Russian TSF profile, opt-in and off by default. A native tray control panel with pause, exit-and-pause, Windows language settings, test window and offline editor/trainer.
 - Conservative local RU/EN layout repair, typo table, common split words, repeated prepositions, names/case, selected ё and grammar/comma rules. The bounded correction rules live in the dependency-free Rust static library, called via a small C++ UTF-16 adapter. They run only on a completed, service-owned composition (space boundary). Native Smart/Lite modes are selectable in the tray panel; Lite omits comma/contextual grammar passes.
-- Undo with F8 or Ctrl+Alt+Z while the last compatible correction is still in the active composition. The module checks the exact range and caret; no global hotkeys. Double Shift, system layout switching after repair, native suggestions on Tab, persistent journal/personal dictionary, animation and broad app compatibility are future work (those web-editor functions remain separate).
+- Undo with F8 or Ctrl+Alt+Z while the last compatible correction is still in the active composition. The module checks the exact range and caret; no global hotkeys. Double Shift, system layout switching after repair, native correction journal, animation and broad app compatibility are future work (those web-editor functions remain separate).
 - No network, clipboard capture, keylogger, log file or automatic startup. Only this service's current bounded composition (at most 80 characters) and one undo transaction are held in memory. Enable/pause is a session-only event owned by the control panel: it defaults to paused and disappears on panel exit. It stores no user preferences or typed content. Only the test window, Notepad and WordPad process names are eligible, and only explicit ordinary input scopes (IS_TEXT/IS_DEFAULT), no selected text, and foreground focus. A narrow compatibility branch positively identifies the built-in classic system32 Notepad: exact system executable, foreground Notepad root, unique standard multiline Edit (no password/read-only mode, no masking), and matching TSF document HWND. This allows its known ordinary document when it explicitly lacks InputScope; other unknown fields still pass through. Explicit private or other scopes are never overridden. No confidential application data should be used in a pilot. Text services disabled, read-only, secure mode, password style, private, unverified missing/unrecognized scope, clipboard/protected app and nonallowlisted processes pass through. Notepad/WordPad compatibility is not established by the build test.
 - The user must deliberately select a CybType input profile; the module never changes system language defaults.
 
@@ -22,3 +22,15 @@ For a **manual disposable VM test only**, use the matching CI artifact and the W
 4. Switch to a standard keyboard, exit and pause, unregister, confirm the normal keyboard still works. Record OS version, app versions, observations and remaining issues.
 
 See [Microsoft TSF registration](https://learn.microsoft.com/en-us/windows/win32/tsf/text-service-registration) and [input scopes](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/ne-inputscope-inputscope). The unsigned test module should not be installed in production. No system policy or signed-code requirement should be disabled.
+
+## Personal rules and Tab preview
+
+In the native control panel, open **Словарь и сокращения**. Add one rule per line in the UTF-8 editor (comments start with #):
+
+    слово | киберзащита
+    запрет | ghbdtn
+    сокращение | дбр | Добрый день
+
+Equivalent English tags: word, exception, shortcut. Only explicit user entries are stored in the user's **local** app-data CybSpark/CybType/personal.txt; never enter credentials or sensitive phrases. There is no automatic dictionary learning, no raw text logging, and no cloud sync. The editor validates every rule and replaces only the app's settings file on Save. File size is bounded to 64 KiB, config is cached for up to one second; invalid/unreadable config fails closed. Native pause is still session-only.
+
+Smart mode shows a short-lived, non-activating completion next to the TSF caret only if its position and current own composition are known. Tab accepts the displayed candidate; otherwise Tab passes through unchanged. F8 or Ctrl+Alt+Z undoes a compatible completion while the same composition is active. Lite mode does not display suggestions, but still honors explicit personal rules. Synthetic Windows UI acceptance checks the actual personal settings file, exact exclusion, abbreviation expansion and undo, visible completion, Tab acceptance and protected field pass-through. Compatibility with other editor types remains unverified.

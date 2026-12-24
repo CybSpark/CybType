@@ -15,6 +15,8 @@
 #include "tsf_ids.hpp"
 #include "settings.hpp"
 #include "diagnostics.hpp"
+#include "personal_config.hpp"
+#include "suggestion_popup.hpp"
 
 using Microsoft::WRL::ComPtr;
 namespace {
@@ -137,7 +139,7 @@ bool undo_key(WPARAM key){
 bool eligible_key(WPARAM key){
  if(undo_key(key))return true;
  if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN))return false;
- return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
+ return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
         key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
 }
 wchar_t key_letter(WPARAM key,LPARAM data){
@@ -170,9 +172,40 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfThreadMgr> manager;
  TfClientId cid=TF_CLIENTID_NULL;
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
- std::wstring owned,undo_before;bool sealed=false,foreground=false;
+ std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;
+ cybtype::PersonalCache personal;
+ cybtype::SuggestionPopup popup;
+ void hide_suggestion(){popup.hide();candidate.clear();}
+ bool show_suggestion(ITfContext* ctx,TfEditCookie ec,const cybtype::Dictionary* dictionary){
+   hide_suggestion();
+   if(!composition||sealed||cybtype::lite_mode()||!dictionary)return false;
+   const auto split=owned.find_last_of(L' ');const size_t index=split==std::wstring::npos?0:split+1;
+   const std::wstring prefix=owned.substr(index);
+   if(prefix.size()<3||!cybtype::plain_word(prefix))return false;
+   auto suggestion=cybtype::suggest(prefix,dictionary);
+   // Exact replacement only of the service's own current word. Known prefix
+   // suggestions are opt-in: the completion is only applied after visible Tab.
+   if(suggestion.size()<=prefix.size()||index+suggestion.size()>MaxOwned||
+      _wcsnicmp(suggestion.c_str(),prefix.c_str(),prefix.size())!=0)return false;
+   ComPtr<ITfRange> caret;ComPtr<ITfContextView> view;RECT rect{};BOOL clipped=FALSE;
+   bool located=get_caret(ctx,ec,caret)==S_OK&&SUCCEEDED(ctx->GetActiveView(view.GetAddressOf()))&&view&&
+                SUCCEEDED(view->GetTextExt(ec,caret.Get(),&rect,&clipped))&&!clipped&&
+                (rect.left||rect.right||rect.top||rect.bottom);
+   if(!located){
+     // Only cursor metadata for the exact focused Win32 control; no text read.
+     GUITHREADINFO info{};info.cbSize=sizeof(info);
+     HWND focus=GetFocus();
+     if(!focus||!GetGUIThreadInfo(GetCurrentThreadId(),&info)||info.hwndCaret!=focus)return false;
+     POINT top{info.rcCaret.left,info.rcCaret.top},bottom{info.rcCaret.right,info.rcCaret.bottom};
+     if(!ClientToScreen(focus,&top)||!ClientToScreen(focus,&bottom))return false;
+     rect={top.x,top.y,bottom.x,bottom.y};
+   }
+   if(!popup.show(module,GetFocus(),rect,suggestion))return false;
+   candidate=owned.substr(0,index)+suggestion;
+   return true;
+ }
  // Store only our own current composition and its one undo transaction.
- void clear(){composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;}
+ void clear(){hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;}
  void finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
@@ -228,6 +261,19 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(same_context(ctx))finish(ec);else clear();
      return S_FALSE; // Never replace text after an unexpected edit or cursor move.
    }
+   const auto* dictionary=personal.refresh();
+   if(!dictionary){if(composition)finish(ec);return S_FALSE;}
+   if(keyCode==VK_TAB){
+     if(!composition||!popup.visible()||candidate.empty())return S_FALSE;
+     const auto old=owned;
+     const auto index=old.find_last_of(L' ');const auto offset=index==std::wstring::npos?0:index+1;
+     auto current=cybtype::suggest(old.substr(offset),dictionary);
+     auto expected=old.substr(0,offset)+current;
+     if(current.empty()||expected!=candidate||cybtype::lite_mode()){hide_suggestion();return S_FALSE;}
+     auto next=candidate;hide_suggestion();undo_before=old;
+     return change(ctx,ec,range.Get(),std::move(next),eaten);
+   }
+   hide_suggestion();
    if(undo_key(keyCode)){
      if(!composition||undo_before.empty())return S_FALSE;
      auto original=undo_before;
@@ -238,7 +284,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(keyCode==VK_BACK){
      if(!composition||owned.empty())return S_FALSE;
      auto next=owned;next.pop_back();undo_before.clear();sealed=false;
-     auto hr=change(ctx,ec,range.Get(),next,eaten);if(eaten&&next.empty())finish(ec);return hr;
+     auto hr=change(ctx,ec,range.Get(),next,eaten);if(eaten&&next.empty())finish(ec);else if(eaten)show_suggestion(ctx,ec,dictionary);return hr;
    }
    wchar_t ch=key_letter(keyCode,data);
    if(ch==0){if(composition)finish(ec);return S_FALSE;}
@@ -253,12 +299,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
    auto next=owned+ch;undo_before.clear();
    if(ch==L' '){
-     tick(Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart);
+     tick(Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
      if(corrected.text!=next){undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
    }
-   return change(ctx,ec,range.Get(),std::move(next),eaten);
+   const auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
+   if(eaten&&ch!=L' ')show_suggestion(ctx,ec,dictionary);
+   return hr;
  }
  public:
  Service(){++objects;}
@@ -294,12 +342,13 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
    tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
-   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx)return S_OK;
+   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){hide_suggestion();return S_OK;}
+   if(w==VK_TAB&&(!popup.visible()||candidate.empty()||!same_context(ctx)||cybtype::lite_mode())){hide_suggestion();return S_OK;}
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
    if(undo_key(w)&&undo_before.empty())return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
    auto hr=sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;});
-   *eaten=hr==S_OK;return S_OK;
+   *eaten=hr==S_OK;if(!*eaten)hide_suggestion();return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;

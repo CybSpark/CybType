@@ -4,18 +4,52 @@
 #include <cstdint>
 #include <limits>
 #include <type_traits>
-extern "C" std::int32_t cybtype_correct_utf16(
+extern "C" std::int32_t cybtype_correct_personal_utf16(
     const std::uint16_t* input, std::uint32_t input_len,
     std::uint16_t* output, std::uint32_t output_capacity,
-    std::uint32_t mode, std::uint32_t* flags);
+    std::uint32_t mode, std::uint32_t* flags,const void* personal);
+extern "C" std::int32_t cybtype_suggest_utf16(
+    const std::uint16_t* input,std::uint32_t input_len,
+    std::uint16_t* output,std::uint32_t output_capacity,const void* personal);
+extern "C" void* cybtype_personal_parse(const std::uint8_t*,std::uint32_t,std::uint32_t*);
+extern "C" void cybtype_personal_free(void*);
 namespace cybtype {
 namespace {
-constexpr std::size_t MaxOwned=80;
+constexpr std::size_t MaxOwned=80,MaxConfig=64*1024;
 int alphabet(wchar_t c){
  if((c>=L'A'&&c<=L'Z')||(c>=L'a'&&c<=L'z'))return 1;
  if((c>=L'А'&&c<=L'Я')||(c>=L'а'&&c<=L'я')||c==L'Ё'||c==L'ё')return 2;
  return 0;
 }
+using Buffer=std::array<std::uint16_t,MaxOwned>;
+bool encode(std::wstring_view owned,Buffer& input){
+ if(owned.size()>input.size())return false;
+ for(std::size_t i=0;i<owned.size();++i){
+   const auto c=static_cast<std::make_unsigned_t<wchar_t>>(owned[i]);
+   if constexpr(sizeof(wchar_t)>sizeof(std::uint16_t)){
+     if(c>std::numeric_limits<std::uint16_t>::max())return false;
+   }
+   input[i]=static_cast<std::uint16_t>(c);
+ }
+ return true;
+}
+std::wstring decode(const Buffer& out,std::int32_t n){
+ if(n<0||static_cast<std::size_t>(n)>out.size())return {};
+ std::wstring result;result.reserve(static_cast<std::size_t>(n));
+ for(std::int32_t i=0;i<n;++i)result.push_back(static_cast<wchar_t>(out[static_cast<std::size_t>(i)]));
+ return result;
+}
+}
+Dictionary::~Dictionary(){clear();}
+void Dictionary::clear(){cybtype_personal_free(handle_);handle_=nullptr;}
+bool Dictionary::assign(std::string_view utf8,std::uint32_t& error_line){
+ error_line=0;
+ if(utf8.size()>MaxConfig)return false;
+ const std::uint8_t dummy=0;
+ auto* bytes=utf8.empty()?&dummy:reinterpret_cast<const std::uint8_t*>(utf8.data());
+ auto* replacement=cybtype_personal_parse(bytes,static_cast<std::uint32_t>(utf8.size()),&error_line);
+ if(!replacement)return false;
+ clear();handle_=replacement;return true;
 }
 bool plain_word(std::wstring_view word){
  if(word.empty())return false;
@@ -24,28 +58,22 @@ bool plain_word(std::wstring_view word){
  for(auto c:word)if(alphabet(c)!=a)return false;
  return true;
 }
-Correction correct_boundary(std::wstring_view owned, Mode mode){
+Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){
  Correction unchanged{std::wstring(owned),false};
  if(owned.size()>MaxOwned||mode==Mode::Off)return unchanged;
- std::array<std::uint16_t,MaxOwned> input{},output{};
- // Windows wchar_t is UTF-16. The Linux parity harness uses UCS-4;
- // supplementary characters pass through rather than being truncated.
- for(std::size_t i=0;i<owned.size();++i){
-   const auto c=static_cast<std::make_unsigned_t<wchar_t>>(owned[i]);
-   if constexpr(sizeof(wchar_t)>sizeof(std::uint16_t)){
-     if(c>std::numeric_limits<std::uint16_t>::max())return unchanged;
-   }
-   input[i]=static_cast<std::uint16_t>(c);
- }
+ Buffer input{},output{};if(!encode(owned,input))return unchanged;
  std::uint32_t flags=0;
- const auto n=cybtype_correct_utf16(input.data(),static_cast<std::uint32_t>(owned.size()),
+ const auto n=cybtype_correct_personal_utf16(input.data(),static_cast<std::uint32_t>(owned.size()),
                                   output.data(),static_cast<std::uint32_t>(output.size()),
-                                  static_cast<std::uint32_t>(mode),&flags);
+                                  static_cast<std::uint32_t>(mode),&flags,dictionary?dictionary->handle():nullptr);
  if(n<0||static_cast<std::size_t>(n)>output.size()||(flags&~3u))return unchanged;
- Correction result;
- result.text.reserve(static_cast<std::size_t>(n));
- for(std::int32_t i=0;i<n;++i)result.text.push_back(static_cast<wchar_t>(output[static_cast<std::size_t>(i)]));
- result.layout_changed=(flags&1u)!=0;
- return result;
+ return {decode(output,n),(flags&1u)!=0};
+}
+std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary){
+ Buffer input{},output{};if(!encode(prefix,input))return {};
+ const auto n=cybtype_suggest_utf16(input.data(),static_cast<std::uint32_t>(prefix.size()),output.data(),
+                                 static_cast<std::uint32_t>(output.size()),dictionary?dictionary->handle():nullptr);
+ if(n<=0||static_cast<std::size_t>(n)>output.size())return {};
+ return decode(output,n);
 }
 }

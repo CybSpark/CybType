@@ -24,5 +24,14 @@ int main(){
  assert(correct_boundary(L"знаю что ",cybtype::Mode::Lite).text==L"знаю что ");
  assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Lite).text==L"привет ");
  assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Off).text==L"ghbdtn ");
- std::cout<<"21 native rules assertions passed\n";
+ cybtype::Dictionary personal;std::uint32_t err=0;
+ assert(personal.assign(u8"word|киберзащита\nexception|ghbdtn\nshortcut|дбр|Добрый день\n",err));
+ assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Smart,&personal).text==L"ghbdtn ");
+ assert(correct_boundary(L"дбр ",cybtype::Mode::Smart,&personal).text==L"Добрый день ");
+ assert(cybtype::suggest(L"киберз",&personal)==L"киберзащита");
+ assert(!personal.assign("word|ok\nbad|invalid",err)&&err==2);
+ assert(correct_boundary(L"дбр ",cybtype::Mode::Smart,&personal).text==L"Добрый день ");
+ personal.clear();
+ assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Smart,&personal).text==L"привет ");
+ std::cout<<"28 native rules assertions passed\n";
 }

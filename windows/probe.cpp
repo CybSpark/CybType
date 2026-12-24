@@ -9,6 +9,7 @@
 #include <string_view>
 #include <initializer_list>
 #include "settings.hpp"
+#include "personal_config.hpp"
 #include "tsf_ids.hpp"
 using Microsoft::WRL::ComPtr;
 namespace {
@@ -68,7 +69,7 @@ int acceptance(HWND w){
  if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
  pump(400);
  TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
- int rc=0;const char* reason="PASS: layout repair, undo, split repair, moved-caret safety, private field and pause in synthetic Windows probe.";
+ int rc=0;const char* reason="PASS: layout repair, undo, split repair, moved-caret safety, private field, pause, personal rules and displayed Tab suggestion in synthetic Windows probe.";
  if(FAILED(hr)||active.clsid!=CLSID_CybType){rc=77;reason="SKIP: Windows did not activate the test TSF profile in this runner session.";}
  else if(GetForegroundWindow()!=w||GetFocus()!=normal){rc=77;reason="SKIP: focus not retained after activating TSF.";}
  else if(!enter_test(w)){rc=77;reason="SKIP: synthetic keys could not be delivered to the owned test window.";}
@@ -85,6 +86,51 @@ int acceptance(HWND w){
      cybtype::set_enabled(permit,false);SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
      if(GetFocus()!=normal||!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=5;reason="FAIL: pause did not preserve the synthetic raw text.";}
    }
+   }
+ }
+ if(!rc){
+   std::string existing;
+   if(cybtype::read_personal_file(existing)!=cybtype::ConfigStatus::Missing){rc=9;reason="FAIL: synthetic personal test requires an empty settings location; no changes made.";}
+   else{
+     std::uint32_t error=0;
+     const std::string config="word|cybtypefixture\nexception|ghbdtn\nshortcut|dbr|Добрый день\n";
+     if(!cybtype::save_personal_file(config,error)){rc=10;reason="FAIL: could not save synthetic personal dictionary.";}
+     else{
+       const auto path=cybtype::personal_path(false);
+       struct Cleanup{std::wstring path;~Cleanup(){if(!path.empty())DeleteFileW(path.c_str());}} cleanup{path};
+       cybtype::set_enabled(permit,true);SetWindowTextW(normal,L"");SetFocus(normal);pump(1400);
+       if(!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=11;reason="FAIL: personal exception did not preserve the synthetic word.";}
+       else {
+         send_key(w,VK_RETURN);SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+         if(!enter(w,"dbr ")||!equals(normal,L"Добрый день ")){rc=12;reason="FAIL: personal shortcut did not expand into the active editor.";}
+         else if(!send_key(w,VK_F8)||!equals(normal,L"dbr ")){rc=13;reason="FAIL: undo did not restore the synthetic shortcut.";}
+         else{
+           SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+           if(!enter(w,"cybty")){rc=14;reason="FAIL: could not enter suggestion prefix.";}
+           else {
+             HWND pop=FindWindowW(L"CybSpark.CybType.Suggestion.Preview",nullptr);
+             DWORD pid=0;if(pop)GetWindowThreadProcessId(pop,&pid);
+             wchar_t label[96]{};if(pop&&pid==GetCurrentProcessId())GetWindowTextW(pop,label,96);
+             if(!pop||pid!=GetCurrentProcessId()||!IsWindowVisible(pop)||
+                std::wstring_view(label).find(L"cybtypefixture")==std::wstring_view::npos){
+               rc=15;reason="FAIL: personal completion was not visibly displayed in the probe.";
+             }
+             else if(!send_key(w,VK_TAB)||!equals(normal,L"cybtypefixture")){
+               rc=16;reason="FAIL: Tab did not accept the displayed synthetic personal word.";
+             }
+             else if(!send_key(w,VK_F8)||!equals(normal,L"cybty")){
+               rc=17;reason="FAIL: undo did not restore the typed prefix.";
+             }
+             else {
+               SetFocus(password);SetWindowTextW(password,L"");pump(250);
+               if(!enter(w,"dbr ")||!equals(password,L"dbr ")){
+                 rc=18;reason="FAIL: protected field did not preserve synthetic personal abbreviation.";
+               }
+             }
+           }
+         }
+       }
+     }
    }
  }
  cybtype::set_enabled(permit,false);CloseHandle(permit);

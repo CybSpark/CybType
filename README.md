@@ -52,3 +52,5 @@ The repository now includes a first **x64 TSF developer module** and tray contro
 The desktop preview now builds its bounded RU/EN language rules as a dependency-free **Rust** static library. The Windows text-service and tray control use a narrow C++ adapter to the Rust UTF-16 ABI; existing standalone HTML/JavaScript remains separate. Smart and Lite are session-selectable in the native control panel, with correction paused by default. Rust also provides bounded personal vocabulary, exception and prefix-suggestion APIs for future native UI integration. The portable core builds on Windows, Linux and macOS; **that is not yet a native keyboard on every OS**.
 
 Native results are verified in the Windows Actions tests, including synthetic RichEdit and classic Notepad composition; see [native preview requirements](windows/README.md).
+
+The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). No automatic learning or cross-app journal is implemented.
