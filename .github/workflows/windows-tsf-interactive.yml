@@ -17,6 +17,28 @@ jobs:
       - uses: actions/checkout@v4
       - run: windows\build.cmd diagnostics
         shell: cmd
+      - name: Inventory desktop Word without launching or installing it
+        shell: pwsh
+        run: |
+          $found = @()
+          foreach($view in 'Registry64','Registry32') {
+            $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,[Microsoft.Win32.RegistryView]::$view)
+            try {
+              $k=$base.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\WINWORD.EXE')
+              if($k) {
+                try { $p=$k.GetValue(''); if($p -and (Test-Path -LiteralPath $p -PathType Leaf)){$found+=$p} }
+                finally {$k.Dispose()}
+              }
+            } finally {$base.Dispose()}
+          }
+          foreach($pf in @($env:ProgramFiles,${env:ProgramFiles(x86)})) {
+            if($pf) { foreach($rel in 'Microsoft Office\root\Office16\WINWORD.EXE','Microsoft Office\Office16\WINWORD.EXE') {
+              $p=Join-Path $pf $rel
+              if(Test-Path -LiteralPath $p -PathType Leaf){$found+=$p}
+            } }
+          }
+          if($found.Count){Write-Host 'WORD_DESKTOP_PRESENT: dedicated licensed interactive Word acceptance not configured.'}
+          else{Write-Host 'SKIP_WORD: desktop executable not installed; no Word support claim.'}
       - name: Test real input in isolated probe if the hosted runner has an interactive desktop
         shell: pwsh
         run: |

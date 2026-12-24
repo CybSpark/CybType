@@ -7,11 +7,11 @@
 #include "journal.hpp"
 #include "personal_config.hpp"
 namespace {
-constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202;
+constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdWord=111,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202;
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
 HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
 cybtype::JournalSession journal;
-HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr;HWND layout_button=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
+HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr;HWND layout_button=nullptr,word_button=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
 constexpr COLORREF Bg=RGB(13,25,40),Card=RGB(24,43,59),Accent=RGB(37,194,181),Ink=RGB(222,239,244);
 std::wstring beside(const wchar_t* name){
  wchar_t buf[MAX_PATH]{};auto n=GetModuleFileNameW(nullptr,buf,MAX_PATH);if(!n||n>=MAX_PATH)return L"";
@@ -22,6 +22,7 @@ void refresh(){
  bool on=cybtype::enabled();
  SetWindowTextW(status,on?L"Помощник разрешён · только допустимые текстовые поля":L"Помощник на паузе · ввод не исправляется");
  SetWindowTextW(toggle,on?L"Поставить на паузу":L"Разрешить помощник");
+ SetWindowTextW(word_button,cybtype::word_preview()?L"Word: пробный режим вкл.":L"Word: пробный режим выкл.");
  SetWindowTextW(layout_button,cybtype::instant_layout()?L"Смена языка: пробел":cybtype::auto_layout()?L"Смена языка: Enter":L"Автосмена языка: выкл.");
  SetWindowTextW(mode,cybtype::lite_mode()?L"Экономичный режим: вкл.":L"Умный режим: вкл.");
  if(tray){nid.uFlags=NIF_TIP;wcscpy_s(nid.szTip,on?L"CybType — разрешён":L"CybType — пауза");Shell_NotifyIconW(NIM_MODIFY,&nid);}
@@ -163,8 +164,10 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    add(hwnd,L"BUTTON",L"Журнал и статистика",BS_OWNERDRAW,18,244,225,36,IdJournal);
    layout_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,252,244,225,36,IdLayout);
    EnableWindow(layout_button,layout_event!=nullptr&&instant_event!=nullptr);
-   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,293,455,91);
-   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,390,459,35,IdExit);
+   word_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,292,459,36,IdWord);
+   EnableWindow(word_button,word_event!=nullptr);
+   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,341,455,91);
+   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,438,459,35,IdExit);
    nid.cbSize=sizeof(nid);nid.hWnd=hwnd;nid.uID=1;nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;nid.uCallbackMessage=TrayMsg;
    nid.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(nid.szTip,L"CybType");
    tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;refresh();return 0;
@@ -188,6 +191,12 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    case IdMode:if(!cybtype::set_enabled(lite,!cybtype::lite_mode()))MessageBoxW(hwnd,L"Не удалось сменить режим.",L"CybType",MB_OK|MB_ICONERROR);refresh();break;
    case IdDictionary:open_dictionary(hwnd);break;
    case IdJournal:open_journal(hwnd);break;
+   case IdWord:{
+     const bool on=!cybtype::word_preview();
+     if(on&&MessageBoxW(hwnd,L"Word ещё не проверен на настоящем редакторе. Только тестовые документы в изолированной среде. Не используйте рабочие документы. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
+     if(!cybtype::set_enabled(word_event,on))MessageBoxW(hwnd,L"Настройка недоступна.",L"CybType",MB_OK|MB_ICONWARNING);
+     refresh();break;
+   }
    case IdLayout:{
      bool ok=false;
      if(!cybtype::auto_layout())ok=cybtype::set_enabled(instant_event,true)&&cybtype::set_enabled(layout_event,true);
@@ -223,12 +232,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  if(!permit){MessageBoxW(nullptr,L"Панель уже запущена или не удалось создать разрешение текущего сеанса.",L"CybType",MB_OK|MB_ICONINFORMATION);return 1;}
  lite=cybtype::create_mode_event();
  if(!lite){CloseHandle(permit);MessageBoxW(nullptr,L"Не удалось создать настройки режима сеанса.",L"CybType",MB_OK|MB_ICONERROR);return 1;}
- layout_event=cybtype::create_layout_event();instant_event=cybtype::create_instant_event();
+ layout_event=cybtype::create_layout_event();instant_event=cybtype::create_instant_event();word_event=cybtype::create_word_event();
  journal.open(); // Optional: correction works even if journal IPC is unavailable.
  font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  background=CreateSolidBrush(Bg);
  WNDCLASSW cls{};cls.lpfnWndProc=Wnd;cls.hInstance=instance;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;cls.lpszClassName=L"CybTypeControlPreview";
  if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 1;}
- HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,490,nullptr,nullptr,instance,nullptr);
- if(!hwnd){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);if(layout_event){cybtype::set_enabled(layout_event,false);CloseHandle(layout_event);}if(instant_event){cybtype::set_enabled(instant_event,false);CloseHandle(instant_event);}cybtype::set_enabled(lite,false);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
+ HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,538,nullptr,nullptr,instance,nullptr);
+ if(!hwnd){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);if(layout_event){cybtype::set_enabled(layout_event,false);CloseHandle(layout_event);}if(instant_event){cybtype::set_enabled(instant_event,false);CloseHandle(instant_event);}if(word_event){cybtype::set_enabled(word_event,false);CloseHandle(word_event);}cybtype::set_enabled(lite,false);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
 }

@@ -53,4 +53,8 @@ The desktop preview now builds its bounded RU/EN language rules as a dependency-
 
 Native results are verified in the Windows Actions tests, including synthetic RichEdit and classic Notepad composition; see [native preview requirements](windows/README.md).
 
-The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; a separate experimental Space mode retains one precisely validated committed undo in ordinary RichEdit fields.
+The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; a separate Space preview retains one precisely validated committed undo in ordinary RichEdit fields and the positively identified classic Notepad editor.
+
+**Microsoft Word candidate:** the optional desktop Word preview is deliberately
+off until explicitly enabled. It is an unverified, strict ordinary-document
+TSF path, not confirmed Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).

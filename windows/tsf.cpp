@@ -27,12 +27,41 @@ namespace {
 HMODULE module=nullptr;
 std::atomic<long> objects{0}, locks{0};
 constexpr size_t MaxOwned=80;
+bool word_process(){
+ wchar_t path[MAX_PATH]{},root[MAX_PATH]{};
+ const DWORD len=GetModuleFileNameW(nullptr,path,MAX_PATH);
+ if(!len||len>=MAX_PATH)return false;
+ const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;
+ if(_wcsicmp(name,L"winword.exe")!=0)return false;
+ const DWORD base=GetEnvironmentVariableW(L"ProgramFiles",root,MAX_PATH);
+ if(!base||base>=MAX_PATH)return false;
+ const std::wstring office=std::wstring(root)+L"\\Microsoft Office\\";
+ return _wcsicmp(path,(office+L"root\\Office16\\WINWORD.EXE").c_str())==0||
+        _wcsicmp(path,(office+L"Office16\\WINWORD.EXE").c_str())==0;
+}
 bool allowed_process(){
  wchar_t path[MAX_PATH]{};
  const DWORD len=GetModuleFileNameW(nullptr,path,MAX_PATH);
  if(!len||len>=MAX_PATH)return false;
  const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;
+ if(_wcsicmp(name,L"winword.exe")==0)return cybtype::word_preview()&&word_process();
  return _wcsicmp(name,L"notepad.exe")==0||_wcsicmp(name,L"wordpad.exe")==0||_wcsicmp(name,L"CybTypeTsfProbe.exe")==0;
+}
+// Unverified desktop Word candidate: precise document surface only.
+// Never treat absent InputScope as ordinary Word text. No object model,
+// document enumeration, global hooks or Word-specific text extraction.
+bool verified_word_surface(ITfContext* context){
+ if(!context||!cybtype::word_preview()||!word_process())return false;
+ HWND focus=GetFocus(),root=GetForegroundWindow();wchar_t fc[64]{},rc[64]{};
+ DWORD pid=0,rootPid=0;
+ if(!focus||!root||GetAncestor(focus,GA_ROOT)!=root||
+    GetWindowThreadProcessId(focus,&pid)!=GetCurrentThreadId()||pid!=GetCurrentProcessId()||
+    !GetWindowThreadProcessId(root,&rootPid)||rootPid!=pid||
+    !GetClassNameW(focus,fc,64)||_wcsicmp(fc,L"_WwG")!=0||
+    !GetClassNameW(root,rc,64)||_wcsicmp(rc,L"OpusApp")!=0||
+    !IsWindowUnicode(focus)||!IsWindowVisible(focus)||!IsWindowEnabled(focus))return false;
+ ComPtr<ITfContextView> view;HWND document=nullptr;
+ return SUCCEEDED(context->GetActiveView(view.GetAddressOf()))&&view&&SUCCEEDED(view->GetWnd(&document))&&document==focus;
 }
 bool protected_window(){
  // No content access. An explicitly password-styled standard edit is denied.
@@ -93,6 +122,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  if(!context||!caret)return false;
  if(!cybtype::enabled()){tick(NoPermission);return false;}
  if(!allowed_process()){tick(NoProcess);return false;}
+ if(word_process()&&!verified_word_surface(context)){tick(NoFocus);return false;}
  if(protected_window()){tick(NoFocus);return false;}
  if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);return false;}
  TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);return false;}

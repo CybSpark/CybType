@@ -1,6 +1,6 @@
 # CybType Windows Native Preview
 
-**Developer preview, Windows 10/11 x64 only. Use a disposable VM and synthetic text.** This is a separate native Text Services Framework (TSF) input service and a tray control panel. It is not a global keyboard hook and does not replace the standalone editor/trainer.
+**Developer preview, Windows 10/11 x64 only. Use a disposable VM and synthetic text.** This is a separate native Text Services Framework (TSF) input service and a tray control panel. It is not a global keyboard hook and does not replace the standalone editor/trainer. Classic system32 Notepad and synthetic RichEdit are the tested native editors; modern packaged Notepad and desktop Word are not yet verified.
 
 ## What is implemented
 
@@ -43,10 +43,18 @@ Windows synthetic acceptance verifies opt-in, ring bounds, clear/disable, exact 
 
 ## Optional Windows language switching (commit-only preview)
 
-The separate **Смена языка по Enter** toggle is off by default. When an unambiguous single word has been repaired into the other alphabet, pressing Enter immediately afterward commits the owned composition and requests that Windows switch to the corresponding enabled CybType language profile. F8 before Enter still undoes the repair and cancels the request. Other input, changed caret, focus, unknown scope, pause, or unavailable target input language cancel or prevent the switch. No system defaults are changed; both English and Russian CybType profiles must already be installed/enabled. This is intentionally not instant switching on Space: a TSF profile change can deactivate the old service and end its undo transaction. The synthetic probe checks actual profile/language state in both directions when both languages are available. See [Microsoft TSF language change](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofiles-changecurrentlanguage).
+The separate **Смена языка по Enter** toggle is off by default. When an unambiguous single word has been repaired into the other alphabet, pressing Enter immediately afterward commits the owned composition and requests that Windows switch to the corresponding enabled CybType language profile. F8 before Enter still undoes the repair and cancels the request. Other input, changed caret, focus, unknown scope, pause, or unavailable target input language cancel or prevent the switch. No system defaults are changed; both English and Russian CybType profiles must already be installed/enabled. Enter mode is intentionally not instant switching on Space: a TSF profile change can deactivate the old service and end its undo transaction. The synthetic probe checks actual profile/language state in both directions when both languages are available. See [Microsoft TSF language change](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofiles-changecurrentlanguage).
 
 
 
 ### Instant Space preview
 
-The language toggle cycles Off → Space → Enter → Off (session only). Space mode is limited to explicit ordinary RichEdit fields with a stable service-created TSF range; other editor types retain Enter behavior. A single known repaired word can be committed and switched immediately. F8 can restore that exact committed range and original language only within the same context/focus, within ten seconds, before other editing keys or a moved caret. A synchronous TSF activation handoff carries the bounded single transaction, not past document text. The transaction is invalidated on focus loss, another key or a changed range; no text is added to the journal. If the editor cannot verify ownership after commit, the service refuses the retrospective edit. These narrower preview conditions matter: do not infer that every Windows app or Notepad variant is supported.
+The language toggle cycles Off → Space → Enter → Off (session only). Space mode is limited to explicit ordinary Unicode RichEdit fields or the positively identified classic system32 Notepad standard multiline Edit document. Other editor types retain Enter behavior. A single known repaired word can be committed and switched immediately. F8 can restore that exact committed range and original language only within the same context/focus, within ten seconds, before other editing keys or a moved caret. A synchronous TSF activation handoff carries the bounded single transaction. RichEdit verifies only the exact committed word. For classic Notepad, standard Edit has no bounded-text-range message: the native adapter checks only one line prefix of at most 256 UTF-16 units, compares the owned word at its exact recorded caret offset, immediately clears the temporary buffer, and does not retain or log the prefix. Long/wrapped or unverified ranges fall back to Enter; unknown fields are still refused. The transaction is invalidated on focus loss, another key or a changed range; no text is added to the journal. If the editor cannot verify ownership after commit, the service refuses the retrospective edit. These narrower preview conditions matter: do not infer that every Windows app or Notepad variant is supported.
+
+## Word developer candidate
+
+The separate Word toggle is disabled by default, with a warning and explicit
+opt-in. A matching x64 desktop Word installation and actual disposable
+interactive acceptance are required; the hosted runner does not install Office.
+See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). Word instant Space switching and
+post-commit undo are not enabled.

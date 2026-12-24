@@ -142,6 +142,27 @@ int wmain(){
  if(!text_equals(controls.edit,L"prefix hello ")||active_language()!=LangEn)return report(10,"FAIL: reverse Notepad transition did not switch.");
  if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"prefix руддщ ")||active_language()!=LangRu)
    return report(11,"FAIL: reverse Notepad F8 did not restore word and Russian language.");
- return report(0,"PASS: real classic Notepad Space RU/EN, F8 restored exact committed word and prior layout, preserved prefix and moved-caret safety.");
+ // Continue typing using the switched Russian profile and exercise
+ // split-word repair in the actual classic Notepad document.
+ if(!reset(L"prefix "))return report(12,"FAIL: could not reset isolated editor for split repair.");
+ auto physical=[&](const char* seq){
+   for(;*seq;++seq){WORD key=*seq==' '?VK_SPACE:static_cast<WORD>(*seq-'a'+'A');if(!send(s.window,controls.edit,s.pid,key))return false;}return true;
+ };
+ if(!physical("plhf dcndeqnt ")||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver split-word test.");
+ if(!(text_equals(controls.edit,L"prefix здравствуйте ")||text_equals(controls.edit,L"prefix здравствуйте \r\n")||text_equals(controls.edit,L"prefix здравствуйте \n")))
+   return report(13,"FAIL: classic Notepad did not commit repaired split word.");
+ if(!reset(L"prefix "))return report(14,"FAIL: could not reset isolated editor for changed-range test.");
+ if(!physical("hello ")||!text_equals(controls.edit,L"prefix hello ")||active_language()!=LangEn)
+   return report(15,"FAIL: setup of changed-range test did not switch to English.");
+ // Replace only our synthetic document's text with another same-length
+ // value at the identical caret offset. F8 must not overwrite it.
+ if(!reset(L"prefix world ")||!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"prefix world ")||active_language()!=LangEn)
+   return report(16,"FAIL: Notepad F8 overwrote changed text at the same caret.");
+ if(!reset(L"prefix ")||!ghbdtn()||!text_equals(controls.edit,L"prefix привет ")||active_language()!=LangRu)
+   return report(17,"FAIL: could not switch for continued typing test.");
+ if(!physical("vbh ")||!send(s.window,controls.edit,s.pid,VK_RETURN)||
+   !(text_equals(controls.edit,L"prefix привет мир ")||text_equals(controls.edit,L"prefix привет мир \r\n")||text_equals(controls.edit,L"prefix привет мир \n")))
+   return report(18,"FAIL: typing after switch did not continue in Russian.");
+ return report(0,"PASS: real classic Notepad Space RU/EN, F8 restored exact committed word and prior layout, preserved prefix, moved-caret and changed-text safety, split repair and continued typing.");
 
 }
