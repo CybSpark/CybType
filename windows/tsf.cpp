@@ -270,11 +270,19 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    const LANGID target=queued_language;const HWND focus=queued_focus;const bool repair=queued_repair;
    queued_language=0;queued_focus=nullptr;queued_context.Reset();queued_key=0;queued_repair=false;
    tick(TransitionFired);
-   if(sync_session(ctx,cid,TF_ES_READ,[&](TfEditCookie ec){
-        ComPtr<ITfRange> caret;
-        if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get()))return S_FALSE;
-        return !repair||exact_committed(ctx,ec,caret.Get(),committed)?S_OK:S_FALSE;
-      })!=S_OK){tick(TransitionRejected);return;}
+   // Only the matching release of the key just consumed in a verified
+   // plain-text scope can reach this point. Some TSF stores have no
+   // collapsed selection/edit cookie at key-up after committing.
+   // Changing language is not a document read or edit. Recheck current
+   // focus, secure/disabled/read-only state; committed F8 still requires
+   // a fresh write session plus exact range/text/caret validation.
+   TF_STATUS status{};
+   if(protected_window()||!rich_edit_focus()||!cybtype::enabled()||!cybtype::instant_layout()||
+      FAILED(ctx->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
+      compartment_set(ctx,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(ctx,GUID_COMPARTMENT_EMPTYCONTEXT)||
+      (repair&&(!committed.ready()||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus))){
+       tick(TransitionRejected);return;
+   }
    AddRef();
    if(repair&&committed.ready()){
      ProfileTransfer bridge{std::move(committed),false};
