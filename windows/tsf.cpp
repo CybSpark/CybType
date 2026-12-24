@@ -94,14 +94,14 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
  ComPtr<ITfReadOnlyProperty> property;
  HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
- if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL){tick(NoPropertyApi);
+ if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL||propertyHr==E_FAIL||(propertyHr==S_OK&&!property)){tick(NoPropertyApi);
    if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
    tick(NoScope);return false;
  }
  if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);return false;}
  VARIANT value;VariantInit(&value);
  HRESULT hr=property->GetValue(ec,caret,&value);
- if(hr==S_FALSE&&value.vt==VT_EMPTY){tick(PropertyEmpty);
+ if((hr==S_OK||hr==S_FALSE||hr==E_FAIL)&&(value.vt==VT_EMPTY||value.vt==VT_NULL)){tick(PropertyEmpty);
    VariantClear(&value);
    if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
    tick(NoScope);return false;
