@@ -95,20 +95,53 @@ int wmain(){
    if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
  if(text_equals(controls.edit,L"привет ")){
    if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"ghbdtn "))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
-   return report(0,"PASS: actual isolated Notepad corrected synthetic layout and restored original via F8.");
+ }else{
+   // Legacy transitory TSF stores may display composing text before
+   // WM_GETTEXT receives it; verify baseline commit and undo separately.
+   const char* state=text_equals(controls.edit,L"")?"empty":text_equals(controls.edit,L"ghbdtn ")?"raw":"other";
+   out<<"Text state before composition commit: "<<state<<"\n";
+   if(!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: focus not retained for composition commit.");
+   if(!(text_equals(controls.edit,L"привет ")||text_equals(controls.edit,L"привет \r\n")||text_equals(controls.edit,L"привет \n")))return report(2,"FAIL: synthetic Notepad did not commit corrected text.");
+   DWORD_PTR ignored=0;
+   if(!focused(s.window,controls.edit,s.pid)||!SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""),SMTO_ABORTIFHUNG,500,&ignored)||!text_equals(controls.edit,L""))return report(77,"SKIP: could not reset the dedicated synthetic file for undo test.");
+   for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+     if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
+   if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver undo then commit to the dedicated editor.");
+   if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n")))return report(3,"FAIL: synthetic Notepad did not commit the restored original after F8.");
  }
- // A legacy transitory TSF text store can visibly display composing text
- // before WM_GETTEXT receives it. Test explicit Enter commit (separately).
- const char* state=text_equals(controls.edit,L"")?"empty":text_equals(controls.edit,L"ghbdtn ")?"raw":"other";
- out<<"Text state before composition commit: "<<state<<"\n";std::cout<<"Text state before composition commit: "<<state<<"\n";
- if(!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: focus not retained for composition commit.");
- const auto converted=[&](){return text_equals(controls.edit,L"привет ")||text_equals(controls.edit,L"привет \r\n")||text_equals(controls.edit,L"привет \n");};
- if(!converted())return report(2,"FAIL: synthetic Notepad did not commit corrected text.");
- // Reset only the newly opened synthetic test document, never a user's file.
- DWORD_PTR ignored=0;if(!focused(s.window,controls.edit,s.pid)||!SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""),SMTO_ABORTIFHUNG,500,&ignored)||!text_equals(controls.edit,L""))return report(77,"SKIP: could not reset the dedicated synthetic file for undo test.");
- for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
-   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
- if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver undo then commit to the dedicated editor.");
- if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n")))return report(3,"FAIL: synthetic Notepad did not commit the restored original after F8.");
- return report(0,"PASS: isolated classic Notepad corrected and undid synthetic layout through TSF composition, committed on Enter (not immediate document update).");
+ out<<"PASS: isolated classic Notepad corrected and undid synthetic layout through TSF composition.\n";
+ // Upgrade the same isolated document to opt-in instant mode. Verify
+ // the foreground editor thread's real language, not our harness's HKL.
+ HANDLE layout=cybtype::create_layout_event(),instant=cybtype::create_instant_event();
+ if(!layout||!instant){if(layout)CloseHandle(layout);if(instant)CloseHandle(instant);return report(4,"FAIL: instant session toggles unavailable.");}
+ PermissionGuard lg{layout},ig{instant};
+ cybtype::set_enabled(layout,true);cybtype::set_enabled(instant,true);
+ auto active_language=[&](){return LOWORD(reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(GetWindowThreadProcessId(s.window,nullptr))));};
+ auto reset=[&](const wchar_t* text){
+   DWORD_PTR result=0;
+   if(!focused(s.window,controls.edit,s.pid)||!SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text),SMTO_ABORTIFHUNG,500,&result)||!text_equals(controls.edit,text))return false;
+   auto n=wcslen(text);
+   return SendMessageTimeoutW(controls.edit,EM_SETSEL,n,n,SMTO_ABORTIFHUNG,500,&result)!=0;
+ };
+ auto ghbdtn=[&](){for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return false;return true;};
+ if(active_language()!=LangEn)return report(77,"SKIP: initial English input language not available for instant test.");
+ if(!reset(L"prefix ")||!ghbdtn()||!text_equals(controls.edit,L"prefix привет ")||active_language()!=LangRu){
+   out<<"instant state: english="<<(active_language()==LangEn)<<" russian="<<(active_language()==LangRu)<<" textOk="<<text_equals(controls.edit,L"prefix привет ")<<"\n";
+   return report(5,"FAIL: Notepad did not commit the corrected word and switch on Space.");
+ }
+ if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"prefix ghbdtn ")||active_language()!=LangEn)
+   return report(6,"FAIL: Notepad F8 did not restore exact word and source language.");
+ if(!reset(L"prefix ")||!ghbdtn()||!text_equals(controls.edit,L"prefix привет ")||active_language()!=LangRu)
+   return report(7,"FAIL: Notepad second Space transition did not succeed.");
+ if(!send(s.window,controls.edit,s.pid,VK_HOME)||!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"prefix привет ")||active_language()!=LangRu)
+   return report(8,"FAIL: moved caret did not invalidate Notepad undo.");
+ if(!reset(L"prefix "))return report(9,"FAIL: could not reset synthetic editor for reverse transition.");
+ for(WORD v:{WORD('H'),WORD('E'),WORD('L'),WORD('L'),WORD('O'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: isolated editor lost focus.");
+ if(!text_equals(controls.edit,L"prefix hello ")||active_language()!=LangEn)return report(10,"FAIL: reverse Notepad transition did not switch.");
+ if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"prefix руддщ ")||active_language()!=LangRu)
+   return report(11,"FAIL: reverse Notepad F8 did not restore word and Russian language.");
+ return report(0,"PASS: real classic Notepad Space RU/EN, F8 restored exact committed word and prior layout, preserved prefix and moved-caret safety.");
+
 }

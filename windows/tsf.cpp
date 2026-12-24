@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 #include <atomic>
 #include <climits>
+#include <cstring>
 #include <algorithm>
 #include <functional>
 #include <new>
@@ -186,26 +187,63 @@ bool rich_edit_focus(){
  wchar_t klass[64]{};auto focus=GetFocus();
  return focus&&GetClassNameW(focus,klass,64)&&(_wcsicmp(klass,L"RichEdit50W")==0||_wcsicmp(klass,L"RichEdit20W")==0);
 }
-// A narrow adapter for the standard Unicode RichEdit control, on the
-// same verified foreground UI thread. Only the exact previously owned
-// word range is read, and only to anchor/validate an explicit undo.
+bool classic_edit_focus(ITfContext* context){
+ return context&&verified_classic_notepad(context)&&IsWindowUnicode(GetFocus());
+}
+bool native_editor_focus(ITfContext* context){
+ return rich_edit_focus()||classic_edit_focus(context);
+}
+// A narrow, same-thread adapter. Classic EDIT lacks EM_GETTEXTRANGE.
+// Use only the one verified ordinary Notepad document and a bounded
+// prefix of the single line containing the owned word; never a complete
+// document or clipboard. The prefix is not retained or logged.
+constexpr LONG MaxClassicPrefix=256;
 bool native_window(const CommittedUndo& u){
- if(!u.ready()||u.focus!=GetFocus()||protected_window()||!rich_edit_focus()||
+ if(!u.ready()||u.focus!=GetFocus()||protected_window()||!native_editor_focus(u.ctx.Get())||
     !cybtype::enabled()||!cybtype::instant_layout()||!IsWindowUnicode(u.focus))return false;
  DWORD pid=0;const DWORD tid=GetWindowThreadProcessId(u.focus,&pid);
  return tid==GetCurrentThreadId()&&pid==GetCurrentProcessId()&&!(GetWindowLongPtrW(u.focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY));
 }
 bool native_selection(HWND focus,CHARRANGE& selection){
  selection={-1,-1};
- SendMessageW(focus,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
+ if(rich_edit_focus())SendMessageW(focus,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
+ else{
+   DWORD start=MAXDWORD,end=MAXDWORD;
+   SendMessageW(focus,EM_GETSEL,reinterpret_cast<WPARAM>(&start),reinterpret_cast<LPARAM>(&end));
+   if(start<=LONG_MAX&&end<=LONG_MAX)selection={static_cast<LONG>(start),static_cast<LONG>(end)};
+ }
  return selection.cpMin>=0&&selection.cpMax>=selection.cpMin;
+}
+void native_set_selection(HWND focus,const CHARRANGE& selection){
+ if(rich_edit_focus())SendMessageW(focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&selection));
+ else SendMessageW(focus,EM_SETSEL,static_cast<WPARAM>(selection.cpMin),static_cast<LPARAM>(selection.cpMax));
+}
+bool classic_prefix_possible(HWND focus,LONG start,LONG end){
+ if(start<0||end<start)return false;
+ const LRESULT line=SendMessageW(focus,EM_LINEFROMCHAR,start,0);
+ if(line<0||line!=SendMessageW(focus,EM_LINEFROMCHAR,end>start?end-1:start,0))return false;
+ const LRESULT lineStart=SendMessageW(focus,EM_LINEINDEX,line,0);
+ return lineStart>=0&&lineStart<=start&&end-lineStart<=MaxClassicPrefix;
 }
 bool native_matches(HWND focus,LONG start,LONG end,std::wstring_view expected){
  if(start<0||end<start||end-start!=static_cast<LONG>(expected.size())||expected.empty()||expected.size()>MaxOwned)return false;
- wchar_t buffer[MaxOwned+1]{};
- TEXTRANGEW text{{start,end},buffer};
- LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
- return got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
+ if(rich_edit_focus()){
+   wchar_t buffer[MaxOwned+1]{};
+   TEXTRANGEW text{{start,end},buffer};
+   LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
+   return got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
+ }
+ if(!classic_prefix_possible(focus,start,end))return false;
+ const LRESULT line=SendMessageW(focus,EM_LINEFROMCHAR,start,0);
+ const LRESULT lineStart=SendMessageW(focus,EM_LINEINDEX,line,0);
+ if(line<0||lineStart<0||lineStart>start||end-lineStart>MaxClassicPrefix)return false;
+ alignas(wchar_t) wchar_t buffer[MaxClassicPrefix+1]{};
+ const auto prefix=static_cast<WORD>(end-lineStart);
+ std::memcpy(buffer,&prefix,sizeof(prefix));
+ const LRESULT got=SendMessageW(focus,EM_GETLINE,line,reinterpret_cast<LPARAM>(buffer));
+ const bool equal=got==prefix&&std::wstring_view(buffer+(start-lineStart),expected.size())==expected;
+ SecureZeroMemory(buffer,sizeof(buffer));
+ return equal;
 }
 bool anchor_native(CommittedUndo& undo){
  if(!native_window(undo)||undo.after.size()>MaxOwned)return false;
@@ -223,21 +261,21 @@ bool restore_native(const CommittedUndo& undo){
  if(!native_selection(undo.focus,caret)||caret.cpMin!=undo.native_end||caret.cpMax!=undo.native_end||
     !native_matches(undo.focus,undo.native_start,undo.native_end,undo.after))return false;
  CHARRANGE range{undo.native_start,undo.native_end};
- SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&range));
+ native_set_selection(undo.focus,range);
  CHARRANGE selected{};
  if(!native_window(undo)||!native_selection(undo.focus,selected)||selected.cpMin!=range.cpMin||selected.cpMax!=range.cpMax||
     !native_matches(undo.focus,range.cpMin,range.cpMax,undo.after)){
-   if(native_window(undo))SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&caret));
+   if(native_window(undo))native_set_selection(undo.focus,caret);
    return false;
  }
  SendMessageW(undo.focus,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(undo.before.c_str()));
  const LONG restored_end=undo.native_start+static_cast<LONG>(undo.before.size());
  if(!native_window(undo)||!native_matches(undo.focus,undo.native_start,restored_end,undo.before))return false;
  CHARRANGE end{restored_end,restored_end};
- SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&end));return true;
+ native_set_selection(undo.focus,end);return true;
 }
 bool exact_committed(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,const CommittedUndo& u){
- if(!u.ready()||ctx!=u.ctx.Get()||GetFocus()!=u.focus||!rich_edit_focus()||
+ if(!u.ready()||ctx!=u.ctx.Get()||GetFocus()!=u.focus||!native_editor_focus(ctx)||
     u.before.size()>MaxOwned||u.after.size()>MaxOwned)return false;
  LONG cmp=1;
  if(FAILED(caret->CompareStart(ec,u.range.Get(),TF_ANCHOR_END,&cmp))||cmp!=0)return false;
@@ -330,7 +368,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    // focus, secure/disabled/read-only state; committed F8 still requires
    // a fresh write session plus exact range/text/caret validation.
    TF_STATUS status{};
-   if(protected_window()||!rich_edit_focus()||!cybtype::enabled()||!cybtype::instant_layout()||
+   if(protected_window()||!native_editor_focus(ctx)||!cybtype::enabled()||!cybtype::instant_layout()||
       FAILED(ctx->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
       compartment_set(ctx,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(ctx,GUID_COMPARTMENT_EMPTYCONTEXT)||
       (repair&&(!committed.ready()||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus))){
@@ -511,17 +549,25 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
      if(layout&&composition&&cybtype::auto_layout()){
        pending_language=repaired_language(owned);
-       if(pending_language&&cybtype::instant_layout()&&rich_edit_focus()&&!undo_before.empty()){
-         // Only explicit ordinary RichEdit scope. Legacy/transitory
-         // Notepad continues using the previously verified Enter mode.
+       if(pending_language&&cybtype::instant_layout()&&native_editor_focus(ctx)&&!undo_before.empty()){
+         // Classic Notepad's transitory context disappears on commit;
+         // preflight its native caret and bounded line before committing.
+         // Actual language switching still requires a verified native anchor
+         // after the exact matching key release.
          ComPtr<ITfRange> ownRange;ComPtr<ITfRange> currentCaret;
          const LANGID source=repaired_language(undo_before);
-         if(source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
+         const bool classic=classic_edit_focus(ctx);
+         CHARRANGE pos{};
+         const bool can_anchor=!classic||(native_selection(GetFocus(),pos)&&pos.cpMin==pos.cpMax&&
+              pos.cpMax<=LONG_MAX-static_cast<LONG>(owned.size())&&
+              classic_prefix_possible(GetFocus(),pos.cpMax,pos.cpMax)&&
+              pos.cpMax-SendMessageW(GetFocus(),EM_LINEINDEX,SendMessageW(GetFocus(),EM_LINEFROMCHAR,pos.cpMax,0),0)+static_cast<LONG>(owned.size())<=MaxClassicPrefix);
+         if(can_anchor&&source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
            handoff.ctx=ctx;handoff.range=ownRange;handoff.before=undo_before;handoff.after=owned;
            handoff.source=source;handoff.target=pending_language;handoff.focus=GetFocus();
            handoff.deadline=GetTickCount64()+10000;
            const LANGID target=pending_language;
-           if(finish(ec)==S_OK&&get_caret(ctx,ec,currentCaret)==S_OK&&exact_committed(ctx,ec,currentCaret.Get(),handoff)){switch_after=target;tick(CommittedReady);}
+           if(finish(ec)==S_OK&&(classic||(get_caret(ctx,ec,currentCaret)==S_OK&&exact_committed(ctx,ec,currentCaret.Get(),handoff)))){switch_after=target;tick(CommittedReady);}
            else {tick(CommittedRejected);handoff.reset();}
          }
        }
