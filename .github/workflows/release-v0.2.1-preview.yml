@@ -112,3 +112,5 @@ jobs:
           gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets
 
 # Retry verified diagnostics and static ACL check.
+
+# Retry typed .NET Framework ACL verifier; same fail-closed policy.

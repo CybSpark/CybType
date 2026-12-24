@@ -15,19 +15,26 @@ function Report([int]$code,[string]$reason){
 try {
     $path = $env:CYBTYPE_VERIFY_ACL_PATH
     if([string]::IsNullOrWhiteSpace($path)){Report 14 'missing directory'}
-    $item = Get-Item -LiteralPath $path -Force
-    if(-not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)){
+    # Windows PowerShell 5.1 / .NET Framework: use typed filesystem APIs,
+    # not the provider's PSObject-wrapped ACL value.
+    [int]$attributes = [int][System.IO.File]::GetAttributes([string]$path)
+    if(($attributes -band [int][IO.FileAttributes]::Directory) -eq 0 -or ($attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0){
         Report 14 'not a normal directory'
     }
-    $acl = Get-Acl -LiteralPath $path
-    $raw = [System.Security.AccessControl.RawSecurityDescriptor]::new($acl.GetSecurityDescriptorBinaryForm(),0)
+    [System.Security.AccessControl.AccessControlSections]$sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor [System.Security.AccessControl.AccessControlSections]::Access
+    [System.Security.AccessControl.DirectorySecurity]$acl = [System.IO.Directory]::GetAccessControl([string]$path,$sections)
+    # Select the single-string overload explicitly; a byte array passed by
+    # PowerShell can be expanded/wrapped during multi-argument overload binding.
+    [string]$sddl = $acl.GetSecurityDescriptorSddlForm($sections)
+    [System.Security.AccessControl.RawSecurityDescriptor]$raw = [System.Security.AccessControl.RawSecurityDescriptor]::new([string]$sddl)
     if($null -eq $raw.Owner -or $null -eq $raw.DiscretionaryAcl){Report 13 'missing owner or DACL'}
     $trusted = @('S-1-5-18','S-1-5-32-544','S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464')
     if($raw.Owner.Value -notin $trusted){Report 11 ('untrusted owner SID '+$raw.Owner.Value)}
     # Explicit file/directory mutation bits, DELETE, WRITE_DAC/OWNER plus
     # GENERIC_WRITE and GENERIC_ALL. Inspect raw ACEs, including inheritance.
     [int64]$writeMask = 0x500D0156
-    foreach($ace in $raw.DiscretionaryAcl){
+    for([int]$i=0;$i -lt $raw.DiscretionaryAcl.Count;$i++){
+        [System.Security.AccessControl.GenericAce]$ace = $raw.DiscretionaryAcl[$i]
         if($ace.AceType -eq [System.Security.AccessControl.AceType]::AccessDenied){continue}
         if($ace.AceType -ne [System.Security.AccessControl.AceType]::AccessAllowed){
             Report 15 ('unsupported ACE type '+$ace.AceType)
@@ -36,10 +43,17 @@ try {
         if($sid -in $trusted){continue}
         # CREATOR OWNER is the standard inherit-only placeholder. It is not
         # an independent principal with access to the existing directory.
-        if($sid -eq 'S-1-3-0' -and ($ace.AceFlags -band [System.Security.AccessControl.AceFlags]::InheritOnly)){continue}
+        if($sid -eq 'S-1-3-0' -and (([int]$ace.AceFlags -band [int][System.Security.AccessControl.AceFlags]::InheritOnly) -ne 0)){continue}
         if(([int64]$ace.AccessMask -band $writeMask) -ne 0){
             Report 12 ('untrusted write ACE SID '+$sid+' mask '+$ace.AccessMask)
         }
     }
     Report 0 'trusted owner, non-writable directory ACL for untrusted principals'
-} catch {Report 13 ('descriptor inspection failed: '+$_.Exception.GetType().Name)}
+} catch {
+    # Only Report's hosted diagnostic gate can print this. No path, ACL text,
+    # exception message, or invocation arguments are included.
+    $line=$_.InvocationInfo.ScriptLineNumber
+    $kind=$_.Exception.GetType().Name
+    if($_.Exception.InnerException){$kind += '/'+$_.Exception.InnerException.GetType().Name}
+    Report 13 ('descriptor inspection failed at script line '+$line+': '+$kind)
+}
