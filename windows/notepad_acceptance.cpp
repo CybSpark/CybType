@@ -93,7 +93,22 @@ int wmain(){
  if(!text_equals(controls.edit,L""))return report(77,"SKIP: dedicated synthetic editor was not confirmed empty.");
  for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
    if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
- if(!text_equals(controls.edit,L"привет "))return report(2,"FAIL: synthetic Notepad field did not perform layout correction.");
- if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"ghbdtn "))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
- return report(0,"PASS: actual isolated Notepad corrected synthetic layout and restored original via F8.");
+ if(text_equals(controls.edit,L"привет ")){
+   if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"ghbdtn "))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
+   return report(0,"PASS: actual isolated Notepad corrected synthetic layout and restored original via F8.");
+ }
+ // A legacy transitory TSF text store can visibly display composing text
+ // before WM_GETTEXT receives it. Test explicit Enter commit (separately).
+ const char* state=text_equals(controls.edit,L"")?"empty":text_equals(controls.edit,L"ghbdtn ")?"raw":"other";
+ out<<"Text state before composition commit: "<<state<<"\n";std::cout<<"Text state before composition commit: "<<state<<"\n";
+ if(!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: focus not retained for composition commit.");
+ const auto converted=[&](){return text_equals(controls.edit,L"привет ")||text_equals(controls.edit,L"привет \r\n")||text_equals(controls.edit,L"привет \n");};
+ if(!converted())return report(2,"FAIL: synthetic Notepad did not commit corrected text.");
+ // Reset only the newly opened synthetic test document, never a user's file.
+ DWORD_PTR ignored=0;if(!focused(s.window,controls.edit,s.pid)||!SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""),SMTO_ABORTIFHUNG,500,&ignored)||!text_equals(controls.edit,L""))return report(77,"SKIP: could not reset the dedicated synthetic file for undo test.");
+ for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
+ if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver undo then commit to the dedicated editor.");
+ if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n")))return report(3,"FAIL: synthetic Notepad did not commit the restored original after F8.");
+ return report(0,"PASS: isolated classic Notepad corrected and undid synthetic layout through TSF composition, committed on Enter (not immediate document update).");
 }

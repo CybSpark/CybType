@@ -137,7 +137,7 @@ bool undo_key(WPARAM key){
 bool eligible_key(WPARAM key){
  if(undo_key(key))return true;
  if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN))return false;
- return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
+ return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
         key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
 }
 wchar_t key_letter(WPARAM key,LPARAM data){
@@ -234,6 +234,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      auto hr=change(ctx,ec,range.Get(),original,eaten);
      if(eaten)finish(ec);return hr;
    }
+   if(keyCode==VK_RETURN){if(composition)finish(ec);return S_FALSE;}
    if(keyCode==VK_BACK){
      if(!composition||owned.empty())return S_FALSE;
      auto next=owned;next.pop_back();undo_before.clear();sealed=false;
@@ -294,7 +295,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
    tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx)return S_OK;
-   if((w==VK_BACK||w==VK_SPACE||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
+   if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
    if(undo_key(w)&&undo_before.empty())return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
    auto hr=sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;});
