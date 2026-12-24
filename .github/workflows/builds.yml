@@ -45,6 +45,7 @@ jobs:
       - name: Build unsigned portable editor launcher
         run: python -m PyInstaller --clean --noconfirm --onefile --console --name "${{ matrix.name }}" --add-data "web:web" cybtype.py
       - name: Smoke test native executable
+        timeout-minutes: 3
         run: python ui_tests/frozen_smoke.py "dist/${{ matrix.name }}${{ matrix.suffix }}"
       - name: Package license and checksums
         run: python build_manifest.py "dist/${{ matrix.name }}${{ matrix.suffix }}"
