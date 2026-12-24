@@ -160,29 +160,56 @@ int acceptance(HWND w){
      }else out<<"PASS: 100-event bound, disabled by default, clear and disable; exactly seven real correction/undo events, no protected or paused inputs.\n";
    }
  }
- // Separate diagnostic only: investigate TSF language transition after all
- // edits are committed. Never enable auto OS switching in the product until
- // the active new CybType profile and undo semantics can be verified.
+ // The opt-in profile switch is tested in the same isolated ordinary
+ // field, after earlier personal-rule test fixture was removed.
  if(!rc){
-   SetFocus(normal);send_key(w,VK_RETURN);pump(200);
+   SetFocus(normal);send_key(w,VK_RETURN);SetWindowTextW(normal,L"");pump(1400);
    ComPtr<ITfInputProcessorProfiles> languages;
    HRESULT lr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf()));
-   LANGID before=0,after=0;bool installed=false;
+   LANGID before=0;bool installed=false;
    if(SUCCEEDED(lr)&&SUCCEEDED(languages->GetCurrentLanguage(&before))){
      LANGID* list=nullptr;ULONG count=0;
      if(SUCCEEDED(languages->GetLanguageList(&list,&count))&&list){
        for(ULONG i=0;i<count;++i)if(list[i]==LangRu)installed=true;
        CoTaskMemFree(list);
      }
-     if(installed&&before==LangEn&&GetForegroundWindow()==w&&GetFocus()==normal){
-       lr=languages->ChangeCurrentLanguage(LangRu);pump(300);
-       languages->GetCurrentLanguage(&after);
-       TF_INPUTPROCESSORPROFILE switched{};HRESULT profileHr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&switched);
-       out<<"OS language probe: change HRESULT="<<std::hex<<static_cast<unsigned long>(lr)<<" language="<<after<<" targetProfile="<<(SUCCEEDED(profileHr)&&switched.clsid==CLSID_CybType&&switched.guidProfile==ProfileRu)<<"\n";
-       languages->ChangeCurrentLanguage(before);
-       profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
-     }else out<<"OS language probe: Russian language not installed or initial language/focus not confirmed; no switch attempted.\n";
-   }else out<<"OS language probe: language manager not available.\n";
+   }
+   auto active_is=[&](LANGID expected,const GUID& profile){
+     LANGID code=0;TF_INPUTPROCESSORPROFILE a{};
+     return languages&&SUCCEEDED(languages->GetCurrentLanguage(&code))&&code==expected&&
+         SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&a))&&a.clsid==CLSID_CybType&&a.guidProfile==profile;
+   };
+   if(installed&&before==LangEn&&GetForegroundWindow()==w&&GetFocus()==normal){
+     HANDLE auto_switch=cybtype::create_layout_event();
+     if(!auto_switch){rc=23;reason="FAIL: auto-language session toggle not available.";}
+     else {
+       // Off by default, then opt in. Undo must leave English unchanged.
+       if(cybtype::auto_layout()||!cybtype::set_enabled(auto_switch,true)){rc=24;reason="FAIL: auto-language did not start off or could not enable.";}
+       else if(!enter_test(w)||!equals(normal,L"привет ")||!active_is(LangEn,ProfileEn)||!send_key(w,VK_F8)||!equals(normal,L"ghbdtn ")||!active_is(LangEn,ProfileEn)){
+         rc=25;reason="FAIL: auto-language opt-in did not preserve F8 before commit.";
+       }else{
+         SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+         if(!enter_test(w)||!equals(normal,L"привет ")||!send_key(w,VK_RETURN)||!active_is(LangRu,ProfileRu)){
+           LANGID current=0;languages->GetCurrentLanguage(&current);out<<"auto-layout actual language="<<std::hex<<current<<"\n";
+           rc=26;reason="FAIL: committing the layout repair did not activate the Russian CybType profile.";
+         }else{
+           SetWindowTextW(normal,L"");SetFocus(normal);pump(300);
+           if(!enter(w,"hello")||!equals(normal,L"руддщ")||!send_key(w,VK_SPACE)||!equals(normal,L"hello ")||!send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
+             rc=27;reason="FAIL: reverse actual Russian-to-English profile switch was not verified.";
+           }else {
+             SetFocus(password);SetWindowTextW(password,L"");pump(200);
+             if(!enter_test(w)||!equals(password,L"ghbdtn ")||!send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
+               rc=28;reason="FAIL: enabling profile switching affected a protected field.";
+             }else out<<"PASS: actual English -> Russian -> English CybType profile transitions after Enter; F8 before Enter and private field preserved.\n";
+           }
+         }
+       }
+       cybtype::set_enabled(auto_switch,false);CloseHandle(auto_switch);
+       if(!active_is(LangEn,ProfileEn)){
+         languages->ChangeCurrentLanguage(LangEn);profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
+       }
+     }
+   }else out<<"SKIP: auto-language transition not verified because Russian language or initial focus/profile was unavailable.\n";
  }
  cybtype::set_enabled(permit,false);CloseHandle(permit);
 #ifdef CYBTYPE_TEST_DIAGNOSTICS

@@ -39,7 +39,7 @@ jobs:
           Get-Content package/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: CybType-Windows-TSF-x64-preview
+          name: CybType-Windows-TSF-x64-journal-preview
           path: package/
           if-no-files-found: error
   rules:

@@ -151,6 +151,44 @@ wchar_t key_letter(WPARAM key,LPARAM data){
  const std::wstring s(1,chars[0]);
  return cybtype::plain_word(s)?chars[0]:0;
 }
+// Only single, known repaired words can request a language transition.
+// Selection is delayed until the explicit Enter commit (so F8 remains
+// available). No global keyboard hooks, default-profile or registry edits.
+LANGID repaired_language(const std::wstring& word){
+ if(word.size()<2||word.back()!=L' ')return 0;
+ auto letters=std::wstring_view(word).substr(0,word.size()-1);
+ if(!cybtype::plain_word(letters))return 0;
+ wchar_t first=letters.front();return ((first>=L'A'&&first<=L'Z')||(first>=L'a'&&first<=L'z'))?LangEn:LangRu;
+}
+void switch_on_commit(LANGID desired,HWND original_focus){
+ if((desired!=LangEn&&desired!=LangRu)||!original_focus||GetFocus()!=original_focus||
+    protected_window()||!cybtype::enabled()||!cybtype::auto_layout())return;
+ ComPtr<ITfInputProcessorProfiles> languages;
+ ComPtr<ITfInputProcessorProfileMgr> profiles;
+ if(FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf())))||
+    FAILED(languages.As(&profiles)))return;
+ LANGID before=0;
+ TF_INPUTPROCESSORPROFILE active{};
+ if(FAILED(languages->GetCurrentLanguage(&before))||before==desired||(before!=LangEn&&before!=LangRu)||
+    FAILED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active))||active.clsid!=CLSID_CybType||
+    active.guidProfile!=(before==LangEn?ProfileEn:ProfileRu))return;
+ LANGID* list=nullptr;ULONG count=0;bool installed=false;
+ if(SUCCEEDED(languages->GetLanguageList(&list,&count))&&list){
+   for(ULONG i=0;i<count;++i)if(list[i]==desired)installed=true;
+   CoTaskMemFree(list);
+ }
+ BOOL enabled=FALSE;const GUID& requested=desired==LangEn?ProfileEn:ProfileRu;
+ if(!installed||FAILED(languages->IsEnabledLanguageProfile(CLSID_CybType,desired,requested,&enabled))||!enabled||
+    GetFocus()!=original_focus||protected_window()||!cybtype::auto_layout()||!cybtype::enabled())return;
+ // Called outside any edit lock after successful EndComposition.
+ // A language transition can synchronously deactivate the old service.
+ if(languages->ChangeCurrentLanguage(desired)!=S_OK)return;
+ LANGID after=0;TF_INPUTPROCESSORPROFILE next{};
+ if(SUCCEEDED(languages->GetCurrentLanguage(&after))&&after==desired&&
+    SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&next))&&next.clsid==CLSID_CybType&&next.guidProfile==requested)return;
+ // Don't leave the application on an unexpected input method.
+ if(GetFocus()==original_focus&&!protected_window()&&cybtype::enabled())languages->ChangeCurrentLanguage(before);
+}
 class EditSession final:public ITfEditSession {
  std::atomic<ULONG> refs{1};std::function<HRESULT(TfEditCookie)> action;bool active=true;
  public:
@@ -173,7 +211,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfThreadMgr> manager;
  TfClientId cid=TF_CLIENTID_NULL;
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
- std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;
+ std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;LANGID pending_language=0;
  cybtype::PersonalCache personal;
  cybtype::SuggestionPopup popup;
  void hide_suggestion(){popup.hide();candidate.clear();}
@@ -206,11 +244,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true;
  }
  // Store only our own current composition and its one undo transaction.
- void clear(){hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;}
- void finish(TfEditCookie ec){
+ void clear(){hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;pending_language=0;}
+ HRESULT finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
-   if(c)c->EndComposition(ec);
+   return c?c->EndComposition(ec):S_FALSE;
  }
  void finish_old(){
    ComPtr<ITfContext> ctx=owned_context;
@@ -251,7 +289,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
       FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
- HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten){
+ HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after){
    ComPtr<ITfRange> caret;
    if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get())){
      if(same_context(ctx)&&composition)finish(ec);
@@ -264,6 +302,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }
    const auto* dictionary=personal.refresh();
    if(!dictionary){if(composition)finish(ec);return S_FALSE;}
+   if(keyCode!=VK_RETURN)pending_language=0;
    if(keyCode==VK_TAB){
      if(!composition||!popup.visible()||candidate.empty())return S_FALSE;
      const auto old=owned;
@@ -283,7 +322,13 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      auto hr=change(ctx,ec,range.Get(),original,eaten);
      if(eaten){cybtype::journal_record(cybtype::JournalKind::Undo);finish(ec);}return hr;
    }
-   if(keyCode==VK_RETURN){if(composition)finish(ec);return S_FALSE;}
+   if(keyCode==VK_RETURN){
+     if(composition){
+       const LANGID target=pending_language;
+       if(finish(ec)==S_OK&&target&&cybtype::auto_layout())switch_after=target;
+     }
+     return S_FALSE;
+   }
    if(keyCode==VK_BACK){
      if(!composition||owned.empty())return S_FALSE;
      auto next=owned;next.pop_back();undo_before.clear();sealed=false;
@@ -308,7 +353,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
    }
    const auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
-   if(eaten&&repaired)cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
+   if(eaten&&repaired){
+     cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
+     if(layout&&composition&&cybtype::auto_layout())pending_language=repaired_language(owned);
+   }
    if(eaten&&ch!=L' ')show_suggestion(ctx,ec,dictionary);
    return hr;
  }
@@ -346,21 +394,26 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
    tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
-   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){hide_suggestion();return S_OK;}
+   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){pending_language=0;hide_suggestion();return S_OK;}
    if(w==VK_TAB&&(!popup.visible()||candidate.empty()||!same_context(ctx)||cybtype::lite_mode())){hide_suggestion();return S_OK;}
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
    if(undo_key(w)&&undo_before.empty())return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
    auto hr=sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;});
-   *eaten=hr==S_OK;if(!*eaten)hide_suggestion();return S_OK;
+   *eaten=hr==S_OK;if(!*eaten){pending_language=0;hide_suggestion();}return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(!foreground||!ctx||!eligible_key(w))return S_OK;
-   bool handled=false;
+   bool handled=false;LANGID switch_after=0;HWND original_focus=GetFocus();
    // A synchronous edit session is required: refuse locks we cannot obtain now.
-   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled](TfEditCookie ec){return key(ctx,ec,w,l,handled);});
-   *eaten=handled;return S_OK;
+   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after);});
+   *eaten=handled;
+   if(switch_after&&w==VK_RETURN&&foreground&&original_focus==GetFocus()&&manager&&
+     sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;})==S_OK){
+       AddRef();switch_on_commit(switch_after,original_focus);Release();
+   }
+   return S_OK;
  }
  STDMETHODIMP OnTestKeyUp(ITfContext*,WPARAM,LPARAM,BOOL* e)override{if(!e)return E_POINTER;*e=FALSE;return S_OK;}
  STDMETHODIMP OnKeyUp(ITfContext*,WPARAM,LPARAM,BOOL* e)override{if(!e)return E_POINTER;*e=FALSE;return S_OK;}

@@ -4,6 +4,7 @@ namespace cybtype {
 // Session-only permission: if the user does not run and enable the panel,
 // the named event does not exist (or is reset). No registry text/log writes.
 inline constexpr wchar_t ConsentEvent[]=L"Local\\CybSpark.CybType.PermitPreview.v1";
+inline constexpr wchar_t AutoLayoutEvent[]=L"Local\\CybSpark.CybType.AutoLayoutOnCommit.v1";
 inline constexpr wchar_t LiteEvent[]=L"Local\\CybSpark.CybType.LitePreview.v1";
 inline bool event_is_set(const wchar_t* name){
  HANDLE event=OpenEventW(SYNCHRONIZE,FALSE,name);
@@ -12,6 +13,7 @@ inline bool event_is_set(const wchar_t* name){
  CloseHandle(event);return on;
 }
 inline bool enabled(){return event_is_set(ConsentEvent);}
+inline bool auto_layout(){return event_is_set(AutoLayoutEvent);}
 inline bool lite_mode(){return event_is_set(LiteEvent);}
 inline HANDLE create_session_event(const wchar_t* name){
  SetLastError(ERROR_SUCCESS);
@@ -20,6 +22,7 @@ inline HANDLE create_session_event(const wchar_t* name){
  return event;
 }
 inline HANDLE create_control_event(){return create_session_event(ConsentEvent);}
+inline HANDLE create_layout_event(){return create_session_event(AutoLayoutEvent);}
 inline HANDLE create_mode_event(){return create_session_event(LiteEvent);}
 inline bool set_enabled(HANDLE event,bool on){return event&&(on?SetEvent(event):ResetEvent(event))!=FALSE;}
 }
