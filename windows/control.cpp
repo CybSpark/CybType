@@ -4,10 +4,13 @@
 #include <objbase.h>
 #include <string>
 #include "settings.hpp"
+#include "journal.hpp"
 #include "personal_config.hpp"
 namespace {
-constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdSaveDictionary=201,IdCancelDictionary=202;
+constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202;
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
+HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
+cybtype::JournalSession journal;
 HANDLE permit=nullptr,lite=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
 constexpr COLORREF Bg=RGB(13,25,40),Card=RGB(24,43,59),Accent=RGB(37,194,181),Ink=RGB(222,239,244);
 std::wstring beside(const wchar_t* name){
@@ -83,6 +86,68 @@ void open_dictionary(HWND owner){
                     CW_USEDEFAULT,CW_USEDEFAULT,665,450,owner,nullptr,cls.hInstance,nullptr);
  if(w){dictWindow=w;ShowWindow(w,SW_SHOW);SetForegroundWindow(w);SetFocus(dictEdit);}
 }
+void refresh_journal(){
+ cybtype::JournalData data{};
+ if(!journal.snapshot(data)){
+   SetWindowTextW(journalStatus,L"Журнал недоступен. Перезапустите панель.");
+   EnableWindow(journalToggle,FALSE);return;
+ }
+ const wchar_t* labels[]={L"Исправление раскладки",L"Исправление текста",L"Подсказка Tab",L"Отмена"};
+ auto n=[&](size_t i){return std::to_wstring(data.totals[i]);};
+ auto counts=L"Раскладка: "+n(0)+L"  •  Текст: "+n(1)+L"  •  Tab: "+n(2)+L"  •  Отмены: "+n(3);
+ SetWindowTextW(journalStatus,counts.c_str());
+ SetWindowTextW(journalToggle,data.enabled?L"Отключить и очистить":L"Включить журнал сеанса");
+ std::wstring events;
+ for(DWORD i=0;i<data.size;++i){
+   const auto& e=data.entries[(data.next+cybtype::JournalLimit-1-i)%cybtype::JournalLimit];
+   if(e.kind>=static_cast<DWORD>(cybtype::JournalKind::Count))continue;
+   wchar_t time[32]{};swprintf_s(time,L"%02u:%02u:%02u",unsigned(e.time.wHour),unsigned(e.time.wMinute),unsigned(e.time.wSecond));
+   events+=time;events+=L"   ";events+=labels[e.kind];events+=L"\r\n";
+ }
+ if(events.empty())events=L"Нет событий.";
+ if(GetWindowTextLengthW(journalList)==static_cast<int>(events.size())){
+   std::wstring old(events.size()+1,L'\0');int n=GetWindowTextW(journalList,old.data(),static_cast<int>(old.size()));old.resize(n);
+   if(old==events)return;
+ }
+ SetWindowTextW(journalList,events.c_str());
+}
+LRESULT CALLBACK JournalWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+ switch(msg){
+ case WM_CREATE:
+   add(hwnd,L"STATIC",L"Журнал исправлений · статистика текущего сеанса",0,16,12,615,25);
+   add(hwnd,L"STATIC",L"По умолчанию выключен. Только время и тип успешной правки. Слова, фразы, содержимое полей и имена приложений не записываются.",0,16,44,615,52);
+   journalStatus=add(hwnd,L"STATIC",L"",0,16,102,615,27);
+   journalToggle=add(hwnd,L"BUTTON",L"",BS_PUSHBUTTON,16,136,296,33,IdJournalToggle);
+   add(hwnd,L"BUTTON",L"Очистить статистику и журнал",BS_PUSHBUTTON,329,136,302,33,IdJournalClear);
+   journalList=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,16,181,615,232,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+   if(!journalList)return -1;
+   SendMessageW(journalList,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+   add(hwnd,L"STATIC",L"Последние 100 событий. Счётчики — за сеанс. Ничего не сохраняется в файл.",0,16,423,615,25);
+   refresh_journal();SetTimer(hwnd,1,1000,nullptr);return 0;
+ case WM_CTLCOLORSTATIC:
+   SetTextColor(reinterpret_cast<HDC>(wp),Ink);SetBkMode(reinterpret_cast<HDC>(wp),TRANSPARENT);
+   return reinterpret_cast<LRESULT>(background);
+ case WM_TIMER:refresh_journal();return 0;
+ case WM_COMMAND:
+   if(LOWORD(wp)==IdJournalToggle||LOWORD(wp)==IdJournalClear){
+     cybtype::JournalData data{};
+     if(!journal.snapshot(data)||!journal.reset(LOWORD(wp)==IdJournalToggle?!data.enabled:data.enabled!=0))
+       MessageBoxW(hwnd,L"Не удалось изменить журнал. Попробуйте ещё раз.",L"CybType",MB_OK|MB_ICONWARNING);
+     refresh_journal();return 0;
+   }break;
+ case WM_CLOSE:DestroyWindow(hwnd);return 0;
+ case WM_DESTROY:KillTimer(hwnd,1);journalWindow=journalStatus=journalToggle=journalList=nullptr;return 0;
+ }
+ return DefWindowProcW(hwnd,msg,wp,lp);
+}
+void open_journal(HWND owner){
+ if(journalWindow&&IsWindow(journalWindow)){ShowWindow(journalWindow,SW_SHOW);SetForegroundWindow(journalWindow);return;}
+ WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=JournalWnd;cls.lpszClassName=L"CybTypeJournal";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;
+ if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+ journalWindow=CreateWindowW(cls.lpszClassName,L"CybType — журнал и статистика",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
+                    CW_USEDEFAULT,CW_USEDEFAULT,665,500,owner,nullptr,cls.hInstance,nullptr);
+ if(journalWindow){ShowWindow(journalWindow,SW_SHOW);SetForegroundWindow(journalWindow);}
+}
 LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:
@@ -94,8 +159,9 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    add(hwnd,L"BUTTON",L"Редактор и слепая печать",BS_OWNERDRAW,252,148,225,36,IdDashboard);
    mode=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,196,225,36,IdMode);
    add(hwnd,L"BUTTON",L"Словарь и сокращения",BS_OWNERDRAW,252,196,225,36,IdDictionary);
-   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,245,455,91);
-   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,342,459,35,IdExit);
+   add(hwnd,L"BUTTON",L"Журнал и статистика",BS_OWNERDRAW,18,244,459,36,IdJournal);
+   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,293,455,91);
+   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,390,459,35,IdExit);
    nid.cbSize=sizeof(nid);nid.hWnd=hwnd;nid.uID=1;nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;nid.uCallbackMessage=TrayMsg;
    nid.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(nid.szTip,L"CybType");
    tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;refresh();return 0;
@@ -118,17 +184,18 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    case IdToggle:flip(hwnd);break;
    case IdMode:if(!cybtype::set_enabled(lite,!cybtype::lite_mode()))MessageBoxW(hwnd,L"Не удалось сменить режим.",L"CybType",MB_OK|MB_ICONERROR);refresh();break;
    case IdDictionary:open_dictionary(hwnd);break;
+   case IdJournal:open_journal(hwnd);break;
    case IdSettings:launch(hwnd,L"ms-settings:regionlanguage");break;
    case IdProbe:launch(hwnd,beside(L"CybTypeTsfProbe.exe"));break;
    case IdDashboard:launch(hwnd,beside(L"CybType.html"));break;
    case IdOpen:ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);refresh();break;
-   case IdExit:cybtype::set_enabled(permit,false);if(dictWindow)DestroyWindow(dictWindow);DestroyWindow(hwnd);break;
+   case IdExit:cybtype::set_enabled(permit,false);if(dictWindow)DestroyWindow(dictWindow);if(journalWindow)DestroyWindow(journalWindow);DestroyWindow(hwnd);break;
    }return 0;
  case TrayMsg:
    if(lp==WM_LBUTTONUP){ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);refresh();}
    if(lp==WM_RBUTTONUP){POINT pos{};GetCursorPos(&pos);HMENU menu=CreatePopupMenu();
      AppendMenuW(menu,MF_STRING,IdOpen,L"Открыть панель");AppendMenuW(menu,MF_STRING,IdToggle,cybtype::enabled()?L"Пауза":L"Разрешить");
-     AppendMenuW(menu,MF_STRING,IdDictionary,L"Личный словарь");
+     AppendMenuW(menu,MF_STRING,IdDictionary,L"Личный словарь");AppendMenuW(menu,MF_STRING,IdJournal,L"Журнал и статистика");
      AppendMenuW(menu,MF_STRING,IdMode,cybtype::lite_mode()?L"Умный режим":L"Экономичный режим");
      AppendMenuW(menu,MF_STRING,IdExit,L"Выход и пауза");SetForegroundWindow(hwnd);
      TrackPopupMenu(menu,TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);DestroyMenu(menu);
@@ -145,10 +212,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  if(!permit){MessageBoxW(nullptr,L"Панель уже запущена или не удалось создать разрешение текущего сеанса.",L"CybType",MB_OK|MB_ICONINFORMATION);return 1;}
  lite=cybtype::create_mode_event();
  if(!lite){CloseHandle(permit);MessageBoxW(nullptr,L"Не удалось создать настройки режима сеанса.",L"CybType",MB_OK|MB_ICONERROR);return 1;}
+ journal.open(); // Optional: correction works even if journal IPC is unavailable.
  font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  background=CreateSolidBrush(Bg);
  WNDCLASSW cls{};cls.lpfnWndProc=Wnd;cls.hInstance=instance;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;cls.lpszClassName=L"CybTypeControlPreview";
  if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 1;}
- HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,440,nullptr,nullptr,instance,nullptr);
+ HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,490,nullptr,nullptr,instance,nullptr);
  if(!hwnd){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);cybtype::set_enabled(lite,false);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
 }

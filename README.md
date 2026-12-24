@@ -53,4 +53,4 @@ The desktop preview now builds its bounded RU/EN language rules as a dependency-
 
 Native results are verified in the Windows Actions tests, including synthetic RichEdit and classic Notepad composition; see [native preview requirements](windows/README.md).
 
-The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). No automatic learning or cross-app journal is implemented.
+The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. Automatic OS language switching remains under investigation.

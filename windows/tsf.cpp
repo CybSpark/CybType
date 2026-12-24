@@ -14,6 +14,7 @@
 #include "rules.hpp"
 #include "tsf_ids.hpp"
 #include "settings.hpp"
+#include "journal.hpp"
 #include "diagnostics.hpp"
 #include "personal_config.hpp"
 #include "suggestion_popup.hpp"
@@ -271,14 +272,16 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      auto expected=old.substr(0,offset)+current;
      if(current.empty()||expected!=candidate||cybtype::lite_mode()){hide_suggestion();return S_FALSE;}
      auto next=candidate;hide_suggestion();undo_before=old;
-     return change(ctx,ec,range.Get(),std::move(next),eaten);
+     auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
+     if(eaten)cybtype::journal_record(cybtype::JournalKind::Completion);
+     return hr;
    }
    hide_suggestion();
    if(undo_key(keyCode)){
      if(!composition||undo_before.empty())return S_FALSE;
      auto original=undo_before;
      auto hr=change(ctx,ec,range.Get(),original,eaten);
-     if(eaten)finish(ec);return hr;
+     if(eaten){cybtype::journal_record(cybtype::JournalKind::Undo);finish(ec);}return hr;
    }
    if(keyCode==VK_RETURN){if(composition)finish(ec);return S_FALSE;}
    if(keyCode==VK_BACK){
@@ -297,14 +300,15 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      return start(ctx,ec,caret.Get(),ch,eaten);
    }
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
-   auto next=owned+ch;undo_before.clear();
+   auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
      tick(Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
-     if(corrected.text!=next){undo_before=next;next=std::move(corrected.text);}
+     if(corrected.text!=next){repaired=true;layout=corrected.layout_changed;undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
    }
    const auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
+   if(eaten&&repaired)cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
    if(eaten&&ch!=L' ')show_suggestion(ctx,ec,dictionary);
    return hr;
  }

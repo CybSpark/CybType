@@ -9,6 +9,7 @@
 #include <string_view>
 #include <initializer_list>
 #include "settings.hpp"
+#include "journal.hpp"
 #include "personal_config.hpp"
 #include "tsf_ids.hpp"
 using Microsoft::WRL::ComPtr;
@@ -64,12 +65,21 @@ int acceptance(HWND w){
  if(GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: no interactive foreground desktop for the isolated probe.");
  HANDLE permit=cybtype::create_control_event();if(!permit)return report(1,"FAIL: could not create session permission.");
  cybtype::set_enabled(permit,true);
+ cybtype::JournalSession journal;cybtype::JournalData stats{};
+ if(!journal.open()){CloseHandle(permit);return report(1,"FAIL: could not create private synthetic journal.");}
+ cybtype::journal_record(cybtype::JournalKind::Layout);
+ if(!journal.snapshot(stats)||stats.enabled||stats.size){CloseHandle(permit);return report(1,"FAIL: journal was not disabled by default.");}
+ if(!journal.reset(true)){CloseHandle(permit);return report(1,"FAIL: synthetic journal opt-in failed.");}
+ for(DWORD i=0;i<105;++i)cybtype::journal_record(cybtype::JournalKind::Correction);
+ if(!journal.snapshot(stats)||stats.size!=100||stats.totals[1]!=105||stats.next!=5||!journal.reset(true)){
+   CloseHandle(permit);return report(1,"FAIL: bounded synthetic ring/clear test.");
+ }
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
  if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
  pump(400);
  TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
- int rc=0;const char* reason="PASS: layout repair, undo, split repair, moved-caret safety, private field, pause, personal rules and displayed Tab suggestion in synthetic Windows probe.";
+ int rc=0;const char* reason="PASS: layout repair, undo, split repair, moved-caret safety, private field, pause, personal rules, displayed Tab suggestion and opt-in metadata journal in synthetic Windows probe.";
  if(FAILED(hr)||active.clsid!=CLSID_CybType){rc=77;reason="SKIP: Windows did not activate the test TSF profile in this runner session.";}
  else if(GetForegroundWindow()!=w||GetFocus()!=normal){rc=77;reason="SKIP: focus not retained after activating TSF.";}
  else if(!enter_test(w)){rc=77;reason="SKIP: synthetic keys could not be delivered to the owned test window.";}
@@ -86,6 +96,11 @@ int acceptance(HWND w){
      cybtype::set_enabled(permit,false);SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
      if(GetFocus()!=normal||!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=5;reason="FAIL: pause did not preserve the synthetic raw text.";}
    }
+   }
+ }
+ if(!rc){
+   if(!journal.snapshot(stats)||stats.size!=3||stats.totals[0]!=1||stats.totals[1]!=1||stats.totals[2]!=0||stats.totals[3]!=1){
+     rc=19;reason="FAIL: unexpected journal entry from protected field, pause, or real correction.";
    }
  }
  if(!rc){
@@ -132,6 +147,42 @@ int acceptance(HWND w){
        }
      }
    }
+ }
+ if(!rc){
+   if(!journal.snapshot(stats)||stats.size!=7||stats.totals[0]!=1||stats.totals[1]!=2||stats.totals[2]!=1||stats.totals[3]!=3){
+     out<<"journal actual: size="<<stats.size<<" layout="<<stats.totals[0]<<" correction="<<stats.totals[1]<<" completion="<<stats.totals[2]<<" undo="<<stats.totals[3]<<"\n";
+     rc=20;reason="FAIL: actual correction/completion/undo journal counts differ.";
+   }else if(!journal.reset(false)){rc=21;reason="FAIL: disabling journal did not clear it.";}
+   else{
+     cybtype::journal_record(cybtype::JournalKind::Layout);
+     if(!journal.snapshot(stats)||stats.enabled||stats.size||stats.totals[0]||stats.totals[1]||stats.totals[2]||stats.totals[3]){
+       rc=22;reason="FAIL: disabled journal allowed event or retained data.";
+     }else out<<"PASS: 100-event bound, disabled by default, clear and disable; exactly seven real correction/undo events, no protected or paused inputs.\n";
+   }
+ }
+ // Separate diagnostic only: investigate TSF language transition after all
+ // edits are committed. Never enable auto OS switching in the product until
+ // the active new CybType profile and undo semantics can be verified.
+ if(!rc){
+   SetFocus(normal);send_key(w,VK_RETURN);pump(200);
+   ComPtr<ITfInputProcessorProfiles> languages;
+   HRESULT lr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf()));
+   LANGID before=0,after=0;bool installed=false;
+   if(SUCCEEDED(lr)&&SUCCEEDED(languages->GetCurrentLanguage(&before))){
+     LANGID* list=nullptr;ULONG count=0;
+     if(SUCCEEDED(languages->GetLanguageList(&list,&count))&&list){
+       for(ULONG i=0;i<count;++i)if(list[i]==LangRu)installed=true;
+       CoTaskMemFree(list);
+     }
+     if(installed&&before==LangEn&&GetForegroundWindow()==w&&GetFocus()==normal){
+       lr=languages->ChangeCurrentLanguage(LangRu);pump(300);
+       languages->GetCurrentLanguage(&after);
+       TF_INPUTPROCESSORPROFILE switched{};HRESULT profileHr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&switched);
+       out<<"OS language probe: change HRESULT="<<std::hex<<static_cast<unsigned long>(lr)<<" language="<<after<<" targetProfile="<<(SUCCEEDED(profileHr)&&switched.clsid==CLSID_CybType&&switched.guidProfile==ProfileRu)<<"\n";
+       languages->ChangeCurrentLanguage(before);
+       profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
+     }else out<<"OS language probe: Russian language not installed or initial language/focus not confirmed; no switch attempted.\n";
+   }else out<<"OS language probe: language manager not available.\n";
  }
  cybtype::set_enabled(permit,false);CloseHandle(permit);
 #ifdef CYBTYPE_TEST_DIAGNOSTICS
