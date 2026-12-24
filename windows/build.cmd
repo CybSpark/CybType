@@ -22,7 +22,7 @@ set "RUST_SYSTEM="
 for /f "tokens=1,2,*" %%a in ('findstr /c:"native-static-libs:" dist\rust-native-libs.txt') do if "%%a"=="note:" if "%%b"=="native-static-libs:" set "RUST_SYSTEM=%%c"
 if not defined RUST_SYSTEM exit /b 5
 if not exist "%RUSTLIB%" exit /b 5
-set "FLAGS=/nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /W4"
+set "FLAGS=/nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4"
 if /I "%~1"=="diagnostics" set "FLAGS=%FLAGS% /DCYBTYPE_TEST_DIAGNOSTICS"
 cl %FLAGS% rules.cpp rules_test.cpp /Fe:dist\rules_test.exe /link "%RUSTLIB%" %RUST_SYSTEM% || exit /b 1
 dist\rules_test.exe || exit /b 1
