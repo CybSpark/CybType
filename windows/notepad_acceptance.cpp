@@ -8,6 +8,7 @@
 #include <string_view>
 #include "settings.hpp"
 #include "tsf_ids.hpp"
+#include "diagnostics.hpp"
 using Microsoft::WRL::ComPtr;
 namespace {
 struct Search {DWORD pid;std::wstring token;HWND window=nullptr;};
@@ -70,15 +71,24 @@ int wmain(){
  if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
  if(hr!=S_OK)return report(77,"SKIP: could not activate the test profile in this disposable session.");
  std::wstring command=L"\""+exe+L"\" \""+full+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
- if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))return report(77,"SKIP: could not start a dedicated Notepad process.");
- CloseHandle(pi.hThread);
+ if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))return report(77,"SKIP: could not start a dedicated Notepad process.");
  struct ProcessGuard{HANDLE h;~ProcessGuard(){if(WaitForSingleObject(h,0)==WAIT_TIMEOUT){TerminateProcess(h,0);WaitForSingleObject(h,5000);}CloseHandle(h);}} childGuard{pi.hProcess};
+ HANDLE map=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(LONG)*Count,shared_counter_name(pi.dwProcessId).c_str());
+ auto* counters=map?static_cast<LONG*>(MapViewOfFile(map,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
+ if(!counters){if(map)CloseHandle(map);CloseHandle(pi.hThread);return report(77,"SKIP: could not create PID-specific metadata counter mapping.");}
+ struct CountersGuard{HANDLE h;LONG* data;std::ofstream& out;~CountersGuard(){
+ const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary"};
+ for(unsigned k=0;k<Count;++k){out<<names[k]<<"="<<data[k]<<" ";std::cout<<names[k]<<"="<<data[k]<<" ";}
+ out<<"\n";std::cout<<"\n";UnmapViewOfFile(data);CloseHandle(h);
+ }} countersGuard{map,counters,out};
+ ResumeThread(pi.hThread);CloseHandle(pi.hThread);
  Search s{pi.dwProcessId,stem,nullptr};
  for(int i=0;i<60&&!s.window;++i){EnumWindows(find_top,reinterpret_cast<LPARAM>(&s));Sleep(100);}
  if(!s.window)return report(77,"SKIP: unique synthetic Notepad window not found in the newly started process.");
  SetForegroundWindow(s.window);Sleep(400);
  Child controls;EnumChildWindows(s.window,find_child,reinterpret_cast<LPARAM>(&controls));
  if(controls.count!=1||!controls.edit)return report(77,"SKIP: no unique known multiline plain editor in this Notepad version.");
+ wchar_t cls[128]{};GetClassNameW(controls.edit,cls,128);std::wcout<<L"Isolated editor class: "<<cls<<L"\n";
  if(!focused(s.window,controls.edit,s.pid))return report(77,"SKIP: dedicated Notepad editor does not own foreground keyboard focus.");
  if(!text_equals(controls.edit,L""))return report(77,"SKIP: dedicated synthetic editor was not confirmed empty.");
  for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})

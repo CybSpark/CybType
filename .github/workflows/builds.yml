@@ -2,6 +2,15 @@ name: Portable builds
 on:
   push:
     branches: [main]
+    paths:
+      - 'web/**'
+      - 'CybType.html'
+      - 'cybtype.py'
+      - 'build_offline.py'
+      - 'build_manifest.py'
+      - 'ui_tests/frozen_smoke.py'
+      - 'LICENSE'
+      - '.github/workflows/builds.yml'
   workflow_dispatch:
 permissions:
   contents: read
