@@ -93,8 +93,10 @@ wide correction. Unknown input scopes remain passive.
 
 ## Screenshots
 
-Actual browser editor and isolated Windows control-panel captures from automated tests.
+Actual v0.2.2 browser editor and isolated Windows control-panel captures from CI 51665731949, with synthetic input only.
 
-![CybType editor](docs/editor.webp)
+![CybType editor](docs/editor-v0.2.2.png)
 
-![CybType Windows control panel](docs/control-panel.png)
+![CybType Windows control panel](docs/control-panel-v0.2.2.png)
+
+[Typing trainer v0.2.2 — actual automated UI capture](docs/trainer-v0.2.2.png). The displayed speed is automated fixture input, not a human benchmark.
