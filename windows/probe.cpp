@@ -204,6 +204,38 @@ int acceptance(HWND w){
            }
          }
        }
+       if(!rc){
+         HANDLE instant=cybtype::create_instant_event();
+         if(!instant||!cybtype::set_enabled(instant,true)){rc=29;reason="FAIL: instant session toggle unavailable.";}
+         else {
+           SetFocus(normal);SetWindowTextW(normal,L"");pump(300);
+           if(!enter_test(w)||!equals(normal,L"привет ")||!active_is(LangRu,ProfileRu)){
+             rc=30;reason="FAIL: instant Space did not switch actual profile.";
+           }else if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn ")||!active_is(LangEn,ProfileEn)){
+             rc=31;reason="FAIL: F8 after Space did not restore exact word and prior profile.";
+           }else{
+             SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+             if(!enter_test(w)||!equals(normal,L"привет ")||!active_is(LangRu,ProfileRu)){
+               rc=32;reason="FAIL: second instant layout repair did not switch.";
+             }else if(!send_key(w,VK_HOME)||!send_key(w,VK_F8)||!equals(normal,L"привет ")||!active_is(LangRu,ProfileRu)){
+               rc=33;reason="FAIL: moving caret did not invalidate committed undo.";
+             }else{
+               SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+               if(!enter(w,"hello")||!equals(normal,L"руддщ")||!send_key(w,VK_SPACE)||!equals(normal,L"hello ")||!active_is(LangEn,ProfileEn)){
+                 rc=34;reason="FAIL: reverse instant profile transition failed.";
+               }else if(!send_key(w,VK_F8)||!equals(normal,L"руддщ ")||!active_is(LangRu,ProfileRu)){
+                 rc=35;reason="FAIL: reverse F8 did not restore word and profile.";
+               }else{
+                 SetFocus(password);SetWindowTextW(password,L"");pump(200);
+                 if(!enter(w,"hello ")||!equals(password,L"руддщ ")||!active_is(LangRu,ProfileRu)){
+                   rc=36;reason="FAIL: instant mode affected private field or profile.";
+                 }else out<<"PASS: instant Space profile switching in both directions, F8 restored committed word and prior profile, moved caret and private field safe.\n";
+               }
+             }
+           }
+         }
+         if(instant){cybtype::set_enabled(instant,false);CloseHandle(instant);}
+       }
        cybtype::set_enabled(auto_switch,false);CloseHandle(auto_switch);
        if(!active_is(LangEn,ProfileEn)){
          languages->ChangeCurrentLanguage(LangEn);profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
@@ -220,7 +252,7 @@ int acceptance(HWND w){
    using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
    auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
    unsigned values[32]{};unsigned n=f?f(values,32):0;
-   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk"};
+   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched"};
    for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<values[k]<<" ";
    out<<"\n";
  }
