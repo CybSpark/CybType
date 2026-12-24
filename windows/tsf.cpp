@@ -1,11 +1,13 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <richedit.h>
 #include <initguid.h>
 #include <msctf.h>
 #include <inputscope.h>
 #include <oleauto.h>
 #include <wrl/client.h>
 #include <atomic>
+#include <climits>
 #include <algorithm>
 #include <functional>
 #include <new>
@@ -170,8 +172,9 @@ struct CommittedUndo {
  HWND focus=nullptr;
  LANGID source=0,target=0;
  ULONGLONG deadline=0;
+ LONG native_start=-1,native_end=-1;
  bool ready()const{return ctx&&range&&focus&&source&&target&&!before.empty()&&!after.empty()&&GetTickCount64()<=deadline;}
- void reset(){ctx.Reset();range.Reset();before.clear();after.clear();focus=nullptr;source=target=0;deadline=0;}
+ void reset(){ctx.Reset();range.Reset();before.clear();after.clear();focus=nullptr;source=target=0;deadline=0;native_start=native_end=-1;}
 };
 struct ProfileTransfer {
  CommittedUndo value;
@@ -182,6 +185,56 @@ thread_local ProfileTransfer* transfer=nullptr;
 bool rich_edit_focus(){
  wchar_t klass[64]{};auto focus=GetFocus();
  return focus&&GetClassNameW(focus,klass,64)&&(_wcsicmp(klass,L"RichEdit50W")==0||_wcsicmp(klass,L"RichEdit20W")==0);
+}
+// A narrow adapter for the standard Unicode RichEdit control, on the
+// same verified foreground UI thread. Only the exact previously owned
+// word range is read, and only to anchor/validate an explicit undo.
+bool native_window(const CommittedUndo& u){
+ if(!u.ready()||u.focus!=GetFocus()||protected_window()||!rich_edit_focus()||
+    !cybtype::enabled()||!cybtype::instant_layout()||!IsWindowUnicode(u.focus))return false;
+ DWORD pid=0;const DWORD tid=GetWindowThreadProcessId(u.focus,&pid);
+ return tid==GetCurrentThreadId()&&pid==GetCurrentProcessId()&&!(GetWindowLongPtrW(u.focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY));
+}
+bool native_selection(HWND focus,CHARRANGE& selection){
+ selection={-1,-1};
+ SendMessageW(focus,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
+ return selection.cpMin>=0&&selection.cpMax>=selection.cpMin;
+}
+bool native_matches(HWND focus,LONG start,LONG end,std::wstring_view expected){
+ if(start<0||end<start||end-start!=static_cast<LONG>(expected.size())||expected.empty()||expected.size()>MaxOwned)return false;
+ wchar_t buffer[MaxOwned+1]{};
+ TEXTRANGEW text{{start,end},buffer};
+ LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
+ return got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
+}
+bool anchor_native(CommittedUndo& undo){
+ if(!native_window(undo)||undo.after.size()>MaxOwned)return false;
+ CHARRANGE selection{};
+ if(!native_selection(undo.focus,selection)||selection.cpMin!=selection.cpMax||
+    selection.cpMax<static_cast<LONG>(undo.after.size()))return false;
+ const LONG begin=selection.cpMax-static_cast<LONG>(undo.after.size());
+ if(!native_matches(undo.focus,begin,selection.cpMax,undo.after))return false;
+ undo.native_start=begin;undo.native_end=selection.cpMax;return true;
+}
+bool restore_native(const CommittedUndo& undo){
+ if(!native_window(undo)||undo.native_start<0||undo.native_end<undo.native_start||
+    undo.before.empty()||undo.before.size()>MaxOwned||undo.native_start>LONG_MAX-static_cast<LONG>(undo.before.size()))return false;
+ CHARRANGE caret{};
+ if(!native_selection(undo.focus,caret)||caret.cpMin!=undo.native_end||caret.cpMax!=undo.native_end||
+    !native_matches(undo.focus,undo.native_start,undo.native_end,undo.after))return false;
+ CHARRANGE range{undo.native_start,undo.native_end};
+ SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&range));
+ CHARRANGE selected{};
+ if(!native_window(undo)||!native_selection(undo.focus,selected)||selected.cpMin!=range.cpMin||selected.cpMax!=range.cpMax||
+    !native_matches(undo.focus,range.cpMin,range.cpMax,undo.after)){
+   if(native_window(undo))SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&caret));
+   return false;
+ }
+ SendMessageW(undo.focus,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(undo.before.c_str()));
+ const LONG restored_end=undo.native_start+static_cast<LONG>(undo.before.size());
+ if(!native_window(undo)||!native_matches(undo.focus,undo.native_start,restored_end,undo.before))return false;
+ CHARRANGE end{restored_end,restored_end};
+ SendMessageW(undo.focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&end));return true;
 }
 bool exact_committed(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,const CommittedUndo& u){
  if(!u.ready()||ctx!=u.ctx.Get()||GetFocus()!=u.focus||!rich_edit_focus()||
@@ -285,6 +338,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }
    AddRef();
    if(repair&&committed.ready()){
+     if(!anchor_native(committed)){tick(TransitionRejected);Release();return;}
      ProfileTransfer bridge{std::move(committed),false};
      transfer=&bridge;
      const bool switched=switch_on_commit(target,focus);if(switched)tick(InstantSwitched);
@@ -371,7 +425,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
       FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
- HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff){
+ HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff,CommittedUndo& native_undo){
    ComPtr<ITfRange> caret;
    if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get())){
      committed.reset();
@@ -384,7 +438,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      return S_FALSE; // Never replace text after an unexpected edit or cursor move.
    }
    if(undo_key(keyCode)&&!composition&&committed.ready()){
-     if(!cybtype::instant_layout()||!exact_committed(ctx,ec,caret.Get(),committed)){tick(CommittedRejected);committed.reset();return S_FALSE;}
+     if(!cybtype::instant_layout()){committed.reset();return S_FALSE;}
+     if(!exact_committed(ctx,ec,caret.Get(),committed)){
+       tick(CommittedRejected);
+       if(committed.native_start>=0&&ctx==committed.ctx.Get()&&GetFocus()==committed.focus){
+         native_undo=std::move(committed);committed.reset();return S_OK;
+       }
+       committed.reset();return S_FALSE;
+     }
      auto undo=std::move(committed);committed.reset();
      HRESULT hr=undo.range->SetText(ec,0,undo.before.c_str(),static_cast<LONG>(undo.before.size()));
      if(FAILED(hr))return S_FALSE;
@@ -524,9 +585,15 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(!foreground||!ctx||!eligible_key(w))return S_OK;
    cancel_queued();
-   bool handled=false;LANGID switch_after=0;HWND original_focus=GetFocus();CommittedUndo handoff;
+   bool handled=false;LANGID switch_after=0;HWND original_focus=GetFocus();CommittedUndo handoff,native_undo;
    // A synchronous edit session is required: refuse locks we cannot obtain now.
-   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff);});
+   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff,&native_undo](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff,native_undo);});
+   // The fallback is outside the TSF lock, after the current normal scope
+   // was positively verified in the edit callback. It only uses the
+   // same control, recorded absolute caret and exact original word.
+   if(native_undo.ready()&&undo_key(w)&&!handled&&restore_native(native_undo)){
+     handled=true;switch_after=native_undo.source;cybtype::journal_record(cybtype::JournalKind::Undo);tick(NativeUndo);
+   }
    *eaten=handled;
    if(handoff.ready()){
      committed=std::move(handoff);

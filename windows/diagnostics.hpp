@@ -5,7 +5,7 @@
 #include <string>
 // Diagnostic builds used only by the synthetic hosted runner test. No text,
 // keystrokes, window names, file paths or sensitive data are collected.
-enum Counter { Activated, SinkAdvised, TestKey, KeyDown, NoPermission, NoProcess, NoFocus, Disabled, ReadOnly, NoScope, BadScope, ScopeOk, EditDenied, BeginRejected, ChangeRejected, Started, Changed, Boundary, NoPropertyApi, PropertyEmpty, PropertyOther, ClassicPath, ClassicRoot, ClassicStyle, ClassicMask, ClassicCount, ClassicView, ClassicOk, CommittedReady, CommittedRejected, TransferAdopted, InstantSwitched, TransitionQueued, TransitionFired, TransitionCancelled, TransitionRejected, Count };
+enum Counter { Activated, SinkAdvised, TestKey, KeyDown, NoPermission, NoProcess, NoFocus, Disabled, ReadOnly, NoScope, BadScope, ScopeOk, EditDenied, BeginRejected, ChangeRejected, Started, Changed, Boundary, NoPropertyApi, PropertyEmpty, PropertyOther, ClassicPath, ClassicRoot, ClassicStyle, ClassicMask, ClassicCount, ClassicView, ClassicOk, CommittedReady, CommittedRejected, TransferAdopted, InstantSwitched, TransitionQueued, TransitionFired, TransitionCancelled, TransitionRejected, NativeUndo, Count };
 inline std::atomic<ULONG> counters[Count]{};
 inline std::wstring shared_counter_name(DWORD pid){return L"Local\\CybType.CI.SyntheticCounters."+std::to_wstring(pid);}
 inline void tick(Counter c){
