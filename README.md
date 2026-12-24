@@ -1,0 +1,44 @@
+# CybType
+
+**Remember what you wanted to type, not what your keyboard happened to type.**
+
+A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer by CybSpark. This is original software, not a Yandex Punto Switcher clone or an affiliation.
+
+[Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md)
+
+## Run now
+
+Open **CybType.html** in a modern browser. It contains all scripts/styles and runs offline on Windows, Linux, macOS and browsers on Android/iOS. Hardware keyboard shortcuts depend on the platform. No installation, account, network or global keyboard monitoring is needed.
+
+Alternatively, Python 3.10+ and a browser:
+
+    python cybtype.py
+
+The launcher serves the application on loopback only. No runtime third-party packages are needed.
+
+## Features in the prototype
+
+- Conservative automatic wrong-layout repair (RU ↔ EN), bounded common-typo dictionary, accidental word splits, two capitals, sentence starts, a small list of names/places, explicit ё substitutions, duplicate function words and a few context-specific grammar/punctuation rules.
+- Rules can be enabled individually. Smart, Lite and Off modes; Lite avoids the grammar pass and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged.
+- User vocabulary, words excluded from correction and abbreviation expansions; autocomplete suggestions accepted with Tab or a click. Manual selection/word layout conversion, full-text explicit check, copy and TXT export.
+- Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal includes small before/after pairs, with sensitive-looking and custom expansions masked; user can clear/disable/export it.
+- 12 original typing lessons, RU/EN, raw attempts CPM/WPM (five characters), raw error count and accuracy separated from assisted fixes, exact completion progress, pause/reset and keyboard guidance.
+
+**Scope:** automatic repairs occur within the CybType editor and the trainer. The prototype does not switch the operating system keyboard, register global hotkeys or monitor other programs. A native input method is a separate development milestone. The user must review corrections before using the text; no AI/cloud model is used.
+
+## Privacy
+
+Editor and training text stay in memory and are not saved to localStorage or sent anywhere. Only user-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Do not enter secrets in shortcuts. The correction journal is session-only and can be disabled or cleared; exporting text or journal is explicit. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.
+
+## Development
+
+    node --test tests/*.test.js
+    python build_offline.py
+
+The offline build has a network-blocking Content Security Policy. The optional local static server accepts loopback Host only. A real Chromium interaction test is included for CI; core and simulated trainer tests also run without Chromium.
+
+Future releases require native platform-specific input methods and testing of secure fields, app exclusions, focus and composition, undo correctness, larger offline dictionaries, memory/performance and cross-platform packaging.
+
+## Automated packaging
+
+GitHub Actions is configured to create unsigned editor-launcher development artifacts on Windows x64, Linux x64 and the hosted macOS runner. Each launcher is smoke-tested on its build OS, records the actual architecture, and includes a SHA-256 manifest. The same offline HTML is the no-install fallback across platforms. These are not native OS input methods. Before releasing executable files, review the exact runtime license notices and build/test results.
