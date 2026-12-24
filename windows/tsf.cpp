@@ -319,18 +319,18 @@ HRESULT unregister_profiles(){
 }
 }
 extern "C" BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){module=dll;DisableThreadLibraryCalls(dll);}return TRUE;}
-extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID cls,REFIID iid,void** out){
+STDAPI DllGetClassObject(REFCLSID cls,REFIID iid,void** out){
  if(!out)return E_POINTER;*out=nullptr;if(cls!=CLSID_CybType)return CLASS_E_CLASSNOTAVAILABLE;
  auto* f=new(std::nothrow) Factory();if(!f)return E_OUTOFMEMORY;auto hr=f->QueryInterface(iid,out);f->Release();return hr;
 }
-extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}
-extern "C" __declspec(dllexport) HRESULT WINAPI DllRegisterServer(){
+STDAPI DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}
+STDAPI DllRegisterServer(){
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
  HRESULT hr=register_com();if(SUCCEEDED(hr))hr=register_profiles();
  if(FAILED(hr)){unregister_profiles();remove_com();}
  CoUninitialize();return hr;
 }
-extern "C" __declspec(dllexport) HRESULT WINAPI DllUnregisterServer(){
+STDAPI DllUnregisterServer(){
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
  HRESULT hr=unregister_profiles();HRESULT reg=remove_com();CoUninitialize();return FAILED(hr)?hr:reg;
 }

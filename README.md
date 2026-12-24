@@ -42,3 +42,7 @@ Future releases require native platform-specific input methods and testing of se
 ## Automated packaging
 
 GitHub Actions is configured to create unsigned editor-launcher development artifacts on Windows x64, Linux x64 and the hosted macOS runner. Each launcher is smoke-tested on its build OS, records the actual architecture, and includes a SHA-256 manifest. The same offline HTML is the no-install fallback across platforms. These are not native OS input methods. Before releasing executable files, review the exact runtime license notices and build/test results.
+
+## Windows native developer preview
+
+The repository now includes a first **x64 TSF developer module** and tray control, separate from the released standalone v0.1.0 editor. See [Windows preview](windows/README.md) for scope, build and VM acceptance tests. It is not yet a generally verified system-wide keyboard.

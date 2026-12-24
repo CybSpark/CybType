@@ -12,7 +12,7 @@ if not exist dist mkdir dist
 set "FLAGS=/nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /W4"
 cl %FLAGS% rules.cpp rules_test.cpp /Fe:dist\rules_test.exe || exit /b 1
 dist\rules_test.exe || exit /b 1
-cl %FLAGS% /LD tsf.cpp rules.cpp /Fe:dist\CybTypeTsf.dll /link ole32.lib oleaut32.lib advapi32.lib user32.lib uuid.lib msctf.lib || exit /b 1
+cl %FLAGS% /LD tsf.cpp rules.cpp /Fe:dist\CybTypeTsf.dll /link /DEF:tsf.def ole32.lib oleaut32.lib advapi32.lib user32.lib uuid.lib msctf.lib || exit /b 1
 cl %FLAGS% control.cpp /Fe:dist\CybTypeControl.exe /link user32.lib gdi32.lib shell32.lib advapi32.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% probe.cpp /Fe:dist\CybTypeTsfProbe.exe /link user32.lib ole32.lib uuid.lib msctf.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% com_smoke.cpp /Fe:dist\com_smoke.exe /link ole32.lib uuid.lib || exit /b 1
