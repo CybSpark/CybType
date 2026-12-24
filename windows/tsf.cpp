@@ -48,6 +48,41 @@ bool compartment_set(ITfContext* context,REFGUID id){
  bool set=FAILED(hr)||(v.vt!=VT_EMPTY&&!(v.vt==VT_I4&&v.lVal==0));
  VariantClear(&v);return set;
 }
+// Narrow, positively identified legacy Notepad document. Microsoft's classic
+// multiline Edit control does not support password mode. This is not a
+// generic fallback for missing InputScope: every identity, focus and control
+// check must match the built-in editor and the specific TSF document view.
+struct PlainEditorCount { HWND focus; unsigned count; bool found; };
+BOOL CALLBACK count_plain_edit(HWND w,LPARAM p){
+ auto& state=*reinterpret_cast<PlainEditorCount*>(p);
+ wchar_t cls[64]{};
+ if(!IsWindowVisible(w)||!IsWindowEnabled(w)||!GetClassNameW(w,cls,64)||_wcsicmp(cls,L"Edit")!=0)return TRUE;
+ const LONG_PTR style=GetWindowLongPtrW(w,GWL_STYLE);
+ if((style&ES_MULTILINE)&&!(style&(ES_PASSWORD|ES_READONLY))){
+   ++state.count;if(w==state.focus)state.found=true;
+ }
+ return TRUE;
+}
+bool verified_classic_notepad(ITfContext* context){
+ wchar_t module_path[MAX_PATH]{},system[MAX_PATH]{};
+ const DWORD a=GetModuleFileNameW(nullptr,module_path,MAX_PATH),b=GetSystemDirectoryW(system,MAX_PATH);
+ if(!a||a>=MAX_PATH||!b||b>=MAX_PATH)return false;
+ const std::wstring expected=std::wstring(system)+L"\\notepad.exe";
+ if(_wcsicmp(module_path,expected.c_str())!=0)return false;
+ HWND focus=GetFocus(),root=GetForegroundWindow();wchar_t rootClass[64]{},focusClass[64]{};
+ if(!focus||!root||GetAncestor(focus,GA_ROOT)!=root||
+    !GetClassNameW(root,rootClass,64)||_wcsicmp(rootClass,L"Notepad")!=0||
+    !GetClassNameW(focus,focusClass,64)||_wcsicmp(focusClass,L"Edit")!=0)return false;
+ DWORD pid=0;if(!GetWindowThreadProcessId(focus,&pid)||pid!=GetCurrentProcessId())return false;
+ const LONG_PTR style=GetWindowLongPtrW(focus,GWL_STYLE);
+ if(!(style&ES_MULTILINE)||(style&(ES_PASSWORD|ES_READONLY))||!IsWindowEnabled(focus)||!IsWindowVisible(focus))return false;
+ DWORD_PTR mask=0;if(!SendMessageTimeoutW(focus,EM_GETPASSWORDCHAR,0,0,SMTO_ABORTIFHUNG,50,&mask)||mask!=0)return false;
+ PlainEditorCount count{focus,0,false};EnumChildWindows(root,count_plain_edit,reinterpret_cast<LPARAM>(&count));
+ if(count.count!=1||!count.found)return false;
+ ComPtr<ITfContextView> view;HWND document=nullptr;
+ if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document)))return false;
+ return document==focus||document==root;
+}
 bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  if(!context||!caret)return false;
  if(!cybtype::enabled()){tick(NoPermission);return false;}
@@ -58,9 +93,19 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  // Unknown or absent input scope never enables correction. Only an explicit
  // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
  ComPtr<ITfReadOnlyProperty> property;
- if(FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf()))||!property){tick(NoScope);return false;}
+ HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
+ if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL){
+   if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
+   tick(NoScope);return false;
+ }
+ if(propertyHr!=S_OK||!property){tick(NoScope);return false;}
  VARIANT value;VariantInit(&value);
  HRESULT hr=property->GetValue(ec,caret,&value);
+ if(hr==S_FALSE&&value.vt==VT_EMPTY){
+   VariantClear(&value);
+   if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
+   tick(NoScope);return false;
+ }
  ComPtr<ITfInputScope> scope;
  if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
  VariantClear(&value);

@@ -74,13 +74,13 @@ int wmain(){
  if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))return report(77,"SKIP: could not start a dedicated Notepad process.");
  struct ProcessGuard{HANDLE h;~ProcessGuard(){if(WaitForSingleObject(h,0)==WAIT_TIMEOUT){TerminateProcess(h,0);WaitForSingleObject(h,5000);}CloseHandle(h);}} childGuard{pi.hProcess};
  HANDLE map=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(LONG)*Count,shared_counter_name(pi.dwProcessId).c_str());
- auto* counters=map?static_cast<LONG*>(MapViewOfFile(map,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
- if(!counters){if(map)CloseHandle(map);CloseHandle(pi.hThread);return report(77,"SKIP: could not create PID-specific metadata counter mapping.");}
+ auto* shared=map?static_cast<LONG*>(MapViewOfFile(map,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
+ if(!shared){if(map)CloseHandle(map);CloseHandle(pi.hThread);return report(77,"SKIP: could not create PID-specific metadata counter mapping.");}
  struct CountersGuard{HANDLE h;LONG* data;std::ofstream& out;~CountersGuard(){
  const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary"};
  for(unsigned k=0;k<Count;++k){out<<names[k]<<"="<<data[k]<<" ";std::cout<<names[k]<<"="<<data[k]<<" ";}
  out<<"\n";std::cout<<"\n";UnmapViewOfFile(data);CloseHandle(h);
- }} countersGuard{map,counters,out};
+ }} countersGuard{map,shared,out};
  ResumeThread(pi.hThread);CloseHandle(pi.hThread);
  Search s{pi.dwProcessId,stem,nullptr};
  for(int i=0;i<60&&!s.window;++i){EnumWindows(find_top,reinterpret_cast<LPARAM>(&s));Sleep(100);}
