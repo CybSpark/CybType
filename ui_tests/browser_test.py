@@ -11,6 +11,18 @@ def main():
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto((ROOT/"CybType.html").as_uri())
         expect(page.get_by_role("heading",name="Редактор",exact=True)).to_be_visible()
+        # The global mode stays visible in the compact frame and follows the real state.
+        page.locator("#pause").click()
+        expect(page.locator("#mode-pill")).to_have_attribute("data-mode", "off")
+        expect(page.locator("#mode-pill")).to_contain_text("Выключен")
+        page.locator("#pause").click()
+        expect(page.locator("#mode-pill")).to_have_attribute("data-mode", "smart")
+        # Keyboard navigation must retain a visible, non-ornamental focus indicator.
+        page.locator("[data-tab=editor]").focus()
+        page.keyboard.press("Tab")
+        assert page.locator("[data-tab=rules]").evaluate(
+            "(el) => el === document.activeElement && getComputedStyle(el).outlineStyle !== 'none'"
+        )
         editor=page.locator("#editor")
         editor.fill("ghbdtn")
         editor.press("Space")
@@ -46,7 +58,14 @@ def main():
         page.get_by_role("checkbox",name="С помощником").check()
         page.screenshot(path=str(ROOT/"screenshots/trainer.png"),full_page=True)
         page.set_viewport_size({"width":390,"height":844})
-        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        # At a narrow width, all five actual task surfaces remain reachable without
+        # horizontal document overflow, not just the initial trainer screen.
+        for tab in ("editor","rules","dictionary","journal","trainer"):
+            page.locator(f"[data-tab={tab}]").click()
+            expect(page.locator(f"#tab-{tab}")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),tab
+            if tab == "editor":
+                page.screenshot(path=str(ROOT/"screenshots/mobile-editor.png"),full_page=True)
         page.screenshot(path=str(ROOT/"screenshots/mobile.png"),full_page=True)
         assert not requests,requests
         assert not errors,errors

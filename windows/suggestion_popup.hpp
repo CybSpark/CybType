@@ -22,8 +22,9 @@ class SuggestionPopup {
    if(m==WM_ERASEBKGND)return 1;
    if(m==WM_PAINT){
      PAINTSTRUCT ps{};HDC dc=BeginPaint(w,&ps);RECT r{};GetClientRect(w,&r);
-     HBRUSH bg=CreateSolidBrush(RGB(16,35,48));FillRect(dc,&r,bg);DeleteObject(bg);
-     SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(211,250,247));
+     HBRUSH bg=CreateSolidBrush(RGB(255,255,255));FillRect(dc,&r,bg);DeleteObject(bg);
+     HBRUSH border=CreateSolidBrush(RGB(213,217,222));FrameRect(dc,&r,border);DeleteObject(border);
+     SetBkMode(dc,TRANSPARENT);SetTextColor(dc,RGB(32,39,47));
      HGDIOBJ old=SelectObject(dc,GetStockObject(DEFAULT_GUI_FONT));
      wchar_t label[96]{};GetWindowTextW(w,label,96);
      InflateRect(&r,-10,-4);DrawTextW(dc,label,-1,&r,DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);

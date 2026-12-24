@@ -7,28 +7,26 @@
 </head><body>
 <div class="shell">
 <aside class="sidebar">
- <div class="brand"><div class="brand-icon" aria-hidden="true">⌨</div><div><b>Cyb<span>Type</span></b><small>by CybSpark</small></div></div>
- <div class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+ <div class="brand"><span class="brand-icon" aria-hidden="true">CT</span><div><b>CybType</b><small>CybSpark</small></div></div>
  <nav id="nav" aria-label="Разделы">
-  <button type="button" class="nav active" data-tab="editor" aria-current="page"><span>✦</span> Редактор</button>
-  <button type="button" class="nav" data-tab="rules"><span>⌘</span> Правила</button>
-  <button type="button" class="nav" data-tab="dictionary"><span>▤</span> Словарь и сокращения</button>
-  <button type="button" class="nav" data-tab="journal"><span>◷</span> Журнал</button>
-  <button type="button" class="nav" data-tab="trainer"><span>⌨</span> Слепая печать</button>
+  <button type="button" class="nav active" data-tab="editor" aria-current="page">Редактор</button>
+  <button type="button" class="nav" data-tab="rules">Правила</button>
+  <button type="button" class="nav" data-tab="dictionary">Словарь и сокращения</button>
+  <button type="button" class="nav" data-tab="journal">Журнал</button>
+  <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>V0.1.0 · ПРОТОТИП</footer>
+ <footer>Веб-версия · v0.1.0</footer>
 </aside>
 <main>
-<header class="top"><div><small>CYBSPARK / INPUT LAB</small><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
-<section class="hero"><div><div class="eyebrow">◈ ПИШИТЕ СВОБОДНО</div><h1>Пусть текст<br><em>исправляет себя.</em></h1><p>Помощник раскладки, корректуры и скорости печати. RU / EN, без облака и скрытого перехвата клавиатуры.</p></div><div class="hero-icon">Aa<span>↔</span>Яя</div></section>
-<div class="notice"><b>Локальный прототип</b><span>Автокоррекция работает внутри редактора и тренажёра. Системное переключение во всех приложениях планируется через отдельные нативные клавиатуры.</span></div>
+<header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
+<div class="notice"><b>Локальная веб-версия</b><span>Автокоррекция действует в редакторе и тренажёре. Для других приложений требуется отдельный нативный модуль.</span></div>
 
 <section id="tab-editor" class="tab">
  <div class="editor-grid">
   <article class="card editor-card">
-   <div class="card-head"><div><h2>Редактор</h2><p>Начните печатать. Исправления применяются на границе слова.</p></div><div id="layout-indicator" class="tiny-badge">RU / EN</div></div>
-   <div class="editor-toolbar"><button id="check-text" type="button" class="primary">✦ Проверить текст</button><button id="manual-ru" type="button" class="ghost">→ RU</button><button id="manual-en" type="button" class="ghost">→ EN</button><button id="undo" type="button" class="ghost" disabled>↶ Отменить</button><button id="copy-text" type="button" class="ghost">Копировать</button><button id="export-text" type="button" class="ghost">Скачать TXT</button></div>
+   <div class="card-head"><div><h1>Редактор</h1><p>Начните печатать. Исправления применяются на границе слова.</p></div><div id="layout-indicator" class="tiny-badge">RU / EN</div></div>
+   <div class="editor-toolbar"><button id="check-text" type="button" class="primary">Проверить текст</button><button id="manual-ru" type="button" class="ghost" title="Перевести раскладку на русский">→ RU</button><button id="manual-en" type="button" class="ghost" title="Перевести раскладку на английский">→ EN</button><button id="undo" type="button" class="ghost" disabled>↶ Отменить</button><button id="copy-text" type="button" class="ghost">Копировать</button><button id="export-text" type="button" class="ghost">Скачать TXT</button></div>
    <textarea id="editor" aria-label="Текст для проверки" maxlength="50000" placeholder="Например: ghbdtn, здра вствуйте..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
    <div class="suggestion-row"><span>Дополнения <kbd>Tab</kbd></span><div id="suggestions" aria-label="Продолжение слова"></div></div>
    <div class="editor-bottom"><span id="text-stats">0 слов · 0 символов</span><span id="editor-feedback" role="status" aria-live="polite">Готов к вводу</span></div>
@@ -42,12 +40,12 @@
    <p class="muted"><kbd>Shift</kbd> <kbd>Shift</kbd> — отмена последней правки. Срабатывает при фокусе в редакторе.</p>
   </article>
  </div>
- <article class="card extra"><h3>Попробуйте на примерах</h3><div class="sample-list">
+ <article class="extra"><h3>Попробуйте на примерах</h3><div class="sample-list">
   <button type="button" data-sample="ghbdtn">ghbdtn → привет</button><button type="button" data-sample="здра вствуйте">здра вствуйте → здравствуйте</button><button type="button" data-sample="ПРивет">ПРивет → Привет</button><button type="button" data-sample="в в магазин">в в магазин → в магазин</button><button type="button" data-sample="я знаю что это важно">я знаю, что это важно</button>
  </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></article>
 </section>
 <section id="tab-rules" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h2>Правила ввода</h2><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>Только текущая сессия; исходный набираемый текст не сохраняется.</small></span><input id="log-enabled" type="checkbox" class="switch" checked></label></article>
+ <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>Только текущая сессия; исходный набираемый текст не сохраняется.</small></span><input id="log-enabled" type="checkbox" class="switch" checked></label></article>
  <article class="card"><h2>Горячие клавиши</h2><div class="hotkeys"><div><b>Двойной Shift</b><small>Отменить последнее исправление, если исходный фрагмент не изменён.</small></div><div><b>Ctrl + Alt + Z</b><small>Альтернативная отмена в редакторе.</small></div><div><b>Tab</b><small>Дополнить текущий префикс, если есть подсказка; иначе обычный переход.</small></div></div><p class="muted">Это клавиши внутри CybType, не глобальные перехватчики ОС. Мобильная клавиатура может не передавать нажатия Shift.</p></article>
 </section>
 <section id="tab-dictionary" class="tab" hidden>
@@ -57,10 +55,10 @@
  </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h2>Журнал исправлений</h2><p>До 100 исправлений в текущей вкладке. Секреты и развёрнутые сокращения не записываются.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта может содержать фрагменты текста — проверьте перед передачей.</small></article>
+ <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 исправлений в текущей вкладке. Секреты и развёрнутые сокращения не записываются.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта может содержать фрагменты текста — проверьте перед передачей.</small></article>
 </section>
 <section id="tab-trainer" class="tab" hidden><div id="trainer-root"></div></section>
 <section class="footnote"><b>Конфиденциальность:</b> нет сетевых запросов, фоновой записи клавиатуры или сохранения текста. Личные настройки хранятся в этом браузере; очистить их можно через настройки сайта/браузера. Программа не гарантирует идеальную грамматику.</section>
-<footer class="main-footer">CYBSPARK / CYBTYPE <span>•</span> OFFLINE FIRST</footer>
+
 </main></div>
 </body></html>

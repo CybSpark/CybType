@@ -73,6 +73,9 @@ jobs:
             $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
             if ($u.ExitCode -ne 0) { throw "Probe cleanup failed: $($u.ExitCode)" }
           }
+      - name: Capture actual native control panel in the disposable runner
+        shell: pwsh
+        run: windows/control_capture.ps1
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -82,4 +85,5 @@ jobs:
             notepad-acceptance.txt
             universal-off.txt
             universal-acceptance.txt
+            control-panel.png
           if-no-files-found: warn

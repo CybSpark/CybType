@@ -11,8 +11,11 @@ constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettin
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
 HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
 cybtype::JournalSession journal;
-HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr,universal_event=nullptr;HWND layout_button=nullptr,word_button=nullptr,universal_button=nullptr,exclusions_window=nullptr,exclusions_edit=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
-constexpr COLORREF Bg=RGB(13,25,40),Card=RGB(24,43,59),Accent=RGB(37,194,181),Ink=RGB(222,239,244);
+HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr,universal_event=nullptr;HWND layout_button=nullptr,word_button=nullptr,universal_button=nullptr,exclusions_window=nullptr,exclusions_edit=nullptr;HFONT font=nullptr,headingFont=nullptr;HBRUSH background=nullptr;
+// Shared DESIGN.md utility palette: matte neutral surfaces, one brass
+// action accent, no glow/gradient. Native controls keep keyboard focus.
+constexpr COLORREF Bg=RGB(245,246,247),Card=RGB(255,255,255),Accent=RGB(128,91,38),Ink=RGB(32,39,47),
+  Muted=RGB(93,103,115),Line=RGB(213,217,222),Subtle=RGB(237,240,242),OnAccent=RGB(255,255,255);
 std::wstring beside(const wchar_t* name){
  wchar_t buf[MAX_PATH]{};auto n=GetModuleFileNameW(nullptr,buf,MAX_PATH);if(!n||n>=MAX_PATH)return L"";
  std::wstring p(buf,n);auto pos=p.find_last_of(L"\\/");return pos==std::wstring::npos?L"":p.substr(0,pos+1)+name;
@@ -207,7 +210,8 @@ void open_journal(HWND owner){
 LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:
-   add(hwnd,L"STATIC",L"CybType  •  Windows Native Preview",0,18,18,445,30);
+   HWND title=add(hwnd,L"STATIC",L"CybType",0,18,16,450,30);
+   if(headingFont)SendMessageW(title,WM_SETFONT,reinterpret_cast<WPARAM>(headingFont),TRUE);
    status=add(hwnd,L"STATIC",L"",0,18,54,455,40);
    toggle=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,100,225,36,IdToggle);
    add(hwnd,L"BUTTON",L"Настройки языков Windows",BS_OWNERDRAW,252,100,225,36,IdSettings);
@@ -234,11 +238,12 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  case WM_DRAWITEM:{
    auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
    if(!d||d->CtlType!=ODT_BUTTON)return FALSE;
-   const bool active=d->CtlID==IdToggle,pressed=(d->itemState&ODS_SELECTED)!=0;
-   HBRUSH fill=CreateSolidBrush(active?(pressed?RGB(28,148,142):Accent):(pressed?RGB(40,70,88):Card));
+   const bool active=d->CtlID==IdToggle,pressed=(d->itemState&ODS_SELECTED)!=0,disabled=(d->itemState&ODS_DISABLED)!=0;
+   HBRUSH fill=CreateSolidBrush(disabled?Subtle:active?(pressed?RGB(101,68,22):Accent):(pressed?Subtle:Card));
    FillRect(d->hDC,&d->rcItem,fill);DeleteObject(fill);
-   SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,active?Bg:Ink);
-   RECT r=d->rcItem;wchar_t label[160]{};GetWindowTextW(d->hwndItem,label,160);
+   HBRUSH border=CreateSolidBrush(active&&!disabled?Accent:Line);FrameRect(d->hDC,&d->rcItem,border);DeleteObject(border);
+   SetBkMode(d->hDC,TRANSPARENT);SetTextColor(d->hDC,disabled?Muted:active?OnAccent:Ink);
+   RECT r=d->rcItem;InflateRect(&r,-7,-2);wchar_t label[160]{};GetWindowTextW(d->hwndItem,label,160);
    DrawTextW(d->hDC,label,-1,&r,DT_CENTER|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
    if(d->itemState&ODS_FOCUS){InflateRect(&r,-3,-3);DrawFocusRect(d->hDC,&r);}return TRUE;
  }
@@ -298,10 +303,11 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  if(!lite){CloseHandle(permit);MessageBoxW(nullptr,L"Не удалось создать настройки режима сеанса.",L"CybType",MB_OK|MB_ICONERROR);return 1;}
  layout_event=cybtype::create_layout_event();instant_event=cybtype::create_instant_event();word_event=cybtype::create_word_event();universal_event=cybtype::create_universal_event();
  journal.open(); // Optional: correction works even if journal IPC is unavailable.
- font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+ font=CreateFontW(-15,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
+ headingFont=CreateFontW(-23,0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  background=CreateSolidBrush(Bg);
  WNDCLASSW cls{};cls.lpfnWndProc=Wnd;cls.hInstance=instance;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;cls.lpszClassName=L"CybTypeControlPreview";
- if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 1;}
+ if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);return 1;}
  HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,586,nullptr,nullptr,instance,nullptr);
- if(!hwnd){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);if(layout_event){cybtype::set_enabled(layout_event,false);CloseHandle(layout_event);}if(instant_event){cybtype::set_enabled(instant_event,false);CloseHandle(instant_event);}if(word_event){cybtype::set_enabled(word_event,false);CloseHandle(word_event);}if(universal_event){cybtype::set_enabled(universal_event,false);CloseHandle(universal_event);}cybtype::set_enabled(lite,false);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
+ if(!hwnd){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);if(layout_event){cybtype::set_enabled(layout_event,false);CloseHandle(layout_event);}if(instant_event){cybtype::set_enabled(instant_event,false);CloseHandle(instant_event);}if(word_event){cybtype::set_enabled(word_event,false);CloseHandle(word_event);}if(universal_event){cybtype::set_enabled(universal_event,false);CloseHandle(universal_event);}cybtype::set_enabled(lite,false);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
 }

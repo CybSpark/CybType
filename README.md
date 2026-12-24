@@ -4,11 +4,13 @@
 
 A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer by CybSpark. This is original software, not a Yandex Punto Switcher clone or an affiliation.
 
-[Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md)
+[Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md) · [Design system](DESIGN.md)
+
+The source now uses the updated light interface. Earlier releases may retain the previous appearance.
 
 ## Run now
 
-Open **CybType.html** in a modern browser. It contains all scripts/styles and runs offline on Windows, Linux, macOS and browsers on Android/iOS. Hardware keyboard shortcuts depend on the platform. No installation, account, network or global keyboard monitoring is needed.
+Open **CybType.html** in a modern browser. It contains all scripts/styles and runs offline on Windows, Linux and macOS. Hardware keyboard shortcuts depend on the platform. No installation, account, network or global keyboard monitoring is needed.
 
 Alternatively, Python 3.10+ and a browser:
 

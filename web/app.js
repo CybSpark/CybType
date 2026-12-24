@@ -71,6 +71,7 @@ function feedback(s){$("editor-feedback").textContent=s}
 function markMode(){
  const m=effective().mode, name={smart:"Умный режим",lite:"Экономичный",off:"Выключен"}[m];
  $("mode-pill").textContent=(m==="off"?"○ ":"● ")+name;
+ $("mode-pill").dataset.mode=m;
  $("pause").textContent=paused?"Возобновить":"Пауза";$("pause").setAttribute("aria-pressed",String(paused));
  doc.querySelectorAll('input[name="mode"]').forEach(n=>n.checked=n.value===settings.mode);
  doc.body.classList.toggle("lite-mode",m==="lite");
