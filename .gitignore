@@ -6,3 +6,9 @@ build/
 dist/
 *.spec
 screenshots/
+rust-core/target/
+windows/dist/
+windows/*.obj
+windows/*.exp
+windows/*.lib
+windows/*.pdb

@@ -48,6 +48,14 @@ int wmain(int argc,wchar_t**argv){
         !cybtype::set_enabled(permit,false)||cybtype::enabled())rc=19;
      CloseHandle(permit);
      if(cybtype::enabled())rc=20;
+   HANDLE lite=cybtype::create_mode_event();
+   if(!lite)rc=21;
+   else {
+     if(cybtype::lite_mode()||!cybtype::set_enabled(lite,true)||!cybtype::lite_mode()||
+        !cybtype::set_enabled(lite,false)||cybtype::lite_mode())rc=22;
+     CloseHandle(lite);
+     if(cybtype::lite_mode())rc=23;
+   }
    }
  }
  // Only called with --register on a disposable hosted CI runner.

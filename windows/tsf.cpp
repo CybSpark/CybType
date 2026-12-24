@@ -253,7 +253,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
    auto next=owned+ch;undo_before.clear();
    if(ch==L' '){
-     tick(Boundary);auto corrected=cybtype::correct_boundary(next);
+     tick(Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart);
      if(corrected.text!=next){undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;

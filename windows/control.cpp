@@ -4,9 +4,9 @@
 #include <string>
 #include "settings.hpp"
 namespace {
-constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106;
-HWND status=nullptr,toggle=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
-HANDLE permit=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
+constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107;
+HWND status=nullptr,toggle=nullptr,mode=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
+HANDLE permit=nullptr,lite=nullptr;HFONT font=nullptr;HBRUSH background=nullptr;
 constexpr COLORREF Bg=RGB(13,25,40),Card=RGB(24,43,59),Accent=RGB(37,194,181),Ink=RGB(222,239,244);
 std::wstring beside(const wchar_t* name){
  wchar_t buf[MAX_PATH]{};auto n=GetModuleFileNameW(nullptr,buf,MAX_PATH);if(!n||n>=MAX_PATH)return L"";
@@ -17,6 +17,7 @@ void refresh(){
  bool on=cybtype::enabled();
  SetWindowTextW(status,on?L"Помощник разрешён · только допустимые текстовые поля":L"Помощник на паузе · ввод не исправляется");
  SetWindowTextW(toggle,on?L"Поставить на паузу":L"Разрешить помощник");
+ SetWindowTextW(mode,cybtype::lite_mode()?L"Экономичный режим: вкл.":L"Умный режим: вкл.");
  if(tray){nid.uFlags=NIF_TIP;wcscpy_s(nid.szTip,on?L"CybType — разрешён":L"CybType — пауза");Shell_NotifyIconW(NIM_MODIFY,&nid);}
 }
 void flip(HWND hwnd){if(!cybtype::set_enabled(permit,!cybtype::enabled()))MessageBoxW(hwnd,L"Не удалось сохранить настройку.",L"CybType",MB_OK|MB_ICONERROR);refresh();}
@@ -33,8 +34,9 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    add(hwnd,L"BUTTON",L"Настройки языков Windows",BS_OWNERDRAW,252,100,225,36,IdSettings);
    add(hwnd,L"BUTTON",L"Проверить нативный ввод",BS_OWNERDRAW,18,148,225,36,IdProbe);
    add(hwnd,L"BUTTON",L"Редактор и слепая печать",BS_OWNERDRAW,252,148,225,36,IdDashboard);
-   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,201,455,91);
-   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,295,459,35,IdExit);
+   mode=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,196,459,36,IdMode);
+   add(hwnd,L"STATIC",L"Выберите профиль CybType через Win+Space.\r\nПилот: Блокнот, WordPad и тестовое окно с обычным InputScope.\r\nF8 или Ctrl+Alt+Z — отмена своей последней правки.\r\nТолько текущий сеанс. Без записи текста, без сети.",0,18,245,455,91);
+   add(hwnd,L"BUTTON",L"Закрыть панель и поставить на паузу",BS_OWNERDRAW,18,342,459,35,IdExit);
    nid.cbSize=sizeof(nid);nid.hWnd=hwnd;nid.uID=1;nid.uFlags=NIF_ICON|NIF_MESSAGE|NIF_TIP;nid.uCallbackMessage=TrayMsg;
    nid.hIcon=LoadIconW(nullptr,IDI_APPLICATION);wcscpy_s(nid.szTip,L"CybType");
    tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;refresh();return 0;
@@ -55,6 +57,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  case WM_COMMAND:
    switch(LOWORD(wp)){
    case IdToggle:flip(hwnd);break;
+   case IdMode:if(!cybtype::set_enabled(lite,!cybtype::lite_mode()))MessageBoxW(hwnd,L"Не удалось сменить режим.",L"CybType",MB_OK|MB_ICONERROR);refresh();break;
    case IdSettings:launch(hwnd,L"ms-settings:regionlanguage");break;
    case IdProbe:launch(hwnd,beside(L"CybTypeTsfProbe.exe"));break;
    case IdDashboard:launch(hwnd,beside(L"CybType.html"));break;
@@ -65,6 +68,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    if(lp==WM_LBUTTONUP){ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);refresh();}
    if(lp==WM_RBUTTONUP){POINT pos{};GetCursorPos(&pos);HMENU menu=CreatePopupMenu();
      AppendMenuW(menu,MF_STRING,IdOpen,L"Открыть панель");AppendMenuW(menu,MF_STRING,IdToggle,cybtype::enabled()?L"Пауза":L"Разрешить");
+     AppendMenuW(menu,MF_STRING,IdMode,cybtype::lite_mode()?L"Умный режим":L"Экономичный режим");
      AppendMenuW(menu,MF_STRING,IdExit,L"Выход и пауза");SetForegroundWindow(hwnd);
      TrackPopupMenu(menu,TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);DestroyMenu(menu);
    }return 0;
@@ -76,10 +80,12 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  permit=cybtype::create_control_event();
  if(!permit){MessageBoxW(nullptr,L"Панель уже запущена или не удалось создать разрешение текущего сеанса.",L"CybType",MB_OK|MB_ICONINFORMATION);return 1;}
+ lite=cybtype::create_mode_event();
+ if(!lite){CloseHandle(permit);MessageBoxW(nullptr,L"Не удалось создать настройки режима сеанса.",L"CybType",MB_OK|MB_ICONERROR);return 1;}
  font=CreateFontW(-17,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH|FF_DONTCARE,L"Segoe UI");
  background=CreateSolidBrush(Bg);
  WNDCLASSW cls{};cls.lpfnWndProc=Wnd;cls.hInstance=instance;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;cls.lpszClassName=L"CybTypeControlPreview";
- if(!RegisterClassW(&cls)){CloseHandle(permit);DeleteObject(font);DeleteObject(background);return 1;}
- HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,395,nullptr,nullptr,instance,nullptr);
- if(!hwnd){CloseHandle(permit);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
+ if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 1;}
+ HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,440,nullptr,nullptr,instance,nullptr);
+ if(!hwnd){CloseHandle(permit);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);cybtype::set_enabled(lite,false);CloseHandle(lite);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
 }

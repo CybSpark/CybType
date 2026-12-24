@@ -1,0 +1,392 @@
+//! CybType's dependency-free desktop language core.
+//! Pure bounded operations on text explicitly supplied by a trusted caller.
+//! No input monitoring, files, network, OS hooks or background state.
+#![forbid(unsafe_op_in_unsafe_fn)]
+mod lexicon;
+use lexicon::{DUP, GRAMMAR, KNOWN, NAMES, TYPO, YO};
+
+pub const MAX_OWNED_UTF16: usize = 80;
+pub const MAX_PERSONAL_WORDS: usize = 512;
+pub const FLAG_LAYOUT: u32 = 1;
+pub const FLAG_CHANGED: u32 = 2;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Mode {
+    Off,
+    Lite,
+    Smart,
+}
+
+#[derive(Default, Debug)]
+pub struct Personal {
+    // All values are normalized on insertion; string and collection size
+    // limits also protect embeddings of the portable library.
+    exceptions: Vec<String>,
+    words: Vec<String>,
+    shortcuts: Vec<(String, String)>,
+}
+impl Personal {
+    pub fn add_word(&mut self, word: &str) -> bool {
+        insert_word(&mut self.words, word)
+    }
+    pub fn add_exception(&mut self, word: &str) -> bool {
+        insert_word(&mut self.exceptions, word)
+    }
+    pub fn add_shortcut(&mut self, key: &str, value: &str) -> bool {
+        if !plain_word(key) || key.chars().count() > 32 || value.is_empty()
+            || value.encode_utf16().count() > MAX_OWNED_UTF16
+            || value.chars().any(|c| c.is_control())
+        {
+            return false;
+        }
+        let key = fold(key);
+        if let Some(item) = self.shortcuts.iter_mut().find(|(k, _)| k == &key) {
+            item.1 = value.to_owned();
+            return true;
+        }
+        if self.shortcuts.len() >= MAX_PERSONAL_WORDS {
+            return false;
+        }
+        self.shortcuts.push((key, value.to_owned()));
+        true
+    }
+    fn locked(&self, word: &str) -> bool {
+        self.exceptions.iter().any(|w| w == word) || self.words.iter().any(|w| w == word)
+    }
+}
+fn insert_word(list: &mut Vec<String>, word: &str) -> bool {
+    if !plain_word(word) || word.encode_utf16().count() > 40 {
+        return false;
+    }
+    let lowered = fold(word);
+    if list.contains(&lowered) {
+        return true;
+    }
+    if list.len() >= MAX_PERSONAL_WORDS {
+        return false;
+    }
+    list.push(lowered);
+    true
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Correction {
+    pub text: String,
+    pub layout_changed: bool,
+}
+fn lower(c: char) -> char {
+    match c {
+        'A'..='Z' | 'А'..='Я' => char::from_u32(c as u32 + 32).unwrap_or(c),
+        'Ё' => 'ё',
+        _ => c,
+    }
+}
+fn upper(c: char) -> char {
+    match c {
+        'a'..='z' | 'а'..='я' => char::from_u32(c as u32 - 32).unwrap_or(c),
+        'ё' => 'Ё',
+        _ => c,
+    }
+}
+fn fold(s: &str) -> String {
+    s.chars().map(lower).collect()
+}
+fn alphabet(c: char) -> u8 {
+    match lower(c) {
+        'a'..='z' => 1,
+        'а'..='я' | 'ё' => 2,
+        _ => 0,
+    }
+}
+pub fn plain_word(s: &str) -> bool {
+    let mut chars = s.chars();
+    let Some(first) = chars.next() else { return false };
+    let a = alphabet(first);
+    a != 0 && chars.all(|c| alphabet(c) == a)
+}
+fn contains(items: &[&str], word: &str) -> bool {
+    items.binary_search(&word).is_ok()
+}
+fn find<'a>(items: &'a [(&str, &str)], word: &str) -> Option<&'a str> {
+    items.binary_search_by(|(k, _)| k.cmp(&word)).ok().map(|i| items[i].1)
+}
+fn is_known(word: &str, personal: &Personal) -> bool {
+    contains(KNOWN, word) || contains(NAMES, word) || find(YO, word).is_some()
+        || personal.words.iter().any(|w| w == word)
+}
+fn allcaps(s: &str) -> bool {
+    s.chars().count() > 1 && s.chars().all(|c| upper(c) == c)
+}
+fn capitalize(to: &str) -> String {
+    let mut chars = to.chars();
+    let Some(c) = chars.next() else { return String::new() };
+    let mut s = String::new();
+    s.push(upper(c));
+    s.push_str(chars.as_str());
+    s
+}
+fn case_like(from: &str, to: &str) -> String {
+    match from.chars().next() {
+        Some(c) if upper(c) == c => capitalize(to),
+        _ => to.to_owned(),
+    }
+}
+const EN: &str = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
+const RU: &str = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
+fn convert(s: &str, source: u8) -> Option<String> {
+    let (a,b) = if source == 1 { (EN,RU) } else { (RU,EN) };
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        let i = a.chars().position(|v| v == lower(c))?;
+        let ch = b.chars().nth(i)?;
+        out.push(if upper(c) == c { upper(ch) } else { ch });
+    }
+    Some(out)
+}
+fn comma(a: &str,b: &str) -> bool {
+    let before_chto = ["знаю","думаю","думал","сказал","сказала","спросил","сообщила","сообщил","понял","понимаю","вижу","слышу"];
+    let before_no = ["хотел","хотела","хочу","пытался","попытался","думал","думала"];
+    let before_if = ["спросил","спросила","приду","позвоню","помогу"];
+    let relative = ["дом","человек","файл","документ","программа","город","люди","слово","окно"];
+    (b == "что" && before_chto.contains(&a))
+        || (b == "но" && before_no.contains(&a))
+        || (b == "если" && before_if.contains(&a))
+        || (matches!(b, "который"|"которая"|"которые"|"которое") && relative.contains(&a))
+}
+fn result(text: String, layout_changed: bool, input: &str) -> Correction {
+    if text.encode_utf16().count() > MAX_OWNED_UTF16 {
+        return Correction { text: input.to_owned(), layout_changed: false };
+    }
+    Correction { text, layout_changed }
+}
+/// Correct only a bounded, owned one/two-word composition ending with space.
+/// Unknown words and non-prose tokens are left untouched. Lite mode does not
+/// apply contextual grammar or comma rules. The default has no personal data.
+pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correction {
+    let unchanged = || Correction { text: input.to_owned(), layout_changed: false };
+    if mode == Mode::Off || input.encode_utf16().count() > MAX_OWNED_UTF16 {
+        return unchanged();
+    }
+    let Some(s) = input.strip_suffix(' ') else { return unchanged() };
+    if s.is_empty() {
+        return unchanged();
+    }
+    let (a,b) = s.split_once(' ').unwrap_or(("",s));
+    if !plain_word(b) || (!a.is_empty() && !plain_word(a)) || allcaps(b) {
+        return unchanged();
+    }
+    let (p,w) = (fold(a),fold(b));
+    if personal.locked(&w) {
+        return unchanged();
+    }
+    if let Some((_, expansion)) = personal.shortcuts.iter().find(|(k,_)| k == &w) {
+        let out = if a.is_empty() { format!("{expansion} ") } else { format!("{a} {expansion} ") };
+        return result(out,false,input);
+    }
+    if !a.is_empty() && !personal.locked(&p) && !allcaps(a) && !is_known(&p,personal)
+        && !is_known(&w,personal) && p.chars().count() >= 2 && w.chars().count() >= 2
+        && p.chars().next().map(alphabet) == w.chars().next().map(alphabet)
+    {
+        let joined = format!("{p}{w}");
+        if is_known(&joined,personal) {
+            return result(format!("{} ",case_like(a,&joined)),false,input);
+        }
+    }
+    if !a.is_empty() && !personal.locked(&p) && p == w && contains(DUP,&w) {
+        return result(format!("{a} "),false,input);
+    }
+    let mut next = b.to_owned();
+    let mut layout = false;
+    if !is_known(&w,personal) && w.chars().count() >= 3 {
+        if let Some(conv) = convert(b,w.chars().next().map_or(0,alphabet)) {
+            let f = fold(&conv);
+            if plain_word(&conv) && is_known(&f,personal) && !personal.locked(&f) {
+                next = conv;
+                layout = true;
+            }
+        }
+    }
+    let w = fold(&next);
+    if let Some(t) = find(TYPO,&w) {
+        next = case_like(&next,t);
+    }
+    let w = fold(&next);
+    if mode == Mode::Smart {
+        if let Some(g) = find(GRAMMAR,&format!("{p} {w}")) {
+            next = case_like(&next,g);
+        }
+        if w == "ихний" {
+            next = case_like(&next,"их");
+        }
+    }
+    if let Some(y) = find(YO,&fold(&next)) {
+        next = case_like(&next,y);
+    }
+    let f = fold(&next);
+    let mut chars = next.chars();
+    let awkward = match (chars.next(),chars.next(),chars.next()) {
+        (Some(a),Some(b),Some(c)) => upper(a)==a && upper(b)==b && lower(c)==c && is_known(&f,personal),
+        _ => false,
+    };
+    if contains(NAMES,&f) || awkward {
+        next = capitalize(&f);
+    }
+    let sep = if mode == Mode::Smart && !personal.locked(&p) && comma(&p,&fold(&next)) { ", " } else { " " };
+    let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
+    result(text,layout,input)
+}
+/// Conservative local prefix suggestions only. The caller must display a
+/// suggestion and require an explicit acceptance; this never edits text.
+pub fn suggest(prefix: &str, personal: &Personal) -> Vec<String> {
+    if !plain_word(prefix) || prefix.chars().count() < 3 || prefix.encode_utf16().count() > 40 {
+        return Vec::new();
+    }
+    let prefix = fold(prefix);
+    if personal.locked(&prefix) { return Vec::new(); }
+    let mut found: Vec<&str> = KNOWN.iter().copied()
+        .chain(personal.words.iter().map(String::as_str))
+        .filter(|s| s.starts_with(&prefix) && *s!=prefix && !personal.exceptions.iter().any(|x| x==*s))
+        .collect();
+    found.sort_unstable_by(|a,b| a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b)));
+    found.dedup();
+    found.into_iter().take(3).map(str::to_owned).collect()
+}
+
+/// Bounded UTF-16 ABI; returns number of output UTF-16 units, -1 on invalid
+/// input/capacity/panic. Output and flags are only written upon success.
+/// # Safety
+/// Caller provides aligned non-null pointers valid for input_len and
+/// output_capacity UTF-16 units and one u32 respectively, all disjoint.
+/// No pointer is retained. The caller owns buffers and never frees Rust data.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_correct_utf16(
+    input: *const u16,
+    input_len: u32,
+    output: *mut u16,
+    output_capacity: u32,
+    mode: u32,
+    flags: *mut u32,
+) -> i32 {
+    if input.is_null() || output.is_null() || flags.is_null()
+        || input_len as usize > MAX_OWNED_UTF16
+        || output_capacity as usize > MAX_OWNED_UTF16
+        || (input as usize)%std::mem::align_of::<u16>() != 0
+        || (output as usize)%std::mem::align_of::<u16>() != 0
+        || (flags as usize)%std::mem::align_of::<u32>() != 0
+    {
+        return -1;
+    }
+    let mode = match mode { 0=>Mode::Off, 1=>Mode::Lite, 2=>Mode::Smart, _=>return -1 };
+    let attempt = std::panic::catch_unwind(|| {
+        // SAFETY: caller provides readable aligned input per ABI contract.
+        let source = unsafe { std::slice::from_raw_parts(input,input_len as usize) };
+        let text = String::from_utf16(source).ok()?;
+        let corrected = correct_boundary(&text,mode,&Personal::default());
+        let changed = corrected.text != text;
+        let mut units = [0u16; MAX_OWNED_UTF16];
+        let mut n = 0usize;
+        for ch in corrected.text.encode_utf16() {
+            if n >= output_capacity as usize { return None; }
+            units[n]=ch; n+=1;
+        }
+        let bits = (if corrected.layout_changed { FLAG_LAYOUT } else { 0 })
+            | (if changed { FLAG_CHANGED } else { 0 });
+        Some((units,n,bits))
+    });
+    let Ok(Some((units,n,bits)))=attempt else { return -1 };
+    // SAFETY: caller provides writable non-overlapping aligned output/flags.
+    unsafe { std::ptr::copy_nonoverlapping(units.as_ptr(),output,n); flags.write(bits); }
+    n as i32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn smart(s: &str) -> Correction {
+        correct_boundary(s,Mode::Smart,&Personal::default())
+    }
+    #[test]
+    fn native_parity() {
+        for (source,expected) in [
+            ("ghbdtn ","привет "),("руддщ ","hello "),("здра вствуйте ","здравствуйте "),
+            ("ПРивет ","Привет "),("спосибо ","спасибо "),("знаю что ","знаю, что "),
+            ("он приехала ","он приехал "),("зеленый ","зелёный "),("в в ","в "),
+            ("в москве ","в Москве "),("test@example.com ","test@example.com "),
+            ("ghbdtn42 ","ghbdtn42 "),("GHBDTN ","GHBDTN "),("руenglish ","руenglish "),
+            ("ghbdtn","ghbdtn"),("а неизвестно ","а неизвестно "),("keybo ard ","keyboard "),
+            ("hello ","hello "),("знаю что  ","знаю что  "),("спасибо 🙂 ","спасибо 🙂 "),
+        ] {
+            assert_eq!(smart(source).text,expected,"synthetic case {source}");
+        }
+        assert!(smart("ghbdtn ").layout_changed);
+        assert!(smart("руддщ ").layout_changed);
+        assert!(!smart("спосибо ").layout_changed);
+        let oversized = format!("{} ","a".repeat(81));
+        assert_eq!(smart(&oversized).text,oversized);
+    }
+    #[test]
+    fn modes_and_personal_rules() {
+        let p=Personal::default();
+        assert_eq!(correct_boundary("знаю что ",Mode::Lite,&p).text,"знаю что ");
+        assert_eq!(correct_boundary("ghbdtn ",Mode::Lite,&p).text,"привет ");
+        assert_eq!(correct_boundary("он приехала ",Mode::Lite,&p).text,"он приехала ");
+        assert_eq!(correct_boundary("ghbdtn ",Mode::Off,&p).text,"ghbdtn ");
+        let mut p=Personal::default();
+        assert!(p.add_exception("ghbdtn"));
+        assert!(p.add_word("Сверхпроверка"));
+        assert!(p.add_shortcut("дбр","Добрый день"));
+        assert_eq!(correct_boundary("ghbdtn ",Mode::Smart,&p).text,"ghbdtn ");
+        assert_eq!(correct_boundary("дбр ",Mode::Smart,&p).text,"Добрый день ");
+        assert_eq!(correct_boundary("сверхпроверка ",Mode::Smart,&p).text,"сверхпроверка ");
+        assert!(!p.add_shortcut("x","a\nb"));
+        assert!(!p.add_word("test@example.org"));
+        assert!(p.add_exception("дбр"));
+        assert_eq!(correct_boundary("дбр ",Mode::Smart,&p).text,"дбр ");
+    }
+    #[test]
+    fn safe_suggestions() {
+        let mut p=Personal::default();
+        assert!(p.add_word("достопримечательность"));
+        assert!(suggest("досто",&p).contains(&"достопримечательность".to_owned()));
+        assert!(p.add_exception("достопримечательность"));
+        assert!(!suggest("досто",&p).contains(&"достопримечательность".to_owned()));
+        assert!(suggest("gh",&p).is_empty());
+        assert!(suggest("a@b",&p).is_empty());
+        assert!(suggest("про",&p).len()<=3);
+    }
+    #[test]
+    fn abi_success_and_flags() {
+        let input:Vec<u16>="ghbdtn ".encode_utf16().collect();
+        let mut out=[0u16;80];
+        let mut flags=0u32;
+        let n=unsafe{cybtype_correct_utf16(input.as_ptr(),input.len() as u32,out.as_mut_ptr(),80,2,&mut flags)};
+        assert!(n>0);
+        assert_eq!(String::from_utf16(&out[..n as usize]).unwrap(),"привет ");
+        assert_eq!(flags,FLAG_LAYOUT|FLAG_CHANGED);
+    }
+    #[test]
+    fn abi_rejects_bad_inputs_without_modifying_outputs() {
+        let bad=[0xD800u16];
+        let mut out=[321u16;80];
+        let mut flags=123u32;
+        assert_eq!(unsafe{cybtype_correct_utf16(bad.as_ptr(),1,out.as_mut_ptr(),80,2,&mut flags)},-1);
+        assert_eq!(flags,123);
+        assert_eq!(out,[321u16;80]);
+        assert_eq!(unsafe{cybtype_correct_utf16(std::ptr::null(),1,out.as_mut_ptr(),80,2,&mut flags)},-1);
+        assert_eq!(unsafe{cybtype_correct_utf16(bad.as_ptr(),81,out.as_mut_ptr(),80,2,&mut flags)},-1);
+        let source:Vec<u16>="ghbdtn ".encode_utf16().collect();
+        assert_eq!(unsafe{cybtype_correct_utf16(source.as_ptr(),source.len() as u32,out.as_mut_ptr(),1,2,&mut flags)},-1);
+        assert_eq!(out,[321u16;80]);
+        assert_eq!(flags,123);
+    }
+    #[test]
+    fn no_external_dependencies_and_bounded_synthetic_stress() {
+        let p=Personal::default();
+        for _ in 0..1000 {
+            for s in ["ghbdtn ","здра вствуйте ","добрый день ","test123 ","москва "] {
+                let r=correct_boundary(s,Mode::Smart,&p);
+                assert!(r.text.encode_utf16().count()<=MAX_OWNED_UTF16);
+            }
+        }
+    }
+}

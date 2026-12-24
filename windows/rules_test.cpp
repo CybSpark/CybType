@@ -21,5 +21,8 @@ int main(){
  assert(correct_boundary(L"ghbdtn").text==L"ghbdtn");
  assert(correct_boundary(std::wstring(81,L'a')+L" ").text==std::wstring(81,L'a')+L" ");
  assert(correct_boundary(L"а неизвестно ").text==L"а неизвестно ");
- std::cout<<"18 native rules assertions passed\n";
+ assert(correct_boundary(L"знаю что ",cybtype::Mode::Lite).text==L"знаю что ");
+ assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Lite).text==L"привет ");
+ assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Off).text==L"ghbdtn ");
+ std::cout<<"21 native rules assertions passed\n";
 }

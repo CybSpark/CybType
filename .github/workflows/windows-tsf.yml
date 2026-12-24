@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'windows/**'
+      - 'rust-core/**'
       - '.github/workflows/windows-tsf.yml'
       - 'CybType.html'
   workflow_dispatch:
@@ -26,7 +27,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item windows/dist/CybTypeTsf.dll,windows/dist/CybTypeControl.exe,windows/dist/CybTypeTsfProbe.exe,CybType.html,LICENSE,windows/README.md package
-          Get-ChildItem package -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          $sysroot = (rustc --print sysroot).Trim()
+          $notices = Join-Path $sysroot 'share/doc/rust'
+          New-Item -ItemType Directory -Force package/rust-notices | Out-Null
+          if (Test-Path $notices) {
+            Get-ChildItem $notices -File | Where-Object { $_.Name -match '^(LICENSE|COPYRIGHT|NOTICE)' } | Copy-Item -Destination package/rust-notices
+          }
+          rustc --version | Set-Content -Encoding ascii package/RUST-VERSION.txt
+          $packageRoot = (Resolve-Path package).Path
+          Get-ChildItem package -File -Recurse | Sort-Object FullName | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.FullName.Substring($packageRoot.Length + 1).Replace("\","/"))" } | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         with:
@@ -37,4 +46,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: g++ -std=c++17 -Wall -Wextra -Werror windows/rules.cpp windows/rules_test.cpp -o /tmp/cybtype-native-rules && /tmp/cybtype-native-rules
+      - name: Test Rust core and compile Linux static library
+        run: |
+          rustc --version
+          cargo test --locked --manifest-path rust-core/Cargo.toml
+          cargo build --locked --release --manifest-path rust-core/Cargo.toml
+          cargo run --locked --release --manifest-path rust-core/Cargo.toml --example throughput
+      - run: g++ -std=c++17 -Wall -Wextra -Werror windows/rules.cpp windows/rules_test.cpp rust-core/target/release/libcybtype_core.a -ldl -lpthread -lm -lrt -lutil -o /tmp/cybtype-native-rules && /tmp/cybtype-native-rules
+  macos-core:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test --locked --manifest-path rust-core/Cargo.toml
+      - run: cargo build --locked --release --manifest-path rust-core/Cargo.toml
