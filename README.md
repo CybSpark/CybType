@@ -8,7 +8,7 @@ A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer
 
 [Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md) · [Design system](DESIGN.md)
 
-The source now uses the updated light interface. Earlier releases may retain the previous appearance.
+**v0.2.0-preview:** redesigned standalone editor and trainer, plus a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
 
 ## Run now
 
@@ -20,7 +20,7 @@ Alternatively, Python 3.10+ and a browser:
 
 The launcher serves the application on loopback only. No runtime third-party packages are needed.
 
-## Features in the prototype
+## Standalone editor and trainer features
 
 - Conservative automatic wrong-layout repair (RU ↔ EN), bounded common-typo dictionary, accidental word splits, two capitals, sentence starts, a small list of names/places, explicit ё substitutions, duplicate function words and a few context-specific grammar/punctuation rules.
 - Rules can be enabled individually. Smart, Lite and Off modes; Lite avoids the grammar pass and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged.
@@ -28,7 +28,7 @@ The launcher serves the application on loopback only. No runtime third-party pac
 - Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal includes small before/after pairs, with sensitive-looking and custom expansions masked; user can clear/disable/export it.
 - 12 original typing lessons, RU/EN, raw attempts CPM/WPM (five characters), raw error count and accuracy separated from assisted fixes, exact completion progress, pause/reset and keyboard guidance.
 
-**Scope:** automatic repairs occur within the CybType editor and the trainer. The prototype does not switch the operating system keyboard, register global hotkeys or monitor other programs. A native input method is a separate development milestone. The user must review corrections before using the text; no AI/cloud model is used.
+**Standalone scope:** `CybType.html` performs automatic repairs only in its own editor and trainer. It does not switch the operating system keyboard, register global hotkeys or monitor other applications. The separate Windows native developer preview below is optional; it is not part of the browser editor. Review corrections before using the text. No AI/cloud model is used.
 
 ## Privacy
 
@@ -41,21 +41,21 @@ Editor and training text stay in memory and are not saved to localStorage or sen
 
 The offline build has a network-blocking Content Security Policy. The optional local static server accepts loopback Host only. A real Chromium interaction test is included for CI; core and simulated trainer tests also run without Chromium.
 
-Future releases require native platform-specific input methods and testing of secure fields, app exclusions, focus and composition, undo correctness, larger offline dictionaries, memory/performance and cross-platform packaging.
+Broader native compatibility requires platform-specific input methods, testing of secure fields, app exclusions, focus and composition, undo correctness, larger offline dictionaries, memory/performance and cross-platform packaging.
 
 ## Automated packaging
 
-GitHub Actions is configured to create unsigned editor-launcher development artifacts on Windows x64, Linux x64 and the hosted macOS runner. Each launcher is smoke-tested on its build OS, records the actual architecture, and includes a SHA-256 manifest. The same offline HTML is the no-install fallback across platforms. These are not native OS input methods. Before releasing executable files, review the exact runtime license notices and build/test results.
+GitHub Actions is configured to create unsigned editor-launcher development artifacts on Windows x64, Linux x64 and the hosted macOS runner. These development workflows smoke-test each launcher on its build OS and record the actual architecture and SHA-256 manifest when a build succeeds. The same offline HTML is the no-install fallback across platforms. These are not native OS input methods. Before releasing executable files, review the exact runtime license notices and build/test results.
 
 ## Windows native developer preview
 
-The repository now includes a first **x64 TSF developer module** and tray control, separate from the released standalone v0.1.0 editor. See [Windows preview](windows/README.md) for scope, build and VM acceptance tests. It is not yet a generally verified system-wide keyboard.
+The separate **Windows x64 OS** developer preview includes x64 and x86 TSF modules and one x64 control panel. It is distributed independently of the standalone HTML and remains experimental, disabled for correction by default. See [Windows preview](windows/README.md) for scope, build and VM acceptance tests. It is not a generally verified system-wide keyboard.
 
 ## Native Rust language core
 
-The desktop preview now builds its bounded RU/EN language rules as a dependency-free **Rust** static library. The Windows text-service and tray control use a narrow C++ adapter to the Rust UTF-16 ABI; existing standalone HTML/JavaScript remains separate. Smart and Lite are session-selectable in the native control panel, with correction paused by default. Rust also provides bounded personal vocabulary, exception and prefix-suggestion APIs for future native UI integration. The portable core builds on Windows, Linux and macOS; **that is not yet a native keyboard on every OS**.
+The desktop preview now builds its bounded RU/EN language rules as a dependency-free **Rust** static library. The Windows text-service and tray control use a narrow C++ adapter to the Rust UTF-16 ABI; existing standalone HTML/JavaScript remains separate. Smart and Lite are session-selectable in the native control panel, with correction paused by default. Rust also provides bounded personal vocabulary, exception and prefix-suggestion APIs for future native UI integration. The portable core is designed for Windows, Linux and macOS; successful core builds do not establish native input-method compatibility. **Native macOS/Linux keyboard integration is not released.**
 
-Native results are verified in the Windows Actions tests, including synthetic RichEdit and classic Notepad composition; see [native preview requirements](windows/README.md).
+Hosted Windows tests have verified real input in synthetic RichEdit and classic Notepad, including composition, Space RU/EN switching and F8 undo. These results do not guarantee compatibility with new Notepad, other Windows versions or arbitrary applications. See [native preview requirements](windows/README.md).
 
 The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; a separate Space preview retains one precisely validated committed undo in ordinary RichEdit fields and the positively identified classic Notepad editor.
 
@@ -86,9 +86,10 @@ Actual dual registration, removal and ordinary input are checked in the
 test environment only, not a production or confidential-data workstation.
 
 The separate [browser acceptance workflow](.github/workflows/windows-tsf-browser.yml)
-opens newly created local synthetic pages in isolated browser profiles. A
-PASS_THROUGH_ONLY or SKIP_NOT_VERIFIED report is not evidence that corrections work
-in that browser. Unsupported/unknown input scopes remain passive.
+opens newly created local synthetic pages in isolated browser profiles. The real Chrome and Edge acceptance reports showed `PASS_THROUGH_ONLY`: text
+was passed through, including protected fields, and automatic correction in those
+browsers was not demonstrated. This is a safe limitation, not supported browser
+wide correction. Unknown input scopes remain passive.
 
 ## Screenshots
 

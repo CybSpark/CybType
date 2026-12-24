@@ -1,5 +1,6 @@
 name: Windows TSF synthetic UI acceptance
 on:
+  workflow_call:
   push:
     branches: [main]
     paths:

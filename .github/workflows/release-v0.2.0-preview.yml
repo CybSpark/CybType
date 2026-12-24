@@ -1,0 +1,103 @@
+name: Release v0.2.0-preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/release-v0.2.0-preview.yml'
+permissions:
+  contents: read
+concurrency:
+  group: release-v0.2.0-preview
+  cancel-in-progress: false
+jobs:
+  test:
+    uses: ./.github/workflows/tests.yml
+  package:
+    uses: ./.github/workflows/windows-installer.yml
+  native-acceptance:
+    uses: ./.github/workflows/windows-tsf-interactive.yml
+  publish:
+    needs: [test, package, native-acceptance]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: CybType-Windows-Dual-Architecture-Installer-Preview
+          path: release-input
+      - uses: actions/download-artifact@v4
+        with:
+          name: CybType-synthetic-ui-result
+          path: acceptance
+      - name: Require actual native acceptance rather than skip
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -F 'PASS: layout repair, undo, split repair' acceptance/ui-acceptance.txt
+          grep -F 'PASS: real classic Notepad Space RU/EN' acceptance/notepad-acceptance.txt
+          grep -F 'PASS: opt-in real TSF input' acceptance/universal-acceptance.txt
+      - name: Prepare and validate release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          cd release-input
+          test -s CybType-Windows-x64-x86-Preview-Setup.exe
+          test -s SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+          python -c "from pathlib import Path; assert Path('CybType-Windows-x64-x86-Preview-Setup.exe').read_bytes()[:2] == b'MZ'"
+          cp CybType-Windows-x64-x86-Preview-Setup.exe ../release-assets/
+          cp SHA256SUMS.txt ../release-assets/CybType-Windows-SHA256SUMS.txt
+          cd ..
+          cp release-input/INSTALL-NOTICE.txt release-assets/CybType-Windows-Install-Notice.txt
+          cp release-input/LICENSE release-assets/CybType-Windows-LICENSE.txt
+          python build_offline.py
+          git diff --exit-code -- CybType.html
+          python - <<'PYZIP'
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile('release-assets/CybType-offline.zip','w',zipfile.ZIP_DEFLATED) as z:
+              for p in ['CybType.html','LICENSE','README.md','README.ru.md']:
+                  assert Path(p).is_file()
+                  z.write(p,p)
+          with zipfile.ZipFile('release-assets/CybType-offline.zip') as z:
+              assert z.testzip() is None
+          PYZIP
+          (cd release-assets && sha256sum CybType-offline.zip > CybType-offline-SHA256SUMS.txt)
+          ls -l release-assets
+      - name: Publish new prerelease only after every required check
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: 'v0.2.0-preview'
+          RELEASE_NOTES: 'release-notes/v0.2.0-preview.md'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_REPOSITORY" = CybSpark/CybType
+          test -s "$RELEASE_NOTES"
+          # Refuse to replace an existing release or tag.
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            echo 'Release already exists; refusing to overwrite.' >&2
+            exit 1
+          fi
+          existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")
+          test -z "$existing"
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --title "CybType 0.2.0-preview" --notes-file "$RELEASE_NOTES" --prerelease --draft
+          gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName,targetCommitish,assets > release-receipt.json
+          python - <<'PYVERIFY'
+          import json, os
+          from pathlib import Path
+          receipt=json.loads(Path('release-receipt.json').read_text())
+          assert receipt['isDraft'] and receipt['isPrerelease']
+          assert receipt['tagName']==os.environ['RELEASE_TAG']
+          assert receipt['targetCommitish']==os.environ['GITHUB_SHA']
+          want={p.name:p.stat().st_size for p in Path('release-assets').iterdir() if p.is_file()}
+          actual={a['name']:a['size'] for a in receipt['assets']}
+          assert want==actual, (want,actual)
+          PYVERIFY
+          gh release edit "$RELEASE_TAG" --draft=false --prerelease
+          gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets
