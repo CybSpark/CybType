@@ -1,0 +1,78 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const engine = require('../web/engine.js');
+const {correctTail,correctText,convertLayout,suggest} = engine;
+test('manual keyboard conversion in either direction',()=>{
+ assert.equal(convertLayout('Ghbdtn','ru'),'Привет');
+ assert.equal(convertLayout('руддщ','en'),'hello');
+ assert.equal(convertLayout('qwerty[]', 'ru'),'йцукенхъ');
+ assert.equal(convertLayout('ёхъ','en'),'`[]');
+});
+test('completed word only, both automatic layout directions',()=>{
+ assert.equal(correctTail('ghbdtn').text,'ghbdtn');
+ assert.equal(correctTail('ghbdtn ').text,'Привет ');
+ assert.equal(correctTail('ghbdtn ').changes[0].rule,'layout');
+ assert.equal(correctTail('руддщ!').text,'Hello!');
+ assert.equal(correctTail('старый ghbdtn ').text,'старый привет ');
+ assert.equal(correctTail('ghbdtn hello ').text,'ghbdtn hello ');
+});
+test('common typo, spacing, duplicate',()=>{
+ assert.equal(correctTail('пирвет ').text,'Привет ');
+ assert.equal(correctTail('здра вствуйте ').text,'Здравствуйте ');
+ assert.equal(correctText('в в магазин').text,'В магазин');
+ assert.equal(correctTail('в в ').text,'В ');
+ assert.deepEqual(correctTail('в в ').changes,[{before:'в в',after:'В',rule:'duplicates'}]);
+ assert.equal(correctText('очень очень хорошо').text,'Очень очень хорошо');
+ assert.equal(correctTail('здра ').text,'здра ');
+});
+test('capitals and proper names',()=>{
+ assert.equal(correctText('привет! как дела? ПРивет. я саша в москве').text,'Привет! Как дела? Привет. Я Саша в Москве');
+ assert.equal(correctText('NASA API').text,'NASA API');
+});
+test('specific punctuation contexts and conservative grammar',()=>{
+ assert.equal(correctText('я знаю что он приехала').text,'Я знаю, что он приехал');
+ assert.equal(correctText('она приехал').text,'Она приехала');
+ assert.equal(correctText('ихний дом').text,'Их дом');
+ assert.equal(correctText('он и она').text,'Он и она');
+ assert.equal(correctText('что если нет').text,'Что если нет');
+ assert.equal(correctText('я знаю, что').text,'Я знаю, что');
+ assert.equal(correctText('вопрос но не ответ').text,'Вопрос но не ответ');
+});
+test('ё explicit nonambiguous rules',()=>{
+ assert.equal(correctText('еще зеленый').text,'Ещё зелёный');
+ assert.equal(correctText('все люди').text,'Все люди');
+});
+test('exceptions, own words, shortcuts and rule settings',()=>{
+ assert.equal(correctTail('ghbdtn ',{exceptions:['GHBDTN']}).text,'ghbdtn ');
+ assert.equal(correctText('саша в москве',{exceptions:['саша','москве']}).text,'саша в москве');
+ assert.equal(correctTail('ghbdtn ',{words:['ghbdtn']}).text,'ghbdtn ');
+ assert.equal(correctTail('спс ',{shortcuts:{спс:'спасибо большое'}}).text,'спасибо большое ');
+ assert.equal(correctTail('спс ',{shortcuts:{спс:'спасибо большое'},exceptions:['спс']}).text,'спс ');
+ assert.equal(correctTail('ghbdtn ',{rules:{layout:false}}).text,'ghbdtn ');
+ assert.equal(correctText('он приехала',{mode:'lite'}).text,'Он приехала');
+ assert.equal(correctText('ghbdtn еще',{mode:'off'}).text,'ghbdtn еще');
+ assert.deepEqual(correctText('ghbdtn ',{mode:'off'}).changes,[]);
+});
+test('protect urls, emails, numbers, mixed scripts, code',()=>{
+ const input='https://ghbdtn.example x@y.ru abc123 hello_foo rуssian /home/ghbdtn';
+ assert.equal(correctText(input).text,input);
+ assert.equal(correctText('const value = "ghbdtn";').text,'const value = "ghbdtn";');
+ assert.equal(correctTail('x = 123; ghbdtn99 ').text,'x = 123; ghbdtn99 ');
+ assert.equal(correctText('привет https://example.com').text,'Привет https://example.com');
+});
+test('suggestions are bounded and respect custom vocabulary',()=>{
+ assert(suggest('здр').includes('здравствуйте'));
+ assert(suggest('циб',{words:['цибербезопасность']}).includes('цибербезопасность'));
+ assert.deepEqual(suggest('gh',{mode:'off'}),[]);
+ assert.deepEqual(suggest('зд',{exceptions:['зд']}),[]);
+ assert(suggest('пр').length<=7);
+});
+test('window and length limits, only short correction pairs',()=>{
+ const prefix='не трогать это. '.repeat(400);
+ const input=prefix+'ghbdtn ';
+ const result=correctTail(input);
+ assert.equal(result.text,prefix+'Привет ');
+ assert(result.changes.every(r=>r.before.length<=160&&r.after.length<=160));
+ const large='ghbdtn '.repeat(9000);
+ assert.equal(correctText(large).text,large);
+});

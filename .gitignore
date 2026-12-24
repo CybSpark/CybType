@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.browser-cache/
+.test-deps/
+build/
+dist/
+*.spec
+screenshots/

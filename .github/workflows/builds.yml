@@ -1,0 +1,60 @@
+name: Portable builds
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python build_offline.py && git diff --exit-code -- CybType.html
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CybType-offline
+          path: |
+            CybType.html
+            LICENSE
+            README.md
+            README.ru.md
+          if-no-files-found: error
+  launcher:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: CybType-Windows-x64
+            suffix: .exe
+          - os: ubuntu-latest
+            name: CybType-Linux-x64
+            suffix: ''
+          - os: macos-latest
+            name: CybType-macOS
+            suffix: ''
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install "pyinstaller>=6.11,<7"
+      - name: Build unsigned portable editor launcher
+        run: python -m PyInstaller --clean --noconfirm --onefile --console --name "${{ matrix.name }}" --add-data "web:web" cybtype.py
+      - name: Smoke test native executable
+        run: python ui_tests/frozen_smoke.py "dist/${{ matrix.name }}${{ matrix.suffix }}"
+      - name: Package license and checksums
+        run: python build_manifest.py "dist/${{ matrix.name }}${{ matrix.suffix }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: |
+            dist/${{ matrix.name }}${{ matrix.suffix }}
+            dist/SHA256SUMS.txt
+            dist/LICENSE
+            dist/BUILD.txt
+            dist/third-party-licenses/
+          if-no-files-found: error

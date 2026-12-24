@@ -1,0 +1,256 @@
+(function(root){
+"use strict";
+const RULES=[
+["layout","Автоматическое исправление раскладки","ghbdtn → привет; только при совпадении с небольшим словарём"],
+["typo","Опечатки","превет → привет; ограниченный список надёжных замен"],
+["join","Лишние пробелы","здра вствуйте → здравствуйте, если результат известен словарю"],
+["capitals","Начало предложения и две заглавные","ПРивет → Привет; заглавная в начале предложения"],
+["names","Имена и города","саша → Саша, в москве → в Москве (ограниченный список)"],
+["punctuation","Запятые","я знаю что → я знаю, что; только явные контексты"],
+["grammar","Грамматические шаблоны","он приехала → он приехал; ихний → их"],
+["yo","Буква ё","еще → ещё, зеленый → зелёный"],
+["duplicates","Повтор служебных слов","в в магазин → в магазин"],
+["abbreviations","Сокращения","Ваши собственные фразы и замены"]
+];
+const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
+RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
+const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
+const STORAGE="cybtype-settings-v1";
+function validWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function sanitizeSettings(value){
+ const raw=value&&typeof value==="object"?value:{},r=raw.rules||{};
+ const rules=Object.fromEntries(RULES.map(([key])=>[key,r[key]!==false]));
+ function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(validWord).slice(0,500).map(x=>x.toLowerCase()))]}
+ let shortcuts=Object.create(null);
+ if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
+  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
+ }
+ return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled!==false}
+}
+function makeTransaction(before,after,caret){
+ let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
+ while(right<before.length-left&&right<after.length-left&&before[before.length-1-right]===after[after.length-1-right])right++;
+ return {left:before.slice(0,left),right:before.slice(before.length-right),from:before.slice(left,before.length-right),to:after.slice(left,after.length-right),caret}
+}
+function reverseTransaction(current,caret,tx){
+ if(!tx||!current.startsWith(tx.left+tx.to+tx.right))return null;
+ const start=tx.left.length,stop=start+tx.to.length,after=tx.left+tx.from+current.slice(stop);
+ let newCaret=caret;
+ if(caret>=stop)newCaret=caret+tx.from.length-tx.to.length;
+ else if(caret>start)newCaret=start+tx.from.length;
+ return {text:after,caret:Math.max(0,Math.min(after.length,newCaret))}
+}
+function applyAtCaret(text,caret,engine,settings){
+ if(caret<0||caret>text.length||settings?.mode==="off")return {text,caret,changes:[]};
+ const prefix=text.slice(0,caret),suffix=text.slice(caret);
+ const result=engine.correctTail(prefix,settings);
+ if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
+ return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
+}
+function journalPair(change){
+ const b=String(change.before||""),a=String(change.after||"");
+ // Do not display expanded user phrases, code, identifiers, emails, numbers or long fragments.
+ if(change.rule==="abbreviations"||b.length>40||a.length>40||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(b)||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(a)||b.split(/\s+/).length>3||a.split(/\s+/).length>3)
+  return {before:"",after:"",masked:true};
+ return {before:b,after:a,masked:false}
+}
+const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+if(typeof module==="object"&&module.exports)module.exports=api;
+root.CybTypeApp=api;
+if(!root.document)return;
+const doc=root.document,$=id=>doc.getElementById(id),engine=root.CybTypeEngine;
+const E=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+let settings=sanitizeSettings({});
+try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"))}catch{}
+let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
+let trainer=null;
+const ed=$("editor");
+function effective(){return {...settings,mode:paused?"off":settings.mode}}
+function save(){try{root.localStorage.setItem(STORAGE,JSON.stringify(settings))}catch{}}
+function feedback(s){$("editor-feedback").textContent=s}
+function markMode(){
+ const m=effective().mode, name={smart:"Умный режим",lite:"Экономичный",off:"Выключен"}[m];
+ $("mode-pill").textContent=(m==="off"?"○ ":"● ")+name;
+ $("pause").textContent=paused?"Возобновить":"Пауза";$("pause").setAttribute("aria-pressed",String(paused));
+ doc.querySelectorAll('input[name="mode"]').forEach(n=>n.checked=n.value===settings.mode);
+ doc.body.classList.toggle("lite-mode",m==="lite");
+}
+function stats(){
+ const value=ed.value;
+ $("text-stats").textContent=(value.trim()?value.trim().split(/\s+/u).length:0)+" слов · "+Array.from(value).length+" символов";
+ const last=value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
+ $("layout-indicator").textContent=/^[А-Яа-яЁё]+$/.test(last)?"RU • текст":/^[A-Za-z]+$/.test(last)?"EN • текст":"RU / EN";
+}
+function updateSuggestions(){
+ suggestions=[];suggestPrefix="";const box=$("suggestions");box.replaceChildren();
+ if(!settings.completion||effective().mode==="off"||!engine||ed.selectionStart!==ed.selectionEnd||composing)return;
+ const prefix=ed.value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]{2,50}$/u)?.[0];
+ if(!prefix)return;
+ // Don't offer completion inside URL, path, email or mixed tokens.
+ const chunk=ed.value.slice(0,ed.selectionStart).match(/\S+$/u)?.[0]||"";
+ if(chunk!==prefix)return;
+ suggestions=engine.suggest(prefix,effective()).filter(validWord).slice(0,6);suggestPrefix=prefix;
+ for(const word of suggestions){
+  const btn=E("button","suggest",word);btn.type="button";btn.addEventListener("mousedown",e=>e.preventDefault());btn.addEventListener("click",()=>completeWord(word));box.append(btn)
+ }
+}
+function record(changes){
+ if(!settings.logEnabled||paused||!Array.isArray(changes))return;
+ for(const ch of changes.slice(-100)){
+  const pair=journalPair(ch),item={...pair,rule:String(ch.rule||"unknown").slice(0,40),time:new Date().toISOString()};
+  journal.unshift(item);
+ }
+ journal=journal.slice(0,100);renderJournal();
+}
+function setCorrected(before,result,caret,oldCaret){
+ if(!result||typeof result.text!=="string"||result.text===before||result.text.length>50000)return false;
+ transaction=makeTransaction(before,result.text,oldCaret);
+ ed.value=result.text;ed.setSelectionRange(Math.min(caret,result.text.length),Math.min(caret,result.text.length));
+ $("undo").disabled=false;
+ record(result.changes);
+ const last=result.changes?.at(-1);const pair=last?journalPair(last):{masked:true};
+ $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","",pair.masked?"Изменение выполнено (текст скрыт)":pair.before+" → "+pair.after));
+ feedback("Исправлено: "+(result.changes?.length||1));stats();updateSuggestions();
+ return true
+}
+function undo(){
+ const r=reverseTransaction(ed.value,ed.selectionStart,transaction);
+ if(!r){feedback("Последний фрагмент уже изменён. Отмена недоступна.");transaction=null;$("undo").disabled=true;return}
+ // Suppress immediately repeating the same undo on the same restored prefix.
+ skipOnce=r.text.slice(0,r.caret);
+ ed.value=r.text;ed.setSelectionRange(r.caret,r.caret);transaction=null;$("undo").disabled=true;
+ $("last-preview").textContent="Последняя правка отменена";
+ feedback("Последнее исправление отменено");stats();updateSuggestions();ed.focus();
+}
+function completeWord(word){
+ if(!suggestions.includes(word)||!suggestPrefix||effective().mode==="off")return;
+ const before=ed.value,c=ed.selectionStart;
+ if(before.slice(c-suggestPrefix.length,c)!==suggestPrefix)return;
+ const left=c-suggestPrefix.length,next=before.slice(0,left)+word+" "+before.slice(c);
+ setCorrected(before,{text:next,changes:[{before:suggestPrefix,after:word,rule:"completion"}]},left+word.length+1,c);ed.focus();
+}
+function doInput(e){
+ if(!engine||composing||e?.isComposing){stats();return}
+ const value=ed.value,c=ed.selectionStart;
+ // Never automatically rewrite pasted/dropped text, selected text or IME composition.
+ if(e?.inputType==="insertText"&&typeof e.data==="string"&&/[\s!?.,;:»”")']$/u.test(e.data)&&ed.selectionStart===ed.selectionEnd){
+  if(skipOnce&&value.slice(0,c).startsWith(skipOnce)&&/^[\s!?.,;:»”"')]*$/u.test(value.slice(skipOnce.length,c))){skipOnce=null;stats();updateSuggestions();return}
+  skipOnce=null;
+  try{const r=applyAtCaret(value,c,engine,effective());if(setCorrected(value,r,r.caret,c))return}catch{feedback("Помощник недоступен. Текст сохранён в поле.")}
+ }else if(e?.inputType!=="insertText"){skipOnce=null}
+ stats();updateSuggestions()
+}
+function checkAll(){
+ if(effective().mode==="off"){feedback("Включите помощник для проверки.");return}
+ try{const before=ed.value,r=engine.correctText(before,effective());if(!setCorrected(before,r,r.text.length,ed.selectionStart))feedback("Поддерживаемые правила не нашли изменений.")}catch{feedback("Не удалось проверить текст.")}
+ ed.focus()
+}
+function manual(target){
+ const v=ed.value,old=ed.selectionStart;let start=ed.selectionStart,end=ed.selectionEnd;
+ if(start===end){const word=v.slice(0,start).match(/[A-Za-zА-Яа-яЁё]+(?=[\s]*$)/u);if(word){start=word.index;end=start+word[0].length}else{feedback("Выделите фрагмент или введите слово.");return}}
+ const from=v.slice(start,end),to=engine.convertLayout(from,target);
+ if(from!==to)setCorrected(v,{text:v.slice(0,start)+to+v.slice(end),changes:[{before:from,after:to,rule:"manual"}]},start+to.length,old);else feedback("Раскладка уже совпадает.");ed.focus()
+}
+function download(name,content,type){
+ const url=URL.createObjectURL(new Blob([content],{type})),a=E("a");a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200)
+}
+function renderJournal(){
+ const box=$("journal-list");box.replaceChildren();
+ $("export-log").disabled=!journal.length;$("clear-log").disabled=!journal.length;
+ if(!journal.length){box.append(E("p","muted","Журнал пуст."));return}
+ for(const item of journal){
+  const row=E("div","journal-row"),content=E("div");
+  content.append(E("small","",new Date(item.time).toLocaleTimeString("ru-RU")+" · "+(RULE_LABEL[item.rule]||"Исправление")));
+  if(item.masked)content.append(E("span","","Текст замены скрыт"));else{content.append(E("span","",item.before||"(добавление)"),E("span","after"," → "+(item.after||"(удалено)")))}
+  row.append(content);
+  if(!item.masked&&validWord(item.before)){
+   const actions=E("div","journal-actions"),btn=E("button","ghost","Не исправлять");btn.type="button";
+   btn.addEventListener("click",()=>{const v=item.before.toLowerCase();if(!settings.exceptions.includes(v)&&settings.exceptions.length<500){settings.exceptions.push(v);save();renderDictionary();btn.disabled=true;btn.textContent="Добавлено"}});
+   actions.append(btn);row.append(actions)
+  }
+  box.append(row)
+ }
+}
+function renderRules(){
+ const list=$("rule-list");list.replaceChildren();
+ for(const [key,title,desc] of RULES){
+  const label=E("label","setting-row"),body=E("span"),input=E("input","switch");input.type="checkbox";input.checked=settings.rules[key];input.dataset.rule=key;
+  body.append(E("b","",title),E("small","",desc));label.append(body,input);list.append(label);
+  input.addEventListener("change",()=>{settings.rules[key]=input.checked;save();updateSuggestions()})
+ }
+ $("completion").checked=settings.completion;
+ $("log-enabled").checked=settings.logEnabled;
+}
+function renderDictionary(){
+ function tokens(id,arr,key){
+  const box=$(id);box.replaceChildren();
+  if(!arr.length)box.append(E("span","muted","Пока пусто"));
+  for(const val of arr){const p=E("span","token",val),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
+ }
+ tokens("exceptions-list",settings.exceptions,"exceptions");tokens("words-list",settings.words,"words");
+ const box=$("shortcut-list");box.replaceChildren();
+ if(!Object.keys(settings.shortcuts).length)box.append(E("p","muted","Пока нет сокращений."));
+ for(const [k,v] of Object.entries(settings.shortcuts)){
+  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));
+  const b=E("button","delete-entry","Удалить");b.type="button";b.setAttribute("aria-label","Удалить сокращение "+k);b.addEventListener("click",()=>{delete settings.shortcuts[k];save();renderDictionary()});row.append(inner,b);box.append(row)
+ }
+}
+function addWord(input,key){
+ const val=$(input).value.trim().toLowerCase();
+ if(!validWord(val)||settings[key].length>=500){$("dict-feedback").textContent="Введите одно слово из букв (до 60 символов).";return}
+ if(!settings[key].includes(val))settings[key].push(val);
+ $(input).value="";save();renderDictionary();updateSuggestions();$("dict-feedback").textContent="Слово добавлено."
+}
+function addShortcut(){
+ const k=$("shortcut-input").value.trim().toLowerCase(),v=$("expansion-input").value.trim();
+ if(!validWord(k)||k.length>30||!v||v.length>120||/[\r\n]/.test(v)||["constructor","prototype"].includes(k)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
+  $("dict-feedback").textContent="Сокращение — слово из букв (до 30), фраза — до 120 символов без переноса.";return
+ }
+ settings.shortcuts[k]=v;$("shortcut-input").value="";$("expansion-input").value="";save();renderDictionary();$("dict-feedback").textContent="Сокращение добавлено."
+}
+function showTab(tab){
+ const names={editor:"Редактор",rules:"Правила",dictionary:"Словарь и сокращения",journal:"Журнал",trainer:"Слепая печать"};
+ if(!names[tab])return;
+ doc.querySelectorAll(".tab").forEach(n=>n.hidden=n.id!=="tab-"+tab);
+ doc.querySelectorAll(".nav[data-tab]").forEach(n=>{const active=n.dataset.tab===tab;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});
+ $("crumb").textContent=names[tab];
+ if(tab==="trainer"&&!trainer&&root.CybTypeTrainer)trainer=root.CybTypeTrainer.mount($("trainer-root"),{getSettings:effective});
+}
+ed.addEventListener("input",doInput);
+ed.addEventListener("compositionstart",()=>{composing=true;updateSuggestions()});
+ed.addEventListener("compositionend",()=>{composing=false;stats();updateSuggestions()});
+ed.addEventListener("click",()=>{stats();updateSuggestions()});
+ed.addEventListener("keyup",e=>{
+ if(e.key==="Shift"){
+  const now=Date.now();
+  if(shiftSolo&&shiftStart!==null&&now-shiftStart<500){if(lastShift&&now-lastShift<550){lastShift=0;undo()}else lastShift=now}
+  shiftStart=null;shiftSolo=false;
+ }else if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key)){stats();updateSuggestions()}
+});
+ed.addEventListener("keydown",e=>{
+ if(e.key==="Shift"&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){shiftSolo=shiftStart===null;shiftStart=Date.now();return}
+ shiftSolo=false;shiftStart=null;lastShift=0;
+ if(e.ctrlKey&&e.altKey&&e.key.toLowerCase()==="z"){e.preventDefault();undo()}
+ if(e.key==="Tab"&&!e.shiftKey&&suggestions.length&&effective().mode!=="off"){e.preventDefault();completeWord(suggestions[0])}
+});
+ed.addEventListener("blur",()=>{shiftSolo=false;shiftStart=null;lastShift=0});
+$("check-text").addEventListener("click",checkAll);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
+$("copy-text").addEventListener("click",async()=>{try{await root.navigator.clipboard.writeText(ed.value);feedback("Текст скопирован.")}catch{ed.focus();ed.select();feedback("Текст выделен. Нажмите Ctrl+C / ⌘C.")}});
+$("export-text").addEventListener("click",()=>download("CybType-text.txt",ed.value,"text/plain;charset=utf-8"));
+$("pause").addEventListener("click",()=>{paused=!paused;markMode();updateSuggestions();feedback(paused?"Помощник на паузе.":"Помощник снова включён.")});
+doc.querySelectorAll('input[name="mode"]').forEach(n=>n.addEventListener("change",()=>{if(n.checked){settings.mode=n.value;paused=false;save();markMode();updateSuggestions()}}));
+doc.querySelectorAll(".nav[data-tab]").forEach(n=>n.addEventListener("click",()=>showTab(n.dataset.tab)));
+doc.querySelectorAll("[data-sample]").forEach(n=>n.addEventListener("click",()=>{
+ if(ed.value&&!root.confirm("Заменить текущий текст примером?"))return;
+ ed.value=n.dataset.sample+" ";ed.setSelectionRange(ed.value.length,ed.value.length);transaction=null;$("undo").disabled=true;ed.focus();stats();updateSuggestions();feedback("Пример загружен. Нажмите «Проверить текст».")
+}));
+$("completion").addEventListener("change",()=>{settings.completion=$("completion").checked;save();updateSuggestions()});
+$("log-enabled").addEventListener("change",()=>{settings.logEnabled=$("log-enabled").checked;save();if(!settings.logEnabled){journal=[];renderJournal()}});
+$("add-exception").addEventListener("click",()=>addWord("exception-input","exceptions"));
+$("add-word").addEventListener("click",()=>addWord("word-input","words"));
+$("add-shortcut").addEventListener("click",addShortcut);
+for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
+$("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
+$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session corrections; review before sharing.",entries:journal},null,2),"application/json"));
+markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");
+})(typeof globalThis!=="undefined"?globalThis:this);

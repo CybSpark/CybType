@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CybType — умный помощник ввода</title>
+<style>:root{color-scheme:dark;--bg:#08111e;--panel:#111d2e;--panel2:#0e1929;--line:#26394f;--muted:#91a7be;--text:#e9f1fb;--teal:#56e0cb;--blue:#85b4ff;--amber:#ffd58b;--green:#99efcc}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 70% -15%,#123b4c 0,transparent 58%),var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,textarea,select{font:inherit}button{cursor:pointer;color:inherit}button:disabled{opacity:.42;cursor:not-allowed}button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:2px solid var(--teal);outline-offset:3px}[hidden]{display:none!important}.shell{display:grid;grid-template-columns:235px minmax(0,1fr);min-height:100vh}.sidebar{background:#0b1524;border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;height:100vh;padding:18px 12px}.brand{display:flex;align-items:center;gap:12px;padding:12px 9px 35px}.brand-icon{border-radius:11px;width:42px;height:42px;background:#144346;border:1px solid #3c7770;display:grid;place-items:center;color:var(--teal);font-size:23px}.brand b{font-size:24px;letter-spacing:-.75px}.brand b span{color:var(--teal)}.brand small,.local-status small{display:block;color:var(--muted);font-size:11px}.nav-label{padding:0 12px 10px;color:#7489a1;font-size:10px;font-weight:700;letter-spacing:1.45px}.sidebar nav{display:grid;gap:6px}.nav{border:1px solid transparent;text-align:left;background:transparent;color:var(--muted);border-radius:8px;padding:11px 10px;display:flex;gap:10px;align-items:center;font-weight:600}.nav span{width:20px;text-align:center;color:#7199ae}.nav.active{background:#123a3a;border-color:#2b5f5a;color:var(--teal)}.nav:hover:not(.active){background:#152739}.local-status{margin:auto 3px 14px;padding:12px;display:flex;align-items:center;gap:9px;border:1px solid var(--line);border-radius:8px}.local-status i{width:8px;height:8px;background:var(--teal);border-radius:50%;box-shadow:0 0 10px #55e0cba0}.sidebar footer,.main-footer{color:#758ba1;font-size:10px;letter-spacing:1px;text-align:center}.main-footer{padding:15px}.main-footer span{color:var(--teal)}main{padding:0 30px 20px;max-width:1510px;min-width:0}.top{height:73px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line);gap:10px}.top small{color:#88a7be;font-weight:650;font-size:10px;letter-spacing:1px}.crumb{display:block;font-weight:650}.top-actions{display:flex;gap:8px;align-items:center}.pill,.tiny-badge{border:1px solid #285f58;color:var(--teal);background:#123539;padding:6px 10px;border-radius:20px;font-size:12px;font-weight:650;white-space:nowrap}.hero{padding:25px 0 23px;display:flex;justify-content:space-between;align-items:center;gap:15px}.eyebrow{letter-spacing:1.4px;font-weight:700;color:var(--teal);font-size:11px}.hero h1{font-size:clamp(28px,4vw,47px);line-height:1.09;letter-spacing:-1.6px;margin:9px 0}.hero h1 em{font-style:normal;color:var(--teal)}.hero p{color:var(--muted);max-width:580px;margin:9px 0 0}.hero-icon{background:linear-gradient(135deg,#102c37,#133c46);padding:24px;border:1px solid #29616b;border-radius:19px;color:#b1e6e1;white-space:nowrap;font-size:27px;font-weight:750;box-shadow:0 15px 40px #0005}.hero-icon span{color:var(--teal);margin:0 7px}.notice{border:1px solid #38516d;background:#11263d;border-radius:9px;padding:10px 12px;color:#c3d4e7;font-size:12px;display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap}.notice b{color:#9bcaff}.card{padding:18px;border:1px solid var(--line);background:var(--panel);border-radius:12px;margin-bottom:15px;min-width:0}.card-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.card h2{font-size:20px;line-height:1.2;letter-spacing:-.3px;margin:0 0 7px}.card h3{margin:0 0 8px;font-size:15px}.card p,.muted,.card small{color:var(--muted);margin:0 0 10px}.editor-grid{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:15px}.editor-toolbar{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}.primary,.ghost,.sample-list button{border:1px solid var(--line);background:#152438;padding:8px 11px;border-radius:7px;font-size:13px;font-weight:650;color:var(--text);line-height:1.35}.primary{background:var(--teal);color:#082322;border-color:#6bfbe4}.primary:hover{background:#9dfaea}.ghost:hover,.sample-list button:hover{border-color:var(--teal);color:var(--teal)}.editor-card textarea{display:block;background:var(--panel2);border:1px solid var(--line);color:var(--text);border-radius:9px;resize:vertical;min-height:260px;width:100%;padding:15px;line-height:1.65;font-size:16px;caret-color:var(--teal)}textarea::placeholder,input::placeholder{color:#71889f}.suggestion-row{display:flex;gap:7px;align-items:center;flex-wrap:wrap;margin:10px 0;color:var(--muted);font-size:12px}.suggestion-row #suggestions{display:flex;gap:5px;flex-wrap:wrap;min-height:30px}.suggestion-row button{background:#163b3e;color:var(--teal);border:1px solid #28605b;border-radius:6px;padding:5px 8px;font-size:13px}.editor-bottom{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin-top:5px}#editor-feedback{color:var(--teal);overflow-wrap:anywhere;max-width:100%}.mode-option{display:flex;gap:9px;align-items:center;background:var(--panel2);border:1px solid var(--line);padding:10px;border-radius:9px;margin:9px 0}.mode-option:has(input:checked){border-color:#3a9183;background:#133437}.mode-option input{accent-color:var(--teal)}.mode-option small{display:block;font-size:11px;margin:3px 0 0}.small-sep{height:1px;background:var(--line);margin:16px 0}.last-change{background:var(--panel2);border:1px solid var(--line);padding:10px;border-radius:7px;overflow-wrap:anywhere;margin-bottom:12px}.last-change b{color:var(--teal)}kbd{font-size:11px;display:inline-block;background:#203347;border:1px solid #3e526a;border-radius:5px;padding:1px 5px;color:#c3d4e7}.sample-list{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.setting-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px;border-bottom:1px solid var(--line)}.setting-row:last-child{border-bottom:0}.setting-row span{min-width:0}.setting-row b{display:block}.setting-row small{display:block;font-size:12px;margin:3px 0 0}.switch{appearance:none;min-width:40px;width:40px;height:23px;border:1px solid #42576e;border-radius:20px;background:#263a51;position:relative;cursor:pointer}.switch:before{content:"";position:absolute;left:2px;top:2px;width:17px;height:17px;border-radius:50%;background:#a5b3c2}.switch:checked{background:#257d6e;border-color:#56e0cb}.switch:checked:before{left:19px;background:#e8fffb}.dict-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:15px}.formline{display:flex;gap:8px;margin:12px 0;flex-wrap:wrap}.formline input{min-width:0;flex:1;background:var(--panel2);border:1px solid var(--line);color:var(--text);padding:10px;border-radius:8px}.token-list{display:flex;gap:7px;flex-wrap:wrap;min-height:40px}.token{background:#123b40;border:1px solid #2e635e;color:#b1eee5;border-radius:7px;padding:6px 8px;display:inline-flex;gap:8px;align-items:center;overflow-wrap:anywhere;max-width:100%}.token button,.delete-entry{border:0;background:transparent;color:#9bb7c8;padding:1px 5px;border-radius:4px}.token button:hover,.delete-entry:hover{color:#ffb6b6}.shortcut-row,.journal-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.journal-row>div,.shortcut-row>div{min-width:0;flex:1}.journal-row small,.shortcut-row small{display:block;margin:0 0 3px;font-size:11px}.journal-row .journal-actions{flex:0 0 auto;display:flex;flex-wrap:wrap;gap:6px}.journal-row .after{color:var(--teal);font-weight:650}.hotkeys{display:grid;gap:10px}.hotkeys>div{display:block;background:var(--panel2);border:1px solid var(--line);border-radius:7px;padding:10px}.hotkeys small{display:block;margin:4px 0 0}.footnote{border:1px solid #384457;background:#111b2b;border-radius:8px;color:#afbdd0;padding:12px;font-size:12px}.footnote b{color:#c7e9ef}.ct-trainer,.ct-trainer-root{min-width:0}.ct-trainer label{color:var(--text)}.ct-trainer input,.ct-trainer textarea,.ct-trainer select{color:var(--text);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px}.ct-trainer textarea{width:100%;min-height:100px;resize:vertical}.ct-trainer button{background:#173049;color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px 10px}.ct-trainer button:hover{border-color:var(--teal)}.ct-trainer .ct-trainer-card{padding:16px;background:var(--panel);border:1px solid var(--line);border-radius:12px;margin-bottom:12px}.ct-trainer-metrics{display:flex;gap:10px;flex-wrap:wrap}.ct-trainer-metric{background:var(--panel2);border:1px solid var(--line);padding:10px;flex:1;min-width:95px;border-radius:8px}.ct-trainer-metric b{font-size:20px;display:block;color:var(--teal)}
+@media(max-width:980px){.shell{grid-template-columns:195px minmax(0,1fr)}main{padding:0 17px 18px}.editor-grid{grid-template-columns:minmax(0,1fr)}.side-card{display:block}.hero-icon{display:none}}@media(max-width:630px){.shell{display:block}.sidebar{position:static;height:auto;padding:8px 10px;display:block}.brand{padding:5px 5px 10px}.brand b{font-size:19px}.brand-icon{width:33px;height:33px;font-size:19px}.nav-label,.local-status,.sidebar footer{display:none}.sidebar nav{display:flex;overflow-x:auto;gap:5px;padding-bottom:5px}.nav{white-space:nowrap;padding:7px 8px;font-size:12px}.nav span{width:14px}main{padding:0 12px 12px}.top{height:55px}.top small{font-size:9px}.crumb{font-size:12px}.pill,.tiny-badge{font-size:11px;padding:5px 8px}.hero{padding:17px 0 14px}.hero h1{font-size:34px}.hero p{font-size:13px}.card{padding:13px}.card h2{font-size:18px}.dict-grid{grid-template-columns:1fr}.journal-row{align-items:flex-start;flex-direction:column}.journal-row>div{width:100%}.journal-row .journal-actions{width:auto}.editor-card textarea{font-size:16px;min-height:220px}.setting-row{padding:10px 0}}
+.ct-trainer-panel{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.ct-trainer-title{font-size:22px;margin:0 0 7px}.ct-trainer-description,.ct-trainer-guide,.ct-trainer-status{color:var(--muted);font-size:13px}.ct-trainer-controls{display:flex;gap:12px;flex-wrap:wrap;margin:15px 0}.ct-trainer-field{display:flex;align-items:center;gap:7px;flex-wrap:wrap;color:var(--muted);font-size:13px}.ct-trainer-select{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:7px;padding:8px;max-width:100%}.ct-trainer-field input{accent-color:var(--teal)}.ct-trainer-prompt{font-size:clamp(22px,3vw,27px);font-family:ui-monospace,SFMono-Regular,Consolas,monospace;line-height:1.75;overflow-wrap:anywhere;border:1px solid var(--line);padding:16px;border-radius:10px;background:var(--panel2);margin-bottom:10px}.ct-trainer-correct{color:var(--teal)}.ct-trainer-next{color:#081c1a;background:var(--teal);border-radius:3px}.ct-trainer-remaining{color:#8198ae}.ct-trainer-guide{color:var(--blue)}.ct-trainer-input{width:100%;min-height:120px;background:var(--panel2);border:1px solid var(--line);border-radius:9px;color:var(--text);padding:13px;font-size:17px;resize:vertical;line-height:1.6}.ct-trainer-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:15px 0}.ct-trainer-stat{background:#102436;border:1px solid #2c435a;border-radius:9px;padding:10px}.ct-trainer-value{font-size:23px;color:var(--teal);display:block}.ct-trainer-stat-label{color:var(--muted);font-size:11px}.ct-trainer-progress{width:100%;accent-color:var(--teal);height:12px}.ct-trainer-actions{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}.ct-trainer-button{border:1px solid var(--line);background:#152438;padding:8px 11px;border-radius:7px;color:var(--text);font-weight:650}.ct-trainer-button:hover{border-color:var(--teal)}.lite-mode .hero-icon{box-shadow:none}.lite-mode *{animation:none!important;transition:none!important}.lite-mode .local-status i{box-shadow:none}@media(max-width:600px){.ct-trainer-panel{padding:13px}.ct-trainer-controls{gap:7px}.ct-trainer-prompt{font-size:20px;padding:10px}}
+
+.ct-trainer-prompt{white-space:pre-wrap}
+</style>
+
+</head><body>
+<div class="shell">
+<aside class="sidebar">
+ <div class="brand"><div class="brand-icon" aria-hidden="true">⌨</div><div><b>Cyb<span>Type</span></b><small>by CybSpark</small></div></div>
+ <div class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</div>
+ <nav id="nav" aria-label="Разделы">
+  <button type="button" class="nav active" data-tab="editor" aria-current="page"><span>✦</span> Редактор</button>
+  <button type="button" class="nav" data-tab="rules"><span>⌘</span> Правила</button>
+  <button type="button" class="nav" data-tab="dictionary"><span>▤</span> Словарь и сокращения</button>
+  <button type="button" class="nav" data-tab="journal"><span>◷</span> Журнал</button>
+  <button type="button" class="nav" data-tab="trainer"><span>⌨</span> Слепая печать</button>
+ </nav>
+ <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
+ <footer>V0.1.0 · ПРОТОТИП</footer>
+</aside>
+<main>
+<header class="top"><div><small>CYBSPARK / INPUT LAB</small><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
+<section class="hero"><div><div class="eyebrow">◈ ПИШИТЕ СВОБОДНО</div><h1>Пусть текст<br><em>исправляет себя.</em></h1><p>Помощник раскладки, корректуры и скорости печати. RU / EN, без облака и скрытого перехвата клавиатуры.</p></div><div class="hero-icon">Aa<span>↔</span>Яя</div></section>
+<div class="notice"><b>Локальный прототип</b><span>Автокоррекция работает внутри редактора и тренажёра. Системное переключение во всех приложениях планируется через отдельные нативные клавиатуры.</span></div>
+
+<section id="tab-editor" class="tab">
+ <div class="editor-grid">
+  <article class="card editor-card">
+   <div class="card-head"><div><h2>Редактор</h2><p>Начните печатать. Исправления применяются на границе слова.</p></div><div id="layout-indicator" class="tiny-badge">RU / EN</div></div>
+   <div class="editor-toolbar"><button id="check-text" type="button" class="primary">✦ Проверить текст</button><button id="manual-ru" type="button" class="ghost">→ RU</button><button id="manual-en" type="button" class="ghost">→ EN</button><button id="undo" type="button" class="ghost" disabled>↶ Отменить</button><button id="copy-text" type="button" class="ghost">Копировать</button><button id="export-text" type="button" class="ghost">Скачать TXT</button></div>
+   <textarea id="editor" aria-label="Текст для проверки" maxlength="50000" placeholder="Например: ghbdtn, здра вствуйте..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
+   <div class="suggestion-row"><span>Дополнения <kbd>Tab</kbd></span><div id="suggestions" aria-label="Продолжение слова"></div></div>
+   <div class="editor-bottom"><span id="text-stats">0 слов · 0 символов</span><span id="editor-feedback" role="status" aria-live="polite">Готов к вводу</span></div>
+  </article>
+  <article class="card side-card"><h2>Режим обработки</h2><p>Можно менять в любой момент.</p>
+   <label class="mode-option"><input type="radio" name="mode" value="smart" checked><span><b>Умный</b><small>Дополнительные правила и словарь</small></span></label>
+   <label class="mode-option"><input type="radio" name="mode" value="lite"><span><b>Экономичный</b><small>Простые правила, минимум вычислений</small></span></label>
+   <label class="mode-option"><input type="radio" name="mode" value="off"><span><b>Выключен</b><small>Текст вводится без исправлений</small></span></label>
+   <div class="small-sep"></div>
+   <h3>Последнее исправление</h3><div id="last-preview" class="last-change">Пока нет исправлений</div>
+   <p class="muted"><kbd>Shift</kbd> <kbd>Shift</kbd> — отмена последней правки. Срабатывает при фокусе в редакторе.</p>
+  </article>
+ </div>
+ <article class="card extra"><h3>Попробуйте на примерах</h3><div class="sample-list">
+  <button type="button" data-sample="ghbdtn">ghbdtn → привет</button><button type="button" data-sample="здра вствуйте">здра вствуйте → здравствуйте</button><button type="button" data-sample="ПРивет">ПРивет → Привет</button><button type="button" data-sample="в в магазин">в в магазин → в магазин</button><button type="button" data-sample="я знаю что это важно">я знаю, что это важно</button>
+ </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></article>
+</section>
+<section id="tab-rules" class="tab" hidden>
+ <article class="card"><div class="card-head"><div><h2>Правила ввода</h2><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>Только текущая сессия; исходный набираемый текст не сохраняется.</small></span><input id="log-enabled" type="checkbox" class="switch" checked></label></article>
+ <article class="card"><h2>Горячие клавиши</h2><div class="hotkeys"><div><b>Двойной Shift</b><small>Отменить последнее исправление, если исходный фрагмент не изменён.</small></div><div><b>Ctrl + Alt + Z</b><small>Альтернативная отмена в редакторе.</small></div><div><b>Tab</b><small>Дополнить текущий префикс, если есть подсказка; иначе обычный переход.</small></div></div><p class="muted">Это клавиши внутри CybType, не глобальные перехватчики ОС. Мобильная клавиатура может не передавать нажатия Shift.</p></article>
+</section>
+<section id="tab-dictionary" class="tab" hidden>
+ <div class="dict-grid">
+ <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="80" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
+ <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="60" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
+ </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
+</section>
+<section id="tab-journal" class="tab" hidden>
+ <article class="card"><div class="card-head"><div><h2>Журнал исправлений</h2><p>До 100 исправлений в текущей вкладке. Секреты и развёрнутые сокращения не записываются.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта может содержать фрагменты текста — проверьте перед передачей.</small></article>
+</section>
+<section id="tab-trainer" class="tab" hidden><div id="trainer-root"></div></section>
+<section class="footnote"><b>Конфиденциальность:</b> нет сетевых запросов, фоновой записи клавиатуры или сохранения текста. Личные настройки хранятся в этом браузере; очистить их можно через настройки сайта/браузера. Программа не гарантирует идеальную грамматику.</section>
+<footer class="main-footer">CYBSPARK / CYBTYPE <span>•</span> OFFLINE FIRST</footer>
+</main></div>
+<script>/* CybType: conservative, offline text rules; no input tracking or storage. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.CybTypeEngine = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
+  const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
+  const ru = new Set(('здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
+  const en = new Set(('hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
+  const typos = Object.freeze({превет:'привет',привте:'привет',пирвет:'привет',здарвствуйте:'здравствуйте',здравстуйте:'здравствуйте',здраствуйте:'здравствуйте',здравствуите:'здравствуйте',спосибо:'спасибо',спаисбо:'спасибо',пожалуйсто:'пожалуйста',пожалуста:'пожалуйста',компютер:'компьютер',програма:'программа',ошыбка:'ошибка',ошыбки:'ошибки',сделоть:'сделать',севодня:'сегодня',сегдня:'сегодня',завтро:'завтра',клавиатруа:'клавиатура',teh:'the',recieve:'receive',adress:'address',helllo:'hello',thnaks:'thanks',langauge:'language',keybaord:'keyboard',wrold:'world',freind:'friend',wierd:'weird'});
+  const yo = Object.freeze({еще:'ещё',зеленый:'зелёный',зеленая:'зелёная',зеленое:'зелёное',зеленые:'зелёные',елка:'ёлка',елки:'ёлки',ежик:'ёжик',еж:'ёж',отчет:'отчёт',отчеты:'отчёты'});
+  const names = new Set(('саша маша максим анна иван александр алексей россия россии москва москве москву москвы ростов ростове ростова ростову азов азове азова петербург петербурге петербурга').split(' '));
+  const safeDup = new Set(['в','на','к','из','по','для','до','от','с','у','за','о','the','to','of','in','on','at']);
+  const grammar = Object.freeze({'он приехала':'приехал','она приехал':'приехала','он пришла':'пришёл','она пришёл':'пришла','он ушла':'ушёл','она ушёл':'ушла','он сказала':'сказал','она сказал':'сказала','он сделала':'сделал','она сделал':'сделала','он хотела':'хотел','она хотел':'хотела','он была':'был','она был':'была'});
+  const l = s => s.toLowerCase();
+  const upperFirst = s => s ? s[0].toUpperCase()+s.slice(1) : s;
+  const wordRE = /^[A-Za-zА-Яа-яЁё]+$/u;
+  const alphabet = s => /^[A-Za-z]+$/.test(s) ? 'en' : /^[А-Яа-яЁё]+$/.test(s) ? 'ru' : '';
+  const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  function config(settings) {
+    const s = settings && typeof settings === 'object' ? settings : {};
+    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0,10000).map(l) : []);
+    const shortcuts = new Map();
+    if (s.shortcuts && typeof s.shortcuts === 'object')
+      for (const [k,v] of Object.entries(s.shortcuts).slice(0,1000))
+        if (wordRE.test(k) && typeof v === 'string' && v.length && v.length <= 120 && !/[\r\n]/.test(v)) shortcuts.set(l(k),v);
+    return {mode:['smart','lite','off'].includes(s.mode) ? s.mode : 'smart', on: key=> !s.rules || s.rules[key] !== false,exceptions:normList(s.exceptions),words:normList(s.words),shortcuts};
+  }
+  function convertLayout(text,target) {
+    text = String(text ?? '');
+    if (target !== 'ru' && target !== 'en') return text;
+    const source = target === 'ru' ? enKeys : ruKeys;
+    const dest = target === 'ru' ? ruKeys : enKeys;
+    return Array.from(text,ch => {
+      const i = source.indexOf(l(ch));
+      if (i<0) return ch;
+      return ch !== l(ch) ? dest[i].toUpperCase() : dest[i];
+    }).join('');
+  }
+  function sameCase(from,to) {
+    if (from === from.toUpperCase() && from !== l(from)) return to.toUpperCase();
+    if (from[0] !== l(from[0])) return upperFirst(to);
+    return to;
+  }
+  function known(s,c) { const w=l(s); return ru.has(w)||en.has(w)||c.words.has(w)||names.has(w)||own(yo,w); }
+  // Protect tokens containing syntax, mixed alphabets, digits, email or file names.
+  // Punctuation immediately before/after a plain word is not part of that word.
+  function token(chunk, start) {
+    const m = chunk.match(/^([«“"(']*)([A-Za-zА-Яа-яЁё]+)([»”"')!?.,;:]*)$/u);
+    if (!m || !alphabet(m[2])) return {start,end:start+chunk.length,raw:chunk,word:null};
+    return {start,end:start+chunk.length,raw:chunk,word:m[2],pre:m[1],post:m[3],ws:start+m[1].length,we:start+m[1].length+m[2].length};
+  }
+  function parse(text) { return Array.from(text.matchAll(/\S+/gu),m=>token(m[0],m.index)); }
+  function locked(w,c) { return !w || c.exceptions.has(l(w)) || c.words.has(l(w)); }
+  function allUpper(w) { return w.length>1 && w===w.toUpperCase(); }
+  function makeChange(edits, start, end, before, after, rule) {
+    if (before===after) return;
+    if (before.length>160 || after.length>160) return;
+    edits.push({start,end,before,after,rule});
+  }
+  function punctuationAllowed(prev2,prev,word) {
+    const p = l(prev?.word||''); const pp = l(prev2?.word||'');
+    if (word==='что') return ['знаю','думаю','думал','сказал','сказала','спросил','сообщил','понял','понимаю','вижу','слышу'].includes(p);
+    if (word==='но') return ['хотел','хотела','хочу','пытался','попытался','думал','думала'].includes(p);
+    if (word==='а') return pp==='не' && ['да','нет','хотел','хотела','знал','знала'].includes(p);
+    if (word==='если') return ['спросил','спросила','приду','позвоню','помогу'].includes(p);
+    if (['который','которая','которые','которое'].includes(word)) return ['дом','человек','файл','документ','программа','город','люди','слово','окно'].includes(p);
+    return false;
+  }
+  function correct(input,settings,tail) {
+    const original=String(input??''); const c=config(settings);
+    if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
+    // Only react after a token has been completed by a delimiter.
+    if(tail && !/[\s!?.,;:»”")']$/u.test(original)) return {text:original,changes:[]};
+    let offset=0;
+    if(tail && original.length>240) {
+      offset=original.length-240;
+      const next=original.slice(offset).search(/\s/);
+      if(next<0) return {text:original,changes:[]};
+      offset+=next+1;
+    }
+    const text=original.slice(offset);
+    const tokens=parse(text);
+    if(!tokens.length) return {text:original,changes:[]};
+    const edits=[];
+    // Ordinary prose may contain links, but source code lines must not be rewritten.
+    const codeLine = new Set();
+    let lineStart=0;
+    for(const line of text.split('\n')) {
+      if (/^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
+          /[{}<>]|=>|===|::|`/.test(line)) {
+        codeLine.add(lineStart);
+      }
+      lineStart+=line.length+1;
+    }
+    const inCode=t=>codeLine.has(text.lastIndexOf('\n',t.start-1)+1);
+    function sentenceStart(i,t) {
+      if(i===0) return offset===0 && /^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
+      const prev=tokens[i-1];
+      return /[.!?][»”"')]*$/u.test(prev.raw) || /\n\s*\n/.test(text.slice(prev.end,t.start));
+    }
+    // A phrase correction deliberately covers only the just-typed last word and its neighbour.
+    for(let i=tail?tokens.length-1:0;i<tokens.length;i++) {
+      const t=tokens[i]; const prev=tokens[i-1];
+      if(!t.word||locked(t.word,c)||inCode(t)) continue;
+      const w=l(t.word);
+      const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
+      if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
+        const p=l(prev.word);
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+          const joined=sameCase(prev.word,p+w);
+          // Earlier token may already have a pending edit during explicit full-text mode.
+          for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
+          const after=c.on('capitals')&&sentenceStart(i-1,prev)?upperFirst(joined):joined;
+          makeChange(edits,prev.ws,t.we,text.slice(prev.ws,t.we),after,'join');
+          continue;
+        }
+        if(c.on('duplicates')&&safeDup.has(w)&&p===w) {
+          for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
+          const earlier=edits.find(e=>e.rule==='duplicates'&&e.end===prev.we);
+          if(earlier && t.we-earlier.start<=160) {
+            earlier.end=t.we; earlier.before=text.slice(earlier.start,t.we);
+          } else {
+            const retained=c.on('capitals')&&sentenceStart(i-1,prev)?upperFirst(prev.word):prev.word;
+            makeChange(edits,prev.ws,t.we,text.slice(prev.ws,t.we),retained,'duplicates');
+          }
+          continue;
+        }
+      }
+      let next=t.word;
+      function update(after,rule) {
+        if(after!==next) {
+          // Multiple transformations on one token are reported as one bounded, final edit.
+          const e=edits.find(x=>x.start===t.ws&&x.end===t.we);
+          if(e) {e.after=after; if(e.rule==='capitals'&&rule!=='capitals')e.rule=rule;} else makeChange(edits,t.ws,t.we,t.word,after,rule);
+          next=after;
+        }
+      }
+      if(c.on('abbreviations') && c.shortcuts.has(w)) {
+        update(c.shortcuts.get(w),'abbreviations'); continue;
+      }
+      if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
+        const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
+        if(alphabet(converted)===target && known(converted,c)) update(converted,'layout');
+      }
+      if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
+      if(c.mode==='smart'&&c.on('grammar')&&!allUpper(next)) {
+        if(l(next)==='ихний') update(sameCase(next,'их'),'grammar');
+        else if(adj && own(grammar,l(prev.word)+' '+l(next))) update(sameCase(next,grammar[l(prev.word)+' '+l(next)]),'grammar');
+      }
+      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) update(sameCase(next,yo[l(next)]),'yo');
+      if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
+      if(c.on('capitals') && !allUpper(next)) {
+        if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
+        if(sentenceStart(i,t)&&known(next,c)) update(upperFirst(next),'capitals');
+      }
+      if(c.on('punctuation')&&adj&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
+        makeChange(edits,prev.we,prev.we,'',',','punctuation');
+      }
+    }
+    // Non-overlapping edits applied back to front preserve all untouched text, including whitespace.
+    edits.sort((a,b)=>a.start-b.start||a.end-b.end);
+    let cursor=0,out='',changes=[];
+    for(const e of edits) {
+      if(e.start<cursor||e.before===e.after)continue;
+      out+=text.slice(cursor,e.start)+e.after;
+      cursor=e.end;
+      changes.push({before:e.before,after:e.after,rule:e.rule});
+    }
+    return {text:original.slice(0,offset)+out+text.slice(cursor),changes};
+  }
+  function suggest(prefix,settings) {
+    const c=config(settings); prefix=String(prefix??'');
+    if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||c.exceptions.has(l(prefix)))return [];
+    const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
+    return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
+  }
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest});
+});
+
+(function (root) {
+  "use strict";
+  const lessons = Object.freeze({
+    ru: [
+      { title: "Базовый ряд", text: "фыва олдж фыва олдж ва ол ды жф алов фыва" },
+      { title: "Верхний и нижний ряды", text: "йцу кен гш щз ячс мит ьбю щука чай мир день" },
+      { title: "Слова и пробелы", text: "дом лес окно книга весна дорога дерево город" },
+      { title: "Предложения", text: "Сегодня тихое утро. Мы открыли окно, услышали птиц и начали новый день." },
+      { title: "Пунктуация", text: "Привет! Как дела? Если будет тепло, мы пойдём в парк. Там светло и спокойно." },
+      { title: "Длинный текст", text: "Утром я ставлю чайник и открываю книгу. Каждая страница знакомит меня с новым миром, а тихие звуки дождя помогают сосредоточиться." }
+    ],
+    en: [
+      { title: "Home row", text: "asdf jkl; asdf jkl; fdsa lkj; fall dad ask salad" },
+      { title: "Top and bottom rows", text: "qwe rty uio pzx cvb nm quick warm quiet move" },
+      { title: "Words and spaces", text: "home tree window book spring garden morning city" },
+      { title: "Sentences", text: "Today the sky is clear. We open the window, hear the birds and enjoy the morning." },
+      { title: "Punctuation", text: "Hello! How are you? If the sun comes out, we can walk to the park. It is nearby." },
+      { title: "Long text", text: "In the morning I make a cup of tea and open a book. Each page reveals a new world, while the quiet sound of rain helps me concentrate." }
+    ]
+  });
+  const chars = value => Array.from(value);
+  function commonPrefix(left, right) {
+    const a = chars(left), b = chars(right);
+    let count = 0;
+    while (count < a.length && count < b.length && a[count] === b[count]) count++;
+    return count;
+  }
+  function diffInsert(previous, next) {
+    const a = chars(previous), b = chars(next), start = commonPrefix(previous, next);
+    let end = 0;
+    while (a.length - end > start && b.length - end > start && a[a.length - end - 1] === b[b.length - end - 1]) end++;
+    return { start, removed: a.slice(start, a.length - end).join(""), inserted: b.slice(start, b.length - end).join("") };
+  }
+  function recordInput(stats, previous, next, target) {
+    const { start, inserted } = diffInsert(previous, next);
+    const expected = chars(target);
+    let attempts = stats.attempts, errors = stats.errors;
+    for (const [i, ch] of chars(inserted).entries()) {
+      attempts++;
+      if (ch !== expected[start + i]) errors++;
+    }
+    return { attempts, errors };
+  }
+  function metrics(stats, elapsedMs, display, target) {
+    const seconds = Math.max(0, elapsedMs / 1000), minutes = seconds / 60;
+    const correct = stats.attempts - stats.errors;
+    const total = chars(target).length, prefix = commonPrefix(display, target);
+    return {
+      seconds, cpm: minutes ? Math.round(stats.attempts / minutes) : 0,
+      wpm: minutes ? Math.round(stats.attempts / 5 / minutes) : 0,
+      accuracy: stats.attempts ? Math.round(1000 * correct / stats.attempts) / 10 : 100,
+      errors: stats.errors, attempts: stats.attempts, correct, prefix,
+      progress: total ? Math.floor(100 * prefix / total) : 100, complete: display === target
+    };
+  }
+  function mount(container, options = {}) {
+    const doc = container.ownerDocument || root.document;
+    const make = (tag, cls, text) => {
+      const element = doc.createElement(tag);
+      if (cls) element.className = "ct-trainer-" + cls;
+      if (text !== undefined) element.textContent = text;
+      return element;
+    };
+    const field = (labelText, element) => {
+      const label = make("label", "field");
+      label.append(make("span", "", labelText), element);
+      return label;
+    };
+    const select = (items) => {
+      const element = make("select", "select");
+      for (const [value, label] of items) {
+        const option = make("option", "", label);
+        option.value = value;
+        element.append(option);
+      }
+      return element;
+    };
+    const checkbox = checked => {
+      const element = make("input");
+      element.type = "checkbox"; element.checked = checked;
+      return element;
+    };
+    const button = text => {
+      const element = make("button", "button", text);
+      element.type = "button";
+      return element;
+    };
+    const box = make("section", "panel");
+    box.append(make("h2", "title", "Слепая печать"));
+    const description = make("p", "description", "Тренируйтесь без подсказчика или проверяйте работу исправлений. Скорость, точность и ошибки учитываются по реальным нажатиям, отдельно от автозамен.");
+    box.append(description);
+    const controls = make("div", "controls");
+    const language = select([["ru", "Русский"], ["en", "English"]]);
+    language.value = "ru";
+    const lesson = select([]);
+    const assisted = checkbox(false), guidance = checkbox(true), lite = checkbox(false);
+    controls.append(field("Язык", language), field("Урок", lesson),
+      field("С помощником", assisted), field("Подсказка клавиши", guidance), field("Лёгкий режим", lite));
+    box.append(controls);
+    const status = make("p", "status");
+    status.setAttribute("role", "status");
+    const prompt = make("div", "prompt");
+    prompt.setAttribute("aria-label", "Текст упражнения");
+    const guide = make("p", "guide");
+    const input = make("textarea", "input");
+    input.rows = 3; input.placeholder = "Начните печатать здесь…";
+    input.setAttribute("aria-label", "Поле тренировки"); input.setAttribute("spellcheck", "false");
+    input.setAttribute("autocomplete", "off"); input.setAttribute("autocorrect", "off");
+    input.setAttribute("autocapitalize", "off");
+    const statsBox = make("div", "stats");
+    const values = {};
+    for (const [key, name] of [["cpm","Симв./мин"],["wpm","Слов/мин (5 симв.)"],["accuracy","Точность"],["errors","Ошибки"],["corrections","Автозамены"],["progress","Прогресс"],["time","Время"]]) {
+      const card = make("div", "stat");
+      values[key] = make("strong", "value", "0");
+      card.append(values[key], make("span", "stat-label", name));
+      statsBox.append(card);
+    }
+    const progress = make("progress", "progress");
+    progress.max = 100; progress.setAttribute("aria-label", "Прогресс урока");
+    const actions = make("div", "actions"), pause = button("Пауза"), reset = button("Сначала"), advance = button("Следующий урок");
+    actions.append(pause, reset, advance);
+    box.append(prompt, guide, input, statsBox, progress, actions, status);
+    container.append(box);
+    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer;
+    let message = "";
+    const now = typeof options.now === "function" ? options.now : Date.now;
+    function age() { return elapsed + (activeSince === null ? 0 : Math.max(0, now() - activeSince)); }
+    function settings() { return typeof options.getSettings === "function" ? (options.getSettings() || {}) : {}; }
+    function isLite() { return lite.checked || settings().mode === "lite"; }
+    function updateClock() {
+      if (timer !== undefined) { clearInterval(timer); timer = undefined; }
+      if (!paused && !complete && started && !isLite()) {
+        timer = setInterval(renderMetrics, 1000);
+        if (typeof timer.unref === "function") timer.unref();
+      }
+    }
+    function renderMetrics() {
+      const m = metrics(stats, age(), display, target);
+      values.cpm.textContent = String(m.cpm);
+      values.wpm.textContent = String(m.wpm);
+      values.accuracy.textContent = m.accuracy + "%";
+      values.errors.textContent = String(m.errors);
+      values.corrections.textContent = String(corrections);
+      values.progress.textContent = m.progress + "%";
+      const seconds = Math.floor(m.seconds);
+      values.time.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      progress.value = m.progress;
+      return m;
+    }
+    function render() {
+      const m = renderMetrics(), expected = chars(target);
+      prompt.textContent = "";
+      const correct = make("span", "correct", expected.slice(0, m.prefix).join(""));
+      const next = make("span", "next", expected[m.prefix] || "");
+      const remaining = make("span", "remaining", expected.slice(m.prefix + 1).join(""));
+      prompt.append(correct, next, remaining);
+      prompt.style.whiteSpace = "pre-wrap";
+      guide.hidden = !guidance.checked || m.complete;
+      const key = expected[m.prefix];
+      guide.textContent = "Следующая клавиша: " + (key === " " ? "ПРОБЕЛ" : key || "—") + (key && key.toLowerCase() !== key ? " (Shift)" : "");
+      input.disabled = paused || complete;
+      pause.disabled = complete;
+      pause.textContent = paused ? "Продолжить" : "Пауза";
+      advance.disabled = !complete || Number(lesson.value) >= lessons[language.value].length - 1;
+      status.textContent = message || (complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." : "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
+    }
+    function startLesson(focus = false) {
+      target = lessons[language.value][Number(lesson.value)].text;
+      display = ""; input.value = ""; stats = { attempts: 0, errors: 0 };
+      corrections = 0; started = false; activeSince = null; elapsed = 0;
+      paused = false; complete = false; composing = false; message = "";
+      updateClock(); render();
+      if (focus) input.focus();
+    }
+    function initLessons() {
+      lesson.textContent = "";
+      lessons[language.value].forEach((item, index) => {
+        const itemOption = make("option", "", (index + 1) + ". " + item.title);
+        itemOption.value = String(index); lesson.append(itemOption);
+      });
+      lesson.value = "0";
+      startLesson();
+    }
+    function stopTime() { elapsed = age(); activeSince = null; updateClock(); }
+    function processInput() {
+      if (paused || complete || composing) return;
+      let raw = input.value;
+      if (raw === display) return;
+      if (!started) { activeSince = now(); started = true; updateClock(); }
+      stats = recordInput(stats, display, raw, target);
+      message = "";
+      const delta = diffInsert(display, raw);
+      if (assisted.checked && delta.inserted && !delta.removed &&
+          delta.start + chars(delta.inserted).length === chars(raw).length &&
+          !target.startsWith(raw) && root.CybTypeEngine && typeof root.CybTypeEngine.correctTail === "function") {
+        const config = settings();
+        try {
+          const result = root.CybTypeEngine.correctTail(raw, { ...config, mode: isLite() ? "lite" : "smart" });
+          if (result && typeof result.text === "string" && result.text !== raw && commonPrefix(result.text,target)>commonPrefix(raw,target)) {
+            corrections += Array.isArray(result.changes) ? Math.max(1, result.changes.length) : 1;
+            raw = result.text; input.value = raw;
+          }
+        } catch { message = "Помощник недоступен. Тренировка продолжается."; }
+      }
+      display = raw;
+      if (display === target) { complete = true; stopTime(); }
+      render();
+    }
+    function rejectPaste(event) {
+      event.preventDefault();
+      message = "Для объективной статистики вставка и перетаскивание текста отключены.";
+      render();
+    }
+    input.addEventListener("paste", rejectPaste);
+    input.addEventListener("drop", rejectPaste);
+    input.addEventListener("beforeinput", event => {
+      if (event.inputType === "insertFromPaste" || event.inputType === "insertFromDrop") rejectPaste(event);
+    });
+    input.addEventListener("compositionstart", () => { composing = true; });
+    input.addEventListener("compositionend", () => { composing = false; processInput(); });
+    input.addEventListener("input", processInput);
+    language.addEventListener("change", initLessons);
+    lesson.addEventListener("change", () => startLesson());
+    assisted.addEventListener("change", () => { message = ""; render(); });
+    guidance.addEventListener("change", render);
+    lite.addEventListener("change", () => { updateClock(); render(); });
+    pause.addEventListener("click", () => {
+      if (complete) return;
+      paused = !paused; message = "";
+      if (paused) stopTime();
+      else if (started) activeSince = now();
+      updateClock(); render();
+      if (!paused) input.focus();
+    });
+    reset.addEventListener("click", () => startLesson(true));
+    advance.addEventListener("click", () => {
+      if (!complete || Number(lesson.value) >= lessons[language.value].length - 1) return;
+      lesson.value = String(Number(lesson.value) + 1); startLesson(true);
+    });
+    initLessons();
+    return {
+      reset: startLesson,
+      getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused }),
+      destroy() { if (timer !== undefined) clearInterval(timer); box.remove(); }
+    };
+  }
+  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics };
+  root.CybTypeTrainer = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(globalThis);
+
+(function(root){
+"use strict";
+const RULES=[
+["layout","Автоматическое исправление раскладки","ghbdtn → привет; только при совпадении с небольшим словарём"],
+["typo","Опечатки","превет → привет; ограниченный список надёжных замен"],
+["join","Лишние пробелы","здра вствуйте → здравствуйте, если результат известен словарю"],
+["capitals","Начало предложения и две заглавные","ПРивет → Привет; заглавная в начале предложения"],
+["names","Имена и города","саша → Саша, в москве → в Москве (ограниченный список)"],
+["punctuation","Запятые","я знаю что → я знаю, что; только явные контексты"],
+["grammar","Грамматические шаблоны","он приехала → он приехал; ихний → их"],
+["yo","Буква ё","еще → ещё, зеленый → зелёный"],
+["duplicates","Повтор служебных слов","в в магазин → в магазин"],
+["abbreviations","Сокращения","Ваши собственные фразы и замены"]
+];
+const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
+RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
+const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
+const STORAGE="cybtype-settings-v1";
+function validWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function sanitizeSettings(value){
+ const raw=value&&typeof value==="object"?value:{},r=raw.rules||{};
+ const rules=Object.fromEntries(RULES.map(([key])=>[key,r[key]!==false]));
+ function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(validWord).slice(0,500).map(x=>x.toLowerCase()))]}
+ let shortcuts=Object.create(null);
+ if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
+  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
+ }
+ return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled!==false}
+}
+function makeTransaction(before,after,caret){
+ let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
+ while(right<before.length-left&&right<after.length-left&&before[before.length-1-right]===after[after.length-1-right])right++;
+ return {left:before.slice(0,left),right:before.slice(before.length-right),from:before.slice(left,before.length-right),to:after.slice(left,after.length-right),caret}
+}
+function reverseTransaction(current,caret,tx){
+ if(!tx||!current.startsWith(tx.left+tx.to+tx.right))return null;
+ const start=tx.left.length,stop=start+tx.to.length,after=tx.left+tx.from+current.slice(stop);
+ let newCaret=caret;
+ if(caret>=stop)newCaret=caret+tx.from.length-tx.to.length;
+ else if(caret>start)newCaret=start+tx.from.length;
+ return {text:after,caret:Math.max(0,Math.min(after.length,newCaret))}
+}
+function applyAtCaret(text,caret,engine,settings){
+ if(caret<0||caret>text.length||settings?.mode==="off")return {text,caret,changes:[]};
+ const prefix=text.slice(0,caret),suffix=text.slice(caret);
+ const result=engine.correctTail(prefix,settings);
+ if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
+ return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
+}
+function journalPair(change){
+ const b=String(change.before||""),a=String(change.after||"");
+ // Do not display expanded user phrases, code, identifiers, emails, numbers or long fragments.
+ if(change.rule==="abbreviations"||b.length>40||a.length>40||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(b)||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(a)||b.split(/\s+/).length>3||a.split(/\s+/).length>3)
+  return {before:"",after:"",masked:true};
+ return {before:b,after:a,masked:false}
+}
+const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+if(typeof module==="object"&&module.exports)module.exports=api;
+root.CybTypeApp=api;
+if(!root.document)return;
+const doc=root.document,$=id=>doc.getElementById(id),engine=root.CybTypeEngine;
+const E=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+let settings=sanitizeSettings({});
+try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"))}catch{}
+let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
+let trainer=null;
+const ed=$("editor");
+function effective(){return {...settings,mode:paused?"off":settings.mode}}
+function save(){try{root.localStorage.setItem(STORAGE,JSON.stringify(settings))}catch{}}
+function feedback(s){$("editor-feedback").textContent=s}
+function markMode(){
+ const m=effective().mode, name={smart:"Умный режим",lite:"Экономичный",off:"Выключен"}[m];
+ $("mode-pill").textContent=(m==="off"?"○ ":"● ")+name;
+ $("pause").textContent=paused?"Возобновить":"Пауза";$("pause").setAttribute("aria-pressed",String(paused));
+ doc.querySelectorAll('input[name="mode"]').forEach(n=>n.checked=n.value===settings.mode);
+ doc.body.classList.toggle("lite-mode",m==="lite");
+}
+function stats(){
+ const value=ed.value;
+ $("text-stats").textContent=(value.trim()?value.trim().split(/\s+/u).length:0)+" слов · "+Array.from(value).length+" символов";
+ const last=value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
+ $("layout-indicator").textContent=/^[А-Яа-яЁё]+$/.test(last)?"RU • текст":/^[A-Za-z]+$/.test(last)?"EN • текст":"RU / EN";
+}
+function updateSuggestions(){
+ suggestions=[];suggestPrefix="";const box=$("suggestions");box.replaceChildren();
+ if(!settings.completion||effective().mode==="off"||!engine||ed.selectionStart!==ed.selectionEnd||composing)return;
+ const prefix=ed.value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]{2,50}$/u)?.[0];
+ if(!prefix)return;
+ // Don't offer completion inside URL, path, email or mixed tokens.
+ const chunk=ed.value.slice(0,ed.selectionStart).match(/\S+$/u)?.[0]||"";
+ if(chunk!==prefix)return;
+ suggestions=engine.suggest(prefix,effective()).filter(validWord).slice(0,6);suggestPrefix=prefix;
+ for(const word of suggestions){
+  const btn=E("button","suggest",word);btn.type="button";btn.addEventListener("mousedown",e=>e.preventDefault());btn.addEventListener("click",()=>completeWord(word));box.append(btn)
+ }
+}
+function record(changes){
+ if(!settings.logEnabled||paused||!Array.isArray(changes))return;
+ for(const ch of changes.slice(-100)){
+  const pair=journalPair(ch),item={...pair,rule:String(ch.rule||"unknown").slice(0,40),time:new Date().toISOString()};
+  journal.unshift(item);
+ }
+ journal=journal.slice(0,100);renderJournal();
+}
+function setCorrected(before,result,caret,oldCaret){
+ if(!result||typeof result.text!=="string"||result.text===before||result.text.length>50000)return false;
+ transaction=makeTransaction(before,result.text,oldCaret);
+ ed.value=result.text;ed.setSelectionRange(Math.min(caret,result.text.length),Math.min(caret,result.text.length));
+ $("undo").disabled=false;
+ record(result.changes);
+ const last=result.changes?.at(-1);const pair=last?journalPair(last):{masked:true};
+ $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","",pair.masked?"Изменение выполнено (текст скрыт)":pair.before+" → "+pair.after));
+ feedback("Исправлено: "+(result.changes?.length||1));stats();updateSuggestions();
+ return true
+}
+function undo(){
+ const r=reverseTransaction(ed.value,ed.selectionStart,transaction);
+ if(!r){feedback("Последний фрагмент уже изменён. Отмена недоступна.");transaction=null;$("undo").disabled=true;return}
+ // Suppress immediately repeating the same undo on the same restored prefix.
+ skipOnce=r.text.slice(0,r.caret);
+ ed.value=r.text;ed.setSelectionRange(r.caret,r.caret);transaction=null;$("undo").disabled=true;
+ $("last-preview").textContent="Последняя правка отменена";
+ feedback("Последнее исправление отменено");stats();updateSuggestions();ed.focus();
+}
+function completeWord(word){
+ if(!suggestions.includes(word)||!suggestPrefix||effective().mode==="off")return;
+ const before=ed.value,c=ed.selectionStart;
+ if(before.slice(c-suggestPrefix.length,c)!==suggestPrefix)return;
+ const left=c-suggestPrefix.length,next=before.slice(0,left)+word+" "+before.slice(c);
+ setCorrected(before,{text:next,changes:[{before:suggestPrefix,after:word,rule:"completion"}]},left+word.length+1,c);ed.focus();
+}
+function doInput(e){
+ if(!engine||composing||e?.isComposing){stats();return}
+ const value=ed.value,c=ed.selectionStart;
+ // Never automatically rewrite pasted/dropped text, selected text or IME composition.
+ if(e?.inputType==="insertText"&&typeof e.data==="string"&&/[\s!?.,;:»”")']$/u.test(e.data)&&ed.selectionStart===ed.selectionEnd){
+  if(skipOnce&&value.slice(0,c).startsWith(skipOnce)&&/^[\s!?.,;:»”"')]*$/u.test(value.slice(skipOnce.length,c))){skipOnce=null;stats();updateSuggestions();return}
+  skipOnce=null;
+  try{const r=applyAtCaret(value,c,engine,effective());if(setCorrected(value,r,r.caret,c))return}catch{feedback("Помощник недоступен. Текст сохранён в поле.")}
+ }else if(e?.inputType!=="insertText"){skipOnce=null}
+ stats();updateSuggestions()
+}
+function checkAll(){
+ if(effective().mode==="off"){feedback("Включите помощник для проверки.");return}
+ try{const before=ed.value,r=engine.correctText(before,effective());if(!setCorrected(before,r,r.text.length,ed.selectionStart))feedback("Поддерживаемые правила не нашли изменений.")}catch{feedback("Не удалось проверить текст.")}
+ ed.focus()
+}
+function manual(target){
+ const v=ed.value,old=ed.selectionStart;let start=ed.selectionStart,end=ed.selectionEnd;
+ if(start===end){const word=v.slice(0,start).match(/[A-Za-zА-Яа-яЁё]+(?=[\s]*$)/u);if(word){start=word.index;end=start+word[0].length}else{feedback("Выделите фрагмент или введите слово.");return}}
+ const from=v.slice(start,end),to=engine.convertLayout(from,target);
+ if(from!==to)setCorrected(v,{text:v.slice(0,start)+to+v.slice(end),changes:[{before:from,after:to,rule:"manual"}]},start+to.length,old);else feedback("Раскладка уже совпадает.");ed.focus()
+}
+function download(name,content,type){
+ const url=URL.createObjectURL(new Blob([content],{type})),a=E("a");a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200)
+}
+function renderJournal(){
+ const box=$("journal-list");box.replaceChildren();
+ $("export-log").disabled=!journal.length;$("clear-log").disabled=!journal.length;
+ if(!journal.length){box.append(E("p","muted","Журнал пуст."));return}
+ for(const item of journal){
+  const row=E("div","journal-row"),content=E("div");
+  content.append(E("small","",new Date(item.time).toLocaleTimeString("ru-RU")+" · "+(RULE_LABEL[item.rule]||"Исправление")));
+  if(item.masked)content.append(E("span","","Текст замены скрыт"));else{content.append(E("span","",item.before||"(добавление)"),E("span","after"," → "+(item.after||"(удалено)")))}
+  row.append(content);
+  if(!item.masked&&validWord(item.before)){
+   const actions=E("div","journal-actions"),btn=E("button","ghost","Не исправлять");btn.type="button";
+   btn.addEventListener("click",()=>{const v=item.before.toLowerCase();if(!settings.exceptions.includes(v)&&settings.exceptions.length<500){settings.exceptions.push(v);save();renderDictionary();btn.disabled=true;btn.textContent="Добавлено"}});
+   actions.append(btn);row.append(actions)
+  }
+  box.append(row)
+ }
+}
+function renderRules(){
+ const list=$("rule-list");list.replaceChildren();
+ for(const [key,title,desc] of RULES){
+  const label=E("label","setting-row"),body=E("span"),input=E("input","switch");input.type="checkbox";input.checked=settings.rules[key];input.dataset.rule=key;
+  body.append(E("b","",title),E("small","",desc));label.append(body,input);list.append(label);
+  input.addEventListener("change",()=>{settings.rules[key]=input.checked;save();updateSuggestions()})
+ }
+ $("completion").checked=settings.completion;
+ $("log-enabled").checked=settings.logEnabled;
+}
+function renderDictionary(){
+ function tokens(id,arr,key){
+  const box=$(id);box.replaceChildren();
+  if(!arr.length)box.append(E("span","muted","Пока пусто"));
+  for(const val of arr){const p=E("span","token",val),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
+ }
+ tokens("exceptions-list",settings.exceptions,"exceptions");tokens("words-list",settings.words,"words");
+ const box=$("shortcut-list");box.replaceChildren();
+ if(!Object.keys(settings.shortcuts).length)box.append(E("p","muted","Пока нет сокращений."));
+ for(const [k,v] of Object.entries(settings.shortcuts)){
+  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));
+  const b=E("button","delete-entry","Удалить");b.type="button";b.setAttribute("aria-label","Удалить сокращение "+k);b.addEventListener("click",()=>{delete settings.shortcuts[k];save();renderDictionary()});row.append(inner,b);box.append(row)
+ }
+}
+function addWord(input,key){
+ const val=$(input).value.trim().toLowerCase();
+ if(!validWord(val)||settings[key].length>=500){$("dict-feedback").textContent="Введите одно слово из букв (до 60 символов).";return}
+ if(!settings[key].includes(val))settings[key].push(val);
+ $(input).value="";save();renderDictionary();updateSuggestions();$("dict-feedback").textContent="Слово добавлено."
+}
+function addShortcut(){
+ const k=$("shortcut-input").value.trim().toLowerCase(),v=$("expansion-input").value.trim();
+ if(!validWord(k)||k.length>30||!v||v.length>120||/[\r\n]/.test(v)||["constructor","prototype"].includes(k)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
+  $("dict-feedback").textContent="Сокращение — слово из букв (до 30), фраза — до 120 символов без переноса.";return
+ }
+ settings.shortcuts[k]=v;$("shortcut-input").value="";$("expansion-input").value="";save();renderDictionary();$("dict-feedback").textContent="Сокращение добавлено."
+}
+function showTab(tab){
+ const names={editor:"Редактор",rules:"Правила",dictionary:"Словарь и сокращения",journal:"Журнал",trainer:"Слепая печать"};
+ if(!names[tab])return;
+ doc.querySelectorAll(".tab").forEach(n=>n.hidden=n.id!=="tab-"+tab);
+ doc.querySelectorAll(".nav[data-tab]").forEach(n=>{const active=n.dataset.tab===tab;n.classList.toggle("active",active);if(active)n.setAttribute("aria-current","page");else n.removeAttribute("aria-current")});
+ $("crumb").textContent=names[tab];
+ if(tab==="trainer"&&!trainer&&root.CybTypeTrainer)trainer=root.CybTypeTrainer.mount($("trainer-root"),{getSettings:effective});
+}
+ed.addEventListener("input",doInput);
+ed.addEventListener("compositionstart",()=>{composing=true;updateSuggestions()});
+ed.addEventListener("compositionend",()=>{composing=false;stats();updateSuggestions()});
+ed.addEventListener("click",()=>{stats();updateSuggestions()});
+ed.addEventListener("keyup",e=>{
+ if(e.key==="Shift"){
+  const now=Date.now();
+  if(shiftSolo&&shiftStart!==null&&now-shiftStart<500){if(lastShift&&now-lastShift<550){lastShift=0;undo()}else lastShift=now}
+  shiftStart=null;shiftSolo=false;
+ }else if(["ArrowLeft","ArrowRight","ArrowUp","ArrowDown","Home","End"].includes(e.key)){stats();updateSuggestions()}
+});
+ed.addEventListener("keydown",e=>{
+ if(e.key==="Shift"&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){shiftSolo=shiftStart===null;shiftStart=Date.now();return}
+ shiftSolo=false;shiftStart=null;lastShift=0;
+ if(e.ctrlKey&&e.altKey&&e.key.toLowerCase()==="z"){e.preventDefault();undo()}
+ if(e.key==="Tab"&&!e.shiftKey&&suggestions.length&&effective().mode!=="off"){e.preventDefault();completeWord(suggestions[0])}
+});
+ed.addEventListener("blur",()=>{shiftSolo=false;shiftStart=null;lastShift=0});
+$("check-text").addEventListener("click",checkAll);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
+$("copy-text").addEventListener("click",async()=>{try{await root.navigator.clipboard.writeText(ed.value);feedback("Текст скопирован.")}catch{ed.focus();ed.select();feedback("Текст выделен. Нажмите Ctrl+C / ⌘C.")}});
+$("export-text").addEventListener("click",()=>download("CybType-text.txt",ed.value,"text/plain;charset=utf-8"));
+$("pause").addEventListener("click",()=>{paused=!paused;markMode();updateSuggestions();feedback(paused?"Помощник на паузе.":"Помощник снова включён.")});
+doc.querySelectorAll('input[name="mode"]').forEach(n=>n.addEventListener("change",()=>{if(n.checked){settings.mode=n.value;paused=false;save();markMode();updateSuggestions()}}));
+doc.querySelectorAll(".nav[data-tab]").forEach(n=>n.addEventListener("click",()=>showTab(n.dataset.tab)));
+doc.querySelectorAll("[data-sample]").forEach(n=>n.addEventListener("click",()=>{
+ if(ed.value&&!root.confirm("Заменить текущий текст примером?"))return;
+ ed.value=n.dataset.sample+" ";ed.setSelectionRange(ed.value.length,ed.value.length);transaction=null;$("undo").disabled=true;ed.focus();stats();updateSuggestions();feedback("Пример загружен. Нажмите «Проверить текст».")
+}));
+$("completion").addEventListener("change",()=>{settings.completion=$("completion").checked;save();updateSuggestions()});
+$("log-enabled").addEventListener("change",()=>{settings.logEnabled=$("log-enabled").checked;save();if(!settings.logEnabled){journal=[];renderJournal()}});
+$("add-exception").addEventListener("click",()=>addWord("exception-input","exceptions"));
+$("add-word").addEventListener("click",()=>addWord("word-input","words"));
+$("add-shortcut").addEventListener("click",addShortcut);
+for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
+$("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
+$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session corrections; review before sharing.",entries:journal},null,2),"application/json"));
+markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");
+})(typeof globalThis!=="undefined"?globalThis:this);
+</script></body></html>

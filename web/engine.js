@@ -1,0 +1,181 @@
+/* CybType: conservative, offline text rules; no input tracking or storage. */
+(function (root, factory) {
+  const api = factory();
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.CybTypeEngine = api;
+})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+  'use strict';
+  const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
+  const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
+  const ru = new Set(('здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
+  const en = new Set(('hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
+  const typos = Object.freeze({превет:'привет',привте:'привет',пирвет:'привет',здарвствуйте:'здравствуйте',здравстуйте:'здравствуйте',здраствуйте:'здравствуйте',здравствуите:'здравствуйте',спосибо:'спасибо',спаисбо:'спасибо',пожалуйсто:'пожалуйста',пожалуста:'пожалуйста',компютер:'компьютер',програма:'программа',ошыбка:'ошибка',ошыбки:'ошибки',сделоть:'сделать',севодня:'сегодня',сегдня:'сегодня',завтро:'завтра',клавиатруа:'клавиатура',teh:'the',recieve:'receive',adress:'address',helllo:'hello',thnaks:'thanks',langauge:'language',keybaord:'keyboard',wrold:'world',freind:'friend',wierd:'weird'});
+  const yo = Object.freeze({еще:'ещё',зеленый:'зелёный',зеленая:'зелёная',зеленое:'зелёное',зеленые:'зелёные',елка:'ёлка',елки:'ёлки',ежик:'ёжик',еж:'ёж',отчет:'отчёт',отчеты:'отчёты'});
+  const names = new Set(('саша маша максим анна иван александр алексей россия россии москва москве москву москвы ростов ростове ростова ростову азов азове азова петербург петербурге петербурга').split(' '));
+  const safeDup = new Set(['в','на','к','из','по','для','до','от','с','у','за','о','the','to','of','in','on','at']);
+  const grammar = Object.freeze({'он приехала':'приехал','она приехал':'приехала','он пришла':'пришёл','она пришёл':'пришла','он ушла':'ушёл','она ушёл':'ушла','он сказала':'сказал','она сказал':'сказала','он сделала':'сделал','она сделал':'сделала','он хотела':'хотел','она хотел':'хотела','он была':'был','она был':'была'});
+  const l = s => s.toLowerCase();
+  const upperFirst = s => s ? s[0].toUpperCase()+s.slice(1) : s;
+  const wordRE = /^[A-Za-zА-Яа-яЁё]+$/u;
+  const alphabet = s => /^[A-Za-z]+$/.test(s) ? 'en' : /^[А-Яа-яЁё]+$/.test(s) ? 'ru' : '';
+  const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
+  function config(settings) {
+    const s = settings && typeof settings === 'object' ? settings : {};
+    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0,10000).map(l) : []);
+    const shortcuts = new Map();
+    if (s.shortcuts && typeof s.shortcuts === 'object')
+      for (const [k,v] of Object.entries(s.shortcuts).slice(0,1000))
+        if (wordRE.test(k) && typeof v === 'string' && v.length && v.length <= 120 && !/[\r\n]/.test(v)) shortcuts.set(l(k),v);
+    return {mode:['smart','lite','off'].includes(s.mode) ? s.mode : 'smart', on: key=> !s.rules || s.rules[key] !== false,exceptions:normList(s.exceptions),words:normList(s.words),shortcuts};
+  }
+  function convertLayout(text,target) {
+    text = String(text ?? '');
+    if (target !== 'ru' && target !== 'en') return text;
+    const source = target === 'ru' ? enKeys : ruKeys;
+    const dest = target === 'ru' ? ruKeys : enKeys;
+    return Array.from(text,ch => {
+      const i = source.indexOf(l(ch));
+      if (i<0) return ch;
+      return ch !== l(ch) ? dest[i].toUpperCase() : dest[i];
+    }).join('');
+  }
+  function sameCase(from,to) {
+    if (from === from.toUpperCase() && from !== l(from)) return to.toUpperCase();
+    if (from[0] !== l(from[0])) return upperFirst(to);
+    return to;
+  }
+  function known(s,c) { const w=l(s); return ru.has(w)||en.has(w)||c.words.has(w)||names.has(w)||own(yo,w); }
+  // Protect tokens containing syntax, mixed alphabets, digits, email or file names.
+  // Punctuation immediately before/after a plain word is not part of that word.
+  function token(chunk, start) {
+    const m = chunk.match(/^([«“"(']*)([A-Za-zА-Яа-яЁё]+)([»”"')!?.,;:]*)$/u);
+    if (!m || !alphabet(m[2])) return {start,end:start+chunk.length,raw:chunk,word:null};
+    return {start,end:start+chunk.length,raw:chunk,word:m[2],pre:m[1],post:m[3],ws:start+m[1].length,we:start+m[1].length+m[2].length};
+  }
+  function parse(text) { return Array.from(text.matchAll(/\S+/gu),m=>token(m[0],m.index)); }
+  function locked(w,c) { return !w || c.exceptions.has(l(w)) || c.words.has(l(w)); }
+  function allUpper(w) { return w.length>1 && w===w.toUpperCase(); }
+  function makeChange(edits, start, end, before, after, rule) {
+    if (before===after) return;
+    if (before.length>160 || after.length>160) return;
+    edits.push({start,end,before,after,rule});
+  }
+  function punctuationAllowed(prev2,prev,word) {
+    const p = l(prev?.word||''); const pp = l(prev2?.word||'');
+    if (word==='что') return ['знаю','думаю','думал','сказал','сказала','спросил','сообщил','понял','понимаю','вижу','слышу'].includes(p);
+    if (word==='но') return ['хотел','хотела','хочу','пытался','попытался','думал','думала'].includes(p);
+    if (word==='а') return pp==='не' && ['да','нет','хотел','хотела','знал','знала'].includes(p);
+    if (word==='если') return ['спросил','спросила','приду','позвоню','помогу'].includes(p);
+    if (['который','которая','которые','которое'].includes(word)) return ['дом','человек','файл','документ','программа','город','люди','слово','окно'].includes(p);
+    return false;
+  }
+  function correct(input,settings,tail) {
+    const original=String(input??''); const c=config(settings);
+    if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
+    // Only react after a token has been completed by a delimiter.
+    if(tail && !/[\s!?.,;:»”")']$/u.test(original)) return {text:original,changes:[]};
+    let offset=0;
+    if(tail && original.length>240) {
+      offset=original.length-240;
+      const next=original.slice(offset).search(/\s/);
+      if(next<0) return {text:original,changes:[]};
+      offset+=next+1;
+    }
+    const text=original.slice(offset);
+    const tokens=parse(text);
+    if(!tokens.length) return {text:original,changes:[]};
+    const edits=[];
+    // Ordinary prose may contain links, but source code lines must not be rewritten.
+    const codeLine = new Set();
+    let lineStart=0;
+    for(const line of text.split('\n')) {
+      if (/^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
+          /[{}<>]|=>|===|::|`/.test(line)) {
+        codeLine.add(lineStart);
+      }
+      lineStart+=line.length+1;
+    }
+    const inCode=t=>codeLine.has(text.lastIndexOf('\n',t.start-1)+1);
+    function sentenceStart(i,t) {
+      if(i===0) return offset===0 && /^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
+      const prev=tokens[i-1];
+      return /[.!?][»”"')]*$/u.test(prev.raw) || /\n\s*\n/.test(text.slice(prev.end,t.start));
+    }
+    // A phrase correction deliberately covers only the just-typed last word and its neighbour.
+    for(let i=tail?tokens.length-1:0;i<tokens.length;i++) {
+      const t=tokens[i]; const prev=tokens[i-1];
+      if(!t.word||locked(t.word,c)||inCode(t)) continue;
+      const w=l(t.word);
+      const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
+      if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
+        const p=l(prev.word);
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+          const joined=sameCase(prev.word,p+w);
+          // Earlier token may already have a pending edit during explicit full-text mode.
+          for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
+          const after=c.on('capitals')&&sentenceStart(i-1,prev)?upperFirst(joined):joined;
+          makeChange(edits,prev.ws,t.we,text.slice(prev.ws,t.we),after,'join');
+          continue;
+        }
+        if(c.on('duplicates')&&safeDup.has(w)&&p===w) {
+          for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
+          const earlier=edits.find(e=>e.rule==='duplicates'&&e.end===prev.we);
+          if(earlier && t.we-earlier.start<=160) {
+            earlier.end=t.we; earlier.before=text.slice(earlier.start,t.we);
+          } else {
+            const retained=c.on('capitals')&&sentenceStart(i-1,prev)?upperFirst(prev.word):prev.word;
+            makeChange(edits,prev.ws,t.we,text.slice(prev.ws,t.we),retained,'duplicates');
+          }
+          continue;
+        }
+      }
+      let next=t.word;
+      function update(after,rule) {
+        if(after!==next) {
+          // Multiple transformations on one token are reported as one bounded, final edit.
+          const e=edits.find(x=>x.start===t.ws&&x.end===t.we);
+          if(e) {e.after=after; if(e.rule==='capitals'&&rule!=='capitals')e.rule=rule;} else makeChange(edits,t.ws,t.we,t.word,after,rule);
+          next=after;
+        }
+      }
+      if(c.on('abbreviations') && c.shortcuts.has(w)) {
+        update(c.shortcuts.get(w),'abbreviations'); continue;
+      }
+      if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
+        const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
+        if(alphabet(converted)===target && known(converted,c)) update(converted,'layout');
+      }
+      if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
+      if(c.mode==='smart'&&c.on('grammar')&&!allUpper(next)) {
+        if(l(next)==='ихний') update(sameCase(next,'их'),'grammar');
+        else if(adj && own(grammar,l(prev.word)+' '+l(next))) update(sameCase(next,grammar[l(prev.word)+' '+l(next)]),'grammar');
+      }
+      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) update(sameCase(next,yo[l(next)]),'yo');
+      if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
+      if(c.on('capitals') && !allUpper(next)) {
+        if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
+        if(sentenceStart(i,t)&&known(next,c)) update(upperFirst(next),'capitals');
+      }
+      if(c.on('punctuation')&&adj&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
+        makeChange(edits,prev.we,prev.we,'',',','punctuation');
+      }
+    }
+    // Non-overlapping edits applied back to front preserve all untouched text, including whitespace.
+    edits.sort((a,b)=>a.start-b.start||a.end-b.end);
+    let cursor=0,out='',changes=[];
+    for(const e of edits) {
+      if(e.start<cursor||e.before===e.after)continue;
+      out+=text.slice(cursor,e.start)+e.after;
+      cursor=e.end;
+      changes.push({before:e.before,after:e.after,rule:e.rule});
+    }
+    return {text:original.slice(0,offset)+out+text.slice(cursor),changes};
+  }
+  function suggest(prefix,settings) {
+    const c=config(settings); prefix=String(prefix??'');
+    if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||c.exceptions.has(l(prefix)))return [];
+    const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
+    return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
+  }
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest});
+});
