@@ -146,3 +146,5 @@ jobs:
           gh release edit "$RELEASE_TAG" --draft=false --prerelease
           test "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$GITHUB_SHA"
           gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets
+
+# Retry with the missing shared Russian vocabulary entry.
