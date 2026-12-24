@@ -1,0 +1,43 @@
+name: Windows TSF synthetic UI acceptance
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/probe.cpp'
+      - '.github/workflows/windows-tsf-interactive.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: windows\build.cmd
+        shell: cmd
+      - name: Test real input in isolated probe if the hosted runner has an interactive desktop
+        shell: pwsh
+        run: |
+          $dll = (Resolve-Path windows/dist/CybTypeTsf.dll).Path
+          $probe = (Resolve-Path windows/dist/CybTypeTsfProbe.exe).Path
+          $reg = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
+          $r = Start-Process -FilePath $reg -ArgumentList @('/s', ('"' + $dll + '"')) -PassThru -Wait
+          if ($r.ExitCode -ne 0) { throw "Probe registration failed: $($r.ExitCode)" }
+          try {
+            $p = Start-Process -FilePath $probe -ArgumentList '--acceptance' -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Probe timed out' }
+            if (Test-Path ui-acceptance.txt) { Get-Content ui-acceptance.txt }
+            if ($p.ExitCode -eq 77) { Write-Warning 'Interactive probe not verified; see skip reason.' }
+            elseif ($p.ExitCode -ne 0) { throw "Synthetic GUI acceptance failed: $($p.ExitCode)" }
+            elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No acceptance result.' }
+          } finally {
+            $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
+            if ($u.ExitCode -ne 0) { throw "Probe cleanup failed: $($u.ExitCode)" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: CybType-synthetic-ui-result
+          path: ui-acceptance.txt
+          if-no-files-found: warn

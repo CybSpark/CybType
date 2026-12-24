@@ -5,10 +5,14 @@
 #include <objbase.h>
 #include <wrl/client.h>
 #include <string>
+#include <fstream>
+#include <string_view>
+#include <initializer_list>
+#include "settings.hpp"
 #include "tsf_ids.hpp"
 using Microsoft::WRL::ComPtr;
 namespace {
-HWND normal=nullptr;
+HWND normal=nullptr,password=nullptr;bool scope_initialized=false;
 HRESULT set_scope(HWND window,InputScope scope){
  HMODULE msctf=LoadLibraryExW(L"msctf.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
  if(!msctf)return HRESULT_FROM_WIN32(GetLastError());
@@ -22,19 +26,65 @@ LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM p,LPARAM l){
    auto i=reinterpret_cast<CREATESTRUCTW*>(l)->hInstance;
    CreateWindowW(L"STATIC",L"Обычный текст (явная область IS_TEXT). Включите CybType и выберите профиль через Win+Space.",WS_CHILD|WS_VISIBLE,16,15,670,44,w,nullptr,i,nullptr);
    normal=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,16,65,670,180,w,reinterpret_cast<HMENU>(101),i,nullptr);
-   if(FAILED(set_scope(normal,IS_TEXT)))MessageBoxW(w,L"Обычная область не подтверждена. Исправление должно быть отключено.",L"CybType",MB_OK|MB_ICONWARNING);
+   scope_initialized=SUCCEEDED(set_scope(normal,IS_TEXT));
+   if(!scope_initialized)CreateWindowW(L"STATIC",L"Обычная область не подтверждена. Исправление должно быть отключено.",WS_CHILD|WS_VISIBLE,16,244,670,20,w,nullptr,i,nullptr);
    CreateWindowW(L"STATIC",L"Пароль (синтетический тест, исправлений быть не должно):",WS_CHILD|WS_VISIBLE,16,265,670,25,w,nullptr,i,nullptr);
-   HWND password=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,16,298,670,30,w,reinterpret_cast<HMENU>(102),i,nullptr);
+   password=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,16,298,670,30,w,reinterpret_cast<HMENU>(102),i,nullptr);
    set_scope(password,IS_PRIVATE);
    CreateWindowW(L"STATIC",L"Пример: ghbdtn + пробел, здра вствуйте + пробел. Отмена F8. Не вводите реальные пароли.",WS_CHILD|WS_VISIBLE,16,352,670,35,w,nullptr,i,nullptr);
    SetFocus(normal);return 0;
  }
- case WM_DESTROY:if(normal)set_scope(normal,IS_DEFAULT);PostQuitMessage(0);return 0;
+ case WM_DESTROY:if(normal)set_scope(normal,IS_DEFAULT);if(password)set_scope(password,IS_DEFAULT);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,p,l);
 }
+
+// Synthetic GUI acceptance in our own test window, invoked only on disposable CI.
+// Never sends keys if another application's window is in the foreground.
+void pump(DWORD ms){
+ const auto end=GetTickCount64()+ms;MSG msg{};
+ while(GetTickCount64()<end){while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}Sleep(10);}
 }
-int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int n){
+bool send_key(HWND own,WORD vk){
+ if(GetForegroundWindow()!=own)return false;
+ INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
+ if(SendInput(2,in,sizeof(INPUT))!=2)return false;pump(50);return GetForegroundWindow()==own;
+}
+bool enter_test(HWND own){for(WORD vk:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})if(!send_key(own,vk))return false;return true;}
+bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
+int acceptance(HWND w){
+ std::ofstream out("ui-acceptance.txt",std::ios::trunc);
+ const auto report=[&](int rc,const char* message){out<<message<<"\n";out.flush();return rc;};
+ wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
+ if(_wcsicmp(ci,L"true")!=0)return report(77,"SKIP: synthetic acceptance is only enabled on hosted CI.");
+ if(!scope_initialized)return report(77,"SKIP: the runner could not set the probe InputScope.");
+ pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
+ if(GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: no interactive foreground desktop for the isolated probe.");
+ HANDLE permit=cybtype::create_control_event();if(!permit)return report(1,"FAIL: could not create session permission.");
+ cybtype::set_enabled(permit,true);
+ ComPtr<ITfInputProcessorProfileMgr> profiles;
+ HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
+ if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
+ pump(400);
+ TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
+ int rc=0;const char* reason="PASS: plain repair, undo, private field and pause in synthetic Windows probe.";
+ if(FAILED(hr)||active.clsid!=CLSID_CybType){rc=77;reason="SKIP: Windows did not activate the test TSF profile in this runner session.";}
+ else if(GetForegroundWindow()!=w||GetFocus()!=normal){rc=77;reason="SKIP: focus not retained after activating TSF.";}
+ else if(!enter_test(w)){rc=77;reason="SKIP: synthetic keys could not be delivered to the owned test window.";}
+ else if(!equals(normal,L"привет ")){rc=2;reason="FAIL: real input in ordinary test field was not converted.";}
+ else if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn ")){rc=3;reason="FAIL: undo did not restore the synthetic word.";}
+ else{
+   SetFocus(password);pump(200);
+   if(GetFocus()!=password||!enter_test(w)||!equals(password,L"ghbdtn ")){rc=4;reason="FAIL: masked field did not preserve the synthetic raw text.";}
+   else{
+     cybtype::set_enabled(permit,false);SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+     if(GetFocus()!=normal||!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=5;reason="FAIL: pause did not preserve the synthetic raw text.";}
+   }
+ }
+ cybtype::set_enabled(permit,false);CloseHandle(permit);return report(rc,reason);
+}
+}
+int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(init))return 1;
  WNDCLASSW c{};c.hInstance=i;c.lpfnWndProc=Wnd;c.lpszClassName=L"CybTypeTsfProbe";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
@@ -42,5 +92,6 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR,int n){
  auto w=CreateWindowW(c.lpszClassName,L"CybType — тестовое окно",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,730,460,nullptr,nullptr,i,nullptr);
  if(!w){CoUninitialize();return 3;}
  ShowWindow(w,n);SetFocus(normal);
+ if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);CoUninitialize();return rc;}
  MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}CoUninitialize();return static_cast<int>(msg.wParam);
 }
