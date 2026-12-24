@@ -138,7 +138,7 @@ bool undo_key(WPARAM key){
 }
 bool eligible_key(WPARAM key){
  if(undo_key(key))return true;
- if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN))return false;
+ if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||(key==VK_TAB&&mod(VK_SHIFT)))return false;
  return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
         key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
 }

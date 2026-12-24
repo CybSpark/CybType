@@ -69,7 +69,7 @@ class SuggestionPopup {
    BOOL measured=GetTextExtentPoint32W(dc,label.c_str(),static_cast<int>(label.size()),&size);
    SelectObject(dc,old);ReleaseDC(window_,dc);
    if(!measured||size.cx>400)return false;
-   int w=std::max(120,size.cx+24),h=std::max(26,size.cy+12);
+   int w=std::max(120,static_cast<int>(size.cx)+24),h=std::max(26,static_cast<int>(size.cy)+12);
    POINT point{caret.left,caret.bottom};MONITORINFO mon{};mon.cbSize=sizeof(mon);
    if(!GetMonitorInfoW(MonitorFromPoint(point,MONITOR_DEFAULTTONEAREST),&mon))return false;
    int x=std::clamp(static_cast<int>(point.x),static_cast<int>(mon.rcWork.left),static_cast<int>(std::max(mon.rcWork.left,mon.rcWork.right-w)));
