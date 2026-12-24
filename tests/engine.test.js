@@ -68,11 +68,46 @@ test('suggestions are bounded and respect custom vocabulary',()=>{
  assert(suggest('пр').length<=7);
 });
 test('window and length limits, only short correction pairs',()=>{
- const prefix='не трогать это. '.repeat(400);
+ const prefix='не трогать это.\n'.repeat(400);
  const input=prefix+'ghbdtn ';
  const result=correctTail(input);
  assert.equal(result.text,prefix+'Привет ');
  assert(result.changes.every(r=>r.before.length<=160&&r.after.length<=160));
  const large='ghbdtn '.repeat(9000);
  assert.equal(correctText(large).text,large);
+});
+test('new everyday vocabulary and explicit typo precedence',()=>{
+ assert.equal(correctTail('vty. ',{rules:{capitals:false}}).text,'vty. ');
+ assert.equal(correctTail('ghjdthrf ',{rules:{capitals:false}}).text,'проверка ');
+ assert.equal(correctTail('сооб щение ',{rules:{capitals:false}}).text,'сообщение ');
+ assert.equal(correctTail('docu ment ',{rules:{capitals:false}}).text,'document ');
+ assert.equal(correctTail('recieve ',{rules:{capitals:false}}).text,'receive ');
+ assert.equal(correctTail('MEssage ',{rules:{capitals:false}}).text,'MEssage ');
+ assert.equal(correctTail('MEssage ').text,'Message ');
+});
+test('exceptions block generated candidates, not only original words',()=>{
+ for (const [source,exception] of [['ghbdtn ','привет'],['привте ','привет'],['здра вствуйте ','здравствуйте'],['он приехала ','приехал'],['еще ','ещё']])
+  assert.equal(correctTail(source,{exceptions:[exception]}).text,source);
+ assert.equal(correctTail('знаю что ',{mode:'lite'}).text,'знаю что ');
+});
+test('personal shortcut normalization, precedence and unsafe values',()=>{
+ assert.equal(correctTail('СПС ',{shortcuts:{спс:'Спасибо большое'}}).text,'Спасибо большое ');
+ assert.equal(correctTail('СПС ',{shortcuts:{спс:'Спасибо большое'},words:['спс']}).text,'СПС ');
+ assert.equal(correctTail('спс ',{shortcuts:{спс:'Спасибо\u0000'}}).text,'спс ');
+ assert.equal(correctTail('spc ',{shortcuts:{'spс':'bad'}}).text,'spc ');
+ assert.equal(correctTail('спс ',{shortcuts:{спс:'a'.repeat(81)}}).text,'спс ');
+});
+test('bounded tail fails closed for an unexamined line prefix',()=>{
+ const longCode='const x = '+'a'.repeat(300)+' ghbdtn ';
+ assert.equal(correctTail(longCode).text,longCode);
+ const longProse='a'.repeat(300)+' ghbdtn ';
+ assert.equal(correctTail(longProse).text,longProse);
+ const separateLine='const x = '+'a'.repeat(300)+'\nghbdtn ';
+ assert.equal(correctTail(separateLine).text,'const x = '+'a'.repeat(300)+'\nпривет ');
+});
+test('contextual punctuation respects locked layout result',()=>{
+ const source='знаю xnj ';
+ const result=correctTail(source,{words:['что']});
+ assert.equal(result.text,'знаю что ');
+ assert(!result.changes.some(c=>c.rule==='punctuation'));
 });

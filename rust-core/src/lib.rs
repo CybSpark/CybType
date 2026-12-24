@@ -33,13 +33,14 @@ impl Personal {
         insert_word(&mut self.exceptions, word)
     }
     pub fn add_shortcut(&mut self, key: &str, value: &str) -> bool {
-        if !plain_word(key) || key.chars().count() > 32 || value.is_empty()
-            || value.encode_utf16().count() > MAX_OWNED_UTF16
+        if !plain_word(key) || key.chars().count() > 32 || value.trim().is_empty()
+            || value.encode_utf16().count() >= MAX_OWNED_UTF16
             || value.chars().any(|c| c.is_control())
         {
             return false;
         }
         let key = fold(key);
+        if matches!(key.as_str(),"constructor"|"prototype") { return false; }
         if let Some(item) = self.shortcuts.iter_mut().find(|(k, _)| k == &key) {
             item.1 = value.to_owned();
             return true;
@@ -199,7 +200,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         return unchanged();
     }
     let (a,b) = s.split_once(' ').unwrap_or(("",s));
-    if !plain_word(b) || (!a.is_empty() && !plain_word(a)) || allcaps(b) {
+    if !plain_word(b) || (!a.is_empty() && !plain_word(a)) {
         return unchanged();
     }
     let (p,w) = (fold(a),fold(b));
@@ -210,12 +211,13 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         let out = if a.is_empty() { format!("{expansion} ") } else { format!("{a} {expansion} ") };
         return result(out,false,input);
     }
+    if allcaps(b) { return unchanged(); }
     if !a.is_empty() && !personal.locked(&p) && !allcaps(a) && !is_known(&p,personal)
-        && !is_known(&w,personal) && p.chars().count() >= 2 && w.chars().count() >= 2
+        && !is_known(&w,personal) && !personal.shortcuts.iter().any(|(k,_)|k==&p) && p.chars().count() >= 2 && w.chars().count() >= 2
         && p.chars().next().map(alphabet) == w.chars().next().map(alphabet)
     {
         let joined = format!("{p}{w}");
-        if is_known(&joined,personal) {
+        if is_known(&joined,personal) && !personal.exceptions.contains(&joined) {
             return result(format!("{} ",case_like(a,&joined)),false,input);
         }
     }
@@ -227,7 +229,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if !is_known(&w,personal) && w.chars().count() >= 3 {
         if let Some(conv) = convert(b,w.chars().next().map_or(0,alphabet)) {
             let f = fold(&conv);
-            if plain_word(&conv) && is_known(&f,personal) && !personal.locked(&f) {
+            if plain_word(&conv) && is_known(&f,personal) && !personal.exceptions.contains(&f) {
                 next = conv;
                 layout = true;
             }
@@ -235,30 +237,30 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     }
     let w = fold(&next);
     if let Some(t) = find(TYPO,&w) {
-        next = case_like(&next,t);
+        if !personal.locked(&w) && !personal.exceptions.iter().any(|e| e==t) { next = case_like(&next,t); }
     }
     let w = fold(&next);
-    if mode == Mode::Smart {
+    if mode == Mode::Smart && !personal.locked(&w) {
         if let Some(g) = find(GRAMMAR,&format!("{p} {w}")) {
-            next = case_like(&next,g);
+            if !personal.locked(&p) && !personal.exceptions.iter().any(|e| e==g) { next = case_like(&next,g); }
         }
-        if w == "ихний" {
+        if w == "ихний" && !personal.exceptions.iter().any(|e| e=="их") {
             next = case_like(&next,"их");
         }
     }
     if let Some(y) = find(YO,&fold(&next)) {
-        next = case_like(&next,y);
+        if !personal.locked(&fold(&next)) && !personal.exceptions.iter().any(|e| e==y) { next = case_like(&next,y); }
     }
     let f = fold(&next);
     let mut chars = next.chars();
     let awkward = match (chars.next(),chars.next(),chars.next()) {
-        (Some(a),Some(b),Some(c)) => upper(a)==a && upper(b)==b && lower(c)==c && is_known(&f,personal),
+        (Some(a),Some(b),Some(c)) => upper(a)==a && upper(b)==b && lower(c)==c && chars.all(|ch| lower(ch)==ch) && is_known(&f,personal),
         _ => false,
     };
-    if contains(NAMES,&f) || awkward {
+    if !personal.locked(&f) && (contains(NAMES,&f) || awkward) {
         next = capitalize(&f);
     }
-    let sep = if mode == Mode::Smart && !personal.locked(&p) && comma(&p,&fold(&next)) { ", " } else { " " };
+    let sep = if mode == Mode::Smart && !personal.locked(&p) && !personal.locked(&fold(&next)) && comma(&p,&fold(&next)) { ", " } else { " " };
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
@@ -457,6 +459,34 @@ mod tests {
         assert!(!p.add_word("test@example.org"));
         assert!(p.add_exception("дбр"));
         assert_eq!(correct_boundary("дбр ",Mode::Smart,&p).text,"дбр ");
+    }
+    #[test]
+    fn new_vocabulary_and_conservative_guards() {
+        for (src,want) in [
+            ("ghjdthrf ","проверка "), ("сооб щение ","сообщение "),
+            ("docu ment ","document "), ("mess age ","mess age "),
+            ("recieve ","receive "), ("MEssage ","Message "),
+            ("MESsage ","MESsage "), ("GHBDTN ","GHBDTN "),
+        ] {
+            assert_eq!(smart(src).text,want,"synthetic {src}");
+        }
+        let mut p=Personal::default();
+        for exception in ["привет","здравствуйте","приехал","ещё"] {
+            assert!(p.add_exception(exception));
+        }
+        for source in ["ghbdtn ","привте ","здра вствуйте ","он приехала ","еще "] {
+            assert_eq!(correct_boundary(source,Mode::Smart,&p).text,source);
+        }
+        assert!(p.add_shortcut("спс","Спасибо большое"));
+        assert_eq!(correct_boundary("СПС ",Mode::Smart,&p).text,"Спасибо большое ");
+        assert!(p.add_word("спс"));
+        assert_eq!(correct_boundary("СПС ",Mode::Smart,&p).text,"СПС ");
+        assert!(!p.add_shortcut("спс","Спасибо\0"));
+        assert!(!p.add_shortcut("spс","invalid mixed alphabet"));
+        assert!(!p.add_shortcut("constructor","ok"));
+        assert!(!p.add_shortcut("abc",&"a".repeat(80)));
+        assert!(p.add_shortcut("abc",&"a".repeat(79)));
+        assert_eq!(correct_boundary("abc ",Mode::Smart,&p).text,format!("{} ","a".repeat(79)));
     }
     #[test]
     fn safe_suggestions() {

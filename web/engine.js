@@ -7,8 +7,8 @@
   'use strict';
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
   const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
-  const ru = new Set(('здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
-  const en = new Set(('hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
+  const ru = new Set(('проверка переключение настройка сделать отправить получить запись чтение сохранение сегодня сообщила спасибо здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
+  const en = new Set(('message messages receive address weird writing send sent received system software developer mess age hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
   const typos = Object.freeze({превет:'привет',привте:'привет',пирвет:'привет',здарвствуйте:'здравствуйте',здравстуйте:'здравствуйте',здраствуйте:'здравствуйте',здравствуите:'здравствуйте',спосибо:'спасибо',спаисбо:'спасибо',пожалуйсто:'пожалуйста',пожалуста:'пожалуйста',компютер:'компьютер',програма:'программа',ошыбка:'ошибка',ошыбки:'ошибки',сделоть:'сделать',севодня:'сегодня',сегдня:'сегодня',завтро:'завтра',клавиатруа:'клавиатура',teh:'the',recieve:'receive',adress:'address',helllo:'hello',thnaks:'thanks',langauge:'language',keybaord:'keyboard',wrold:'world',freind:'friend',wierd:'weird'});
   const yo = Object.freeze({еще:'ещё',зеленый:'зелёный',зеленая:'зелёная',зеленое:'зелёное',зеленые:'зелёные',елка:'ёлка',елки:'ёлки',ежик:'ёжик',еж:'ёж',отчет:'отчёт',отчеты:'отчёты'});
   const names = new Set(('саша маша максим анна иван александр алексей россия россии москва москве москву москвы ростов ростове ростова ростову азов азове азова петербург петербурге петербурга').split(' '));
@@ -21,11 +21,11 @@
   const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
   function config(settings) {
     const s = settings && typeof settings === 'object' ? settings : {};
-    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0,10000).map(l) : []);
+    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string' && alphabet(x) && x.length<=40).slice(0,512).map(l) : []);
     const shortcuts = new Map();
     if (s.shortcuts && typeof s.shortcuts === 'object')
-      for (const [k,v] of Object.entries(s.shortcuts).slice(0,1000))
-        if (wordRE.test(k) && typeof v === 'string' && v.length && v.length <= 120 && !/[\r\n]/.test(v)) shortcuts.set(l(k),v);
+      for (const [k,v] of Object.entries(s.shortcuts).slice(0,512))
+        if (alphabet(k) && k.length<=32 && typeof v === 'string' && v.length && v.trim().length && v.length <= 79 && !/[\x00-\x1f\x7f-\x9f]/.test(v) && !["constructor","prototype"].includes(l(k))) shortcuts.set(l(k),v);
     return {mode:['smart','lite','off'].includes(s.mode) ? s.mode : 'smart', on: key=> !s.rules || s.rules[key] !== false,exceptions:normList(s.exceptions),words:normList(s.words),shortcuts};
   }
   function convertLayout(text,target) {
@@ -77,7 +77,9 @@
     let offset=0;
     if(tail && original.length>240) {
       offset=original.length-240;
-      const next=original.slice(offset).search(/\s/);
+      // Do not inspect a partial line: its omitted beginning may be source
+      // code or other guarded context. Begin only at an observed line boundary.
+      const next=original.slice(offset).indexOf('\n');
       if(next<0) return {text:original,changes:[]};
       offset+=next+1;
     }
@@ -109,7 +111,7 @@
       const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
-        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
           const joined=sameCase(prev.word,p+w);
           // Earlier token may already have a pending edit during explicit full-text mode.
           for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
@@ -131,7 +133,7 @@
       }
       let next=t.word;
       function update(after,rule) {
-        if(after!==next) {
+        if(after!==next && (rule==='abbreviations'||(!c.exceptions.has(l(after))&&!locked(next,c)))) {
           // Multiple transformations on one token are reported as one bounded, final edit.
           const e=edits.find(x=>x.start===t.ws&&x.end===t.we);
           if(e) {e.after=after; if(e.rule==='capitals'&&rule!=='capitals')e.rule=rule;} else makeChange(edits,t.ws,t.we,t.word,after,rule);
@@ -139,7 +141,9 @@
         }
       }
       if(c.on('abbreviations') && c.shortcuts.has(w)) {
-        update(c.shortcuts.get(w),'abbreviations'); continue;
+        const expansion=c.shortcuts.get(w);
+        if(tail && expansion.length+1>80) continue;
+        update(expansion,'abbreviations'); continue;
       }
       if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
         const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
@@ -150,13 +154,16 @@
         if(l(next)==='ихний') update(sameCase(next,'их'),'grammar');
         else if(adj && own(grammar,l(prev.word)+' '+l(next))) update(sameCase(next,grammar[l(prev.word)+' '+l(next)]),'grammar');
       }
-      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) update(sameCase(next,yo[l(next)]),'yo');
+      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) {
+        if(c.exceptions.has(l(yo[l(next)])))continue;
+        update(sameCase(next,yo[l(next)]),'yo');
+      }
       if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
       if(c.on('capitals') && !allUpper(next)) {
         if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
         if(sentenceStart(i,t)&&known(next,c)) update(upperFirst(next),'capitals');
       }
-      if(c.on('punctuation')&&adj&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
+      if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
         makeChange(edits,prev.we,prev.we,'',',','punctuation');
       }
     }

@@ -16,7 +16,7 @@
   <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>Веб-версия · v0.2.1-preview</footer>
+ <footer>Веб-версия · v0.2.2-preview</footer>
 </aside>
 <main>
 <header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
@@ -50,9 +50,9 @@
 </section>
 <section id="tab-dictionary" class="tab" hidden>
  <div class="dict-grid">
- <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="80" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
- <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="60" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
- </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
+ <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="40" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
+ <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. До 40 букв одного алфавита. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="40" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
+ </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. До 32 букв одного алфавита, фраза до 79 символов. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="32" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="79" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
  <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>

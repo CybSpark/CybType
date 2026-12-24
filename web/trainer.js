@@ -53,6 +53,64 @@
       progress: total ? Math.floor(100 * prefix / total) : 100, complete: display === target
     };
   }
+  // Closed schema: a maximum of 24 fixed language/lesson/mode buckets.
+  // Never save entered text, individual events, timestamps or target text.
+  const aggregateKey = "cybtype-trainer-aggregate-v1";
+  const limits = { sessions: 10000, attempts: 10000000, errors: 10000000, ms: 8640000000, fixes: 10000000 };
+  function validBucket(value) {
+    return value && typeof value === "object" &&
+      Object.keys(limits).every(k => Number.isSafeInteger(value[k]) && value[k] >= 0 && value[k] <= limits[k]) &&
+      value.sessions > 0 && value.attempts > 0 && value.ms >= value.sessions &&
+      value.errors <= value.attempts;
+  }
+  function sanitizeAggregates(value) {
+    const clean = Object.create(null);
+    if (!value || typeof value !== "object") return clean;
+    for (const language of Object.keys(lessons)) {
+      for (let index = 0; index < lessons[language].length; index++) {
+        for (const mode of ["raw", "assist"]) {
+          const key = language + ":" + index + ":" + mode;
+          if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+          const record = value[key];
+          if (validBucket(record) && (mode !== "raw" || record.fixes === 0)) {
+            clean[key] = Object.fromEntries(Object.keys(limits).map(k => [k, record[k]]));
+          }
+        }
+      }
+    }
+    return clean;
+  }
+  function addResult(records, key, result) {
+    const current = sanitizeAggregates(records);
+    const previous = current[key] || { sessions:0, attempts:0, errors:0, ms:0, fixes:0 };
+    if (!result || !validBucket({ ...result, sessions:1 })) return current;
+    const updated = { sessions:previous.sessions+1 };
+    for (const k of ["attempts","errors","ms","fixes"]) updated[k] = previous[k] + result[k];
+    if (validBucket(updated)) {
+      const proposed = sanitizeAggregates({ ...current, [key]:updated });
+      if (proposed[key]) return proposed;
+    }
+    return current;
+  }
+  function aggregateMetrics(record) {
+    if (!validBucket(record)) return null;
+    return { sessions:record.sessions, cpm:Math.round(record.attempts*60000/record.ms),
+      accuracy:Math.round((record.attempts-record.errors)*1000/record.attempts)/10, fixes:record.fixes };
+  }
+  const fingers = ["левый мизинец","левый безымянный","левый средний","левый указательный",
+    "правый указательный","правый средний","правый безымянный","правый мизинец"];
+  const keyGroups = {
+    ru:["ёйфя1","цыч2","увс3","кеапми45","нгроть67","шлб8","щдю9","зхъэж.0"],
+    en:["`qaz1","wsx2","edc3","rfvtgb45","yhnujm67","ik,8","ol.9","p;[]'/0"]
+  };
+  function keyHint(key, language) {
+    if (!key) return "—";
+    if (key === " ") return "ПРОБЕЛ • большой палец";
+    const shifted = key.toLowerCase() !== key || "!?".includes(key) || (language === "ru" && key === ",");
+    const base = key === "!" ? "1" : key === "?" ? (language === "ru" ? "7" : "/") : (language === "ru" && key === "," ? "." : key.toLowerCase());
+    const finger = (keyGroups[language] || keyGroups.en).findIndex(group => group.includes(base));
+    return key + (shifted ? " (Shift)" : "") + (finger >= 0 ? " • " + fingers[finger] : "");
+  }
   function mount(container, options = {}) {
     const doc = container.ownerDocument || root.document;
     const make = (tag, cls, text) => {
@@ -87,7 +145,7 @@
     };
     const box = make("section", "panel");
     box.append(make("h2", "title", "Слепая печать"));
-    const description = make("p", "description", "Тренируйтесь без подсказчика или проверяйте работу исправлений. Скорость, точность и ошибки учитываются по реальным нажатиям, отдельно от автозамен.");
+    const description = make("p", "description", "Тренируйтесь без подсказчика или проверяйте работу исправлений. Скорость и точность считаются по введённым символам, а прогресс — по совпавшему тексту. Автозамены учитываются отдельно. Галочка «С помощником» действует только при включённом основном помощнике. Если основной помощник выключить или поставить на паузу в процессе урока, смешанный результат не попадёт в итоги.");
     box.append(description);
     const controls = make("div", "controls");
     const language = select([["ru", "Русский"], ["en", "English"]]);
@@ -102,14 +160,16 @@
     const prompt = make("div", "prompt");
     prompt.setAttribute("aria-label", "Текст упражнения");
     const guide = make("p", "guide");
+    guide.id = "ct-trainer-key-hint";
     const input = make("textarea", "input");
     input.rows = 3; input.placeholder = "Начните печатать здесь…";
+    input.setAttribute("aria-describedby", guide.id);
     input.setAttribute("aria-label", "Поле тренировки"); input.setAttribute("spellcheck", "false");
     input.setAttribute("autocomplete", "off"); input.setAttribute("autocorrect", "off");
     input.setAttribute("autocapitalize", "off");
     const statsBox = make("div", "stats");
     const values = {};
-    for (const [key, name] of [["cpm","Симв./мин"],["wpm","Слов/мин (5 симв.)"],["accuracy","Точность"],["errors","Ошибки"],["corrections","Автозамены"],["progress","Прогресс"],["time","Время"]]) {
+    for (const [key, name] of [["cpm","Введено симв./мин"],["wpm","Слов/мин (5 симв.)"],["accuracy","Точность ввода"],["errors","Ошибки"],["corrections","Автозамены"],["progress","Прогресс"],["time","Время"]]) {
       const card = make("div", "stat");
       values[key] = make("strong", "value", "0");
       card.append(values[key], make("span", "stat-label", name));
@@ -119,14 +179,56 @@
     progress.max = 100; progress.setAttribute("aria-label", "Прогресс урока");
     const actions = make("div", "actions"), pause = button("Пауза"), reset = button("Сначала"), advance = button("Следующий урок");
     actions.append(pause, reset, advance);
-    box.append(prompt, guide, input, statsBox, progress, actions, status);
+    const history = make("section", "history");
+    history.append(make("h3", "history-title", "Результаты текущего урока"));
+    const summary = make("div", "history-summary");
+    const remember = checkbox(false), erase = button("Очистить результаты");
+    const historyControls = make("div", "history-controls");
+    historyControls.append(field("Хранить итоги на этом устройстве", remember), erase);
+    history.append(summary, historyControls, make("p", "description", "Сохраняются только суммарные числа завершённых уроков, без текста и истории ввода. По умолчанию — только до закрытия страницы."));
+    box.append(prompt, guide, input, statsBox, progress, actions, status, history);
     container.append(box);
-    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer;
-    let message = "";
+    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer, startMode, mixedMode;
+    let message = "", records = sanitizeAggregates(null);
+    let storage;
+    try {
+      storage = options.storage || root.localStorage;
+      const saved = storage && storage.getItem(aggregateKey);
+      if (saved && saved.length <= 16000) {
+        try { records = sanitizeAggregates(JSON.parse(saved)); remember.checked = true; }
+        catch { message = "Сохранённые итоги повреждены. Их можно очистить."; }
+      } else if (saved) message = "Сохранённые итоги превышают допустимый размер. Их можно очистить.";
+    } catch { storage = undefined; }
+    function persist() {
+      try {
+        if (!storage) throw Error("storage unavailable");
+        if (remember.checked) storage.setItem(aggregateKey, JSON.stringify(records));
+        else storage.removeItem(aggregateKey);
+      } catch {
+        message = remember.checked ?
+          "Не удалось записать итоги. Доступность сохранённой копии не подтверждена." :
+          "Не удалось удалить сохранённые итоги. Очистите данные этого приложения в браузере.";
+        remember.checked = false;
+      }
+    }
+    function modeKey(mode) { return language.value + ":" + lesson.value + ":" + mode; }
+    function renderHistory() {
+      summary.textContent = "";
+      for (const [mode, label] of [["raw","Без помощника"],["assist","С помощником"]]) {
+        const row = make("p", "history-row");
+        const m = aggregateMetrics(records[modeKey(mode)]);
+        row.append(make("strong", "", label), make("span","", m ?
+          "Завершено: " + m.sessions + " · " + m.cpm + " симв./мин · точность " + m.accuracy + "%" + (mode==="assist" ? " · автозамен: " + m.fixes : "") : "Нет завершённых попыток"));
+        summary.append(row);
+      }
+    }
     const now = typeof options.now === "function" ? options.now : Date.now;
     function age() { return elapsed + (activeSince === null ? 0 : Math.max(0, now() - activeSince)); }
     function settings() { return typeof options.getSettings === "function" ? (options.getSettings() || {}) : {}; }
     function isLite() { return lite.checked || settings().mode === "lite"; }
+    // The global off/pause state is a hard veto. The trainer checkbox is an
+    // additional opt-in, not a bypass. Treat a mid-lesson change as mixed.
+    function activeMode(config = settings()) { return assisted.checked && config.mode !== "off" ? "assist" : "raw"; }
     function updateClock() {
       if (timer !== undefined) { clearInterval(timer); timer = undefined; }
       if (!paused && !complete && started && !isLite()) {
@@ -156,19 +258,26 @@
       prompt.append(correct, next, remaining);
       prompt.style.whiteSpace = "pre-wrap";
       guide.hidden = !guidance.checked || m.complete;
+      input.setAttribute("aria-describedby", guide.hidden ? "" : guide.id);
       const key = expected[m.prefix];
-      guide.textContent = "Следующая клавиша: " + (key === " " ? "ПРОБЕЛ" : key || "—") + (key && key.toLowerCase() !== key ? " (Shift)" : "");
+      guide.textContent = "Следующая клавиша: " + keyHint(key, language.value);
+      renderHistory();
       input.disabled = paused || complete;
       pause.disabled = complete;
       pause.textContent = paused ? "Продолжить" : "Пауза";
       advance.disabled = !complete || Number(lesson.value) >= lessons[language.value].length - 1;
-      status.textContent = message || (complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." : "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
+      const statusText = message || (mixedMode ? "Режим помощника изменился. Для этого урока итоги не сохраняются." :
+        complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." :
+        assisted.checked && activeMode() === "raw" ? "Основной помощник выключен. Сейчас тренировка без исправлений." :
+        "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
+      // Do not repeatedly announce identical status on every keystroke.
+      if (status.textContent !== statusText) status.textContent = statusText;
     }
     function startLesson(focus = false) {
       target = lessons[language.value][Number(lesson.value)].text;
       display = ""; input.value = ""; stats = { attempts: 0, errors: 0 };
       corrections = 0; started = false; activeSince = null; elapsed = 0;
-      paused = false; complete = false; composing = false; message = "";
+      paused = false; complete = false; composing = false; startMode = null; mixedMode = false; message = "";
       updateClock(); render();
       if (focus) input.focus();
     }
@@ -185,17 +294,23 @@
     function processInput() {
       if (paused || complete || composing) return;
       let raw = input.value;
+      if (raw.length > target.length + 256) {
+        input.value = display;
+        message = "Удалите лишние символы и продолжите.";
+        render(); return;
+      }
       if (raw === display) return;
-      if (!started) { activeSince = now(); started = true; updateClock(); }
+      const config = settings(), mode = activeMode(config);
+      if (!started) { activeSince = now(); started = true; startMode = mode; updateClock(); }
+      else if (mode !== startMode) mixedMode = true;
       stats = recordInput(stats, display, raw, target);
       message = "";
       const delta = diffInsert(display, raw);
-      if (assisted.checked && delta.inserted && !delta.removed &&
+      if (mode === "assist" && delta.inserted && !delta.removed &&
           delta.start + chars(delta.inserted).length === chars(raw).length &&
           !target.startsWith(raw) && root.CybTypeEngine && typeof root.CybTypeEngine.correctTail === "function") {
-        const config = settings();
         try {
-          const result = root.CybTypeEngine.correctTail(raw, { ...config, mode: isLite() ? "lite" : "smart" });
+          const result = root.CybTypeEngine.correctTail(raw, { ...config, mode: lite.checked || config.mode === "lite" ? "lite" : "smart" });
           if (result && typeof result.text === "string" && result.text !== raw && commonPrefix(result.text,target)>commonPrefix(raw,target)) {
             corrections += Array.isArray(result.changes) ? Math.max(1, result.changes.length) : 1;
             raw = result.text; input.value = raw;
@@ -203,7 +318,16 @@
         } catch { message = "Помощник недоступен. Тренировка продолжается."; }
       }
       display = raw;
-      if (display === target) { complete = true; stopTime(); }
+      if (display === target) {
+        complete = true; stopTime();
+        const duration = Math.round(elapsed);
+        // Ignore zero-duration programmatic fills and excessively long sessions.
+        if (!mixedMode && duration >= 1000 && duration <= 86400000) {
+          records = addResult(records, modeKey(startMode),
+            { ...stats, ms:duration, fixes:corrections });
+          if (remember.checked) persist();
+        }
+      }
       render();
     }
     function rejectPaste(event) {
@@ -221,7 +345,19 @@
     input.addEventListener("input", processInput);
     language.addEventListener("change", initLessons);
     lesson.addEventListener("change", () => startLesson());
-    assisted.addEventListener("change", () => { message = ""; render(); });
+    assisted.addEventListener("change", () => {
+      if (started) {
+        startLesson();
+        message = "Режим изменён. Урок начат сначала для раздельной статистики.";
+      }
+      render();
+    });
+    remember.addEventListener("change", () => { message = ""; persist(); render(); });
+    erase.addEventListener("click", () => {
+      records = sanitizeAggregates(null);
+      message = "Итоги всех уроков очищены.";
+      persist(); render();
+    });
     guidance.addEventListener("change", render);
     lite.addEventListener("change", () => { updateClock(); render(); });
     pause.addEventListener("click", () => {
@@ -237,14 +373,16 @@
       if (!complete || Number(lesson.value) >= lessons[language.value].length - 1) return;
       lesson.value = String(Number(lesson.value) + 1); startLesson(true);
     });
+    const startupMessage = message;
     initLessons();
+    if (startupMessage) { message = startupMessage; render(); }
     return {
       reset: startLesson,
-      getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused }),
+      getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused, mixedMode }),
       destroy() { if (timer !== undefined) clearInterval(timer); box.remove(); }
     };
   }
-  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics };
+  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics, sanitizeAggregates, addResult, aggregateMetrics, keyHint };
   root.CybTypeTrainer = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

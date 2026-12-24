@@ -27,3 +27,28 @@ test("journal is opt-in and does not retain words or secrets",()=>{
   const pair=app.journalPair(change);assert.deepEqual(pair,{masked:true});assert.ok(!JSON.stringify(pair).includes(change.before));
  }
 });
+test("legacy dictionary entries persist, but are inactive and validation matches engine",()=>{
+ const mixed='spс',long='я'.repeat(41),legacy='a'.repeat(80);
+ const value=app.sanitizeSettings({words:[mixed,long,'проверка'],exceptions:[mixed,long,'Привет'],shortcuts:{спс:legacy,ok:'a'.repeat(79),mixed:'a\0b'}});
+ assert.deepEqual(value.words,[mixed,long,'проверка']);
+ assert.deepEqual(value.exceptions,[mixed,long,'привет']);
+ assert.equal(value.shortcuts.спс,legacy);
+ assert.equal(value.shortcuts.mixed,'a\0b');
+ const restored=app.sanitizeSettings(JSON.parse(JSON.stringify(value)));
+ assert.deepEqual(restored,value);
+ const active=app.activePersonal(value);
+ assert.deepEqual(active.words,['проверка']);assert.deepEqual(active.exceptions,['привет']);
+ assert.deepEqual(Object.keys(active.shortcuts),['ok']);
+ assert.equal(app.validWord('я'.repeat(40)),true);assert.equal(app.validWord(long),false);
+ assert.equal(app.validWord(mixed),false);
+ assert.equal(app.validShortcut('а'.repeat(32),'a'.repeat(79)),true);
+ assert.equal(app.validShortcut('а'.repeat(33),'ok'),false);
+ assert.equal(app.validShortcut('спс','a'.repeat(80)),false);
+ assert.equal(app.applyAtCaret('спс ',4,engine,active).text,'спс ');
+ assert.equal(app.applyAtCaret('ok ',3,engine,active).text,'a'.repeat(79)+' ');
+});
+test("caret correction avoids an incomplete token after the caret",()=>{
+ const settings=app.sanitizeSettings({});
+ assert.equal(app.applyAtCaret('ghbdtn world',7,engine,settings).text,'ghbdtn world');
+ assert.equal(app.applyAtCaret('ghbdtn  world',7,engine,settings).text,'Привет  world');
+});

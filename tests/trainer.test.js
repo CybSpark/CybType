@@ -88,6 +88,8 @@ test("mounted trainer toggles local engine, records corrections, pauses time, ad
     input.value = "ф"; input.fire("input");
     assert.equal(calls, 0);
     assistant.checked = true; assistant.fire("change");
+    assert.equal(instance.getMetrics().attempts, 0);
+    input.value = "ф"; input.fire("input");
     time = 1000;
     input.value = "фх"; input.fire("input");
     assert.equal(calls, 1);
@@ -117,4 +119,91 @@ test("mounted trainer toggles local engine, records corrections, pauses time, ad
     input.fire("paste", { preventDefault() { rejected = true; } });
     assert.ok(rejected);
   } finally { instance.destroy(); globalThis.CybTypeEngine = previous; }
+});
+
+test("aggregates are bounded, numeric, isolated by lesson and assistant mode", () => {
+  let records = trainer.sanitizeAggregates({"ru:0:raw": {sessions:1, attempts:10, errors:2, ms:6000, fixes:0, private:"NEVER_SAVE"}, "x:0:raw": {sessions:2}, "ru:9:raw": {}, "en:0:assist": {sessions: 1, attempts:-2, errors:0, ms:10, fixes:0}});
+  assert.deepEqual(Object.keys(records), ["ru:0:raw"]);
+  assert.deepEqual(records["ru:0:raw"], {sessions:1, attempts:10, errors:2, ms:6000, fixes:0});
+  records = trainer.addResult(records, "ru:0:assist", { attempts:8, errors:1, ms:5000, fixes:2 });
+  assert.equal(records["ru:0:raw"].sessions, 1);
+  assert.equal(records["ru:0:assist"].fixes, 2);
+  assert.deepEqual(trainer.aggregateMetrics(records["ru:0:raw"]), { sessions:1, cpm:100, accuracy:80, fixes:0 });
+  assert.equal(trainer.sanitizeAggregates({"ru:0:raw":{sessions:1, attempts:4, errors:5, ms:100, fixes:0}})["ru:0:raw"], undefined);
+  assert.equal(trainer.sanitizeAggregates({"ru:0:raw":{sessions:10001, attempts:4, errors:0, ms:100, fixes:0}})["ru:0:raw"], undefined);
+});
+test("key guide maps physical home positions, space and shift", () => {
+  assert.match(trainer.keyHint("ф","ru"), /левый мизинец/i);
+  assert.match(trainer.keyHint("J","en"), /правый указательный/i);
+  assert.match(trainer.keyHint("J","en"), /Shift/);
+  assert.match(trainer.keyHint(" ","en"), /большой палец/i);
+});
+
+test("storage is opt-in and holds only completed numeric aggregates; clear removes results", () => {
+  const values = new Map(), storage = {
+    getItem: key => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key)
+  };
+  const doc = { createElement: tag => new Element(tag, doc) }, host = doc.createElement("main");
+  let time=0;
+  let instance = trainer.mount(host, { storage, now:() => time, getSettings:() => ({mode:"lite"}) });
+  function getLabel(label) { return host.find(element => element.tagName === "label" && element.textContent === label).children[1]; }
+  let input=host.find(element => element.tagName === "textarea");
+  input.value="ф"; input.fire("input");
+  time=2000;
+  input.value=trainer.lessons.ru[0].text; input.fire("input");
+  assert.equal(values.size,0);
+  let remember=getLabel("Хранить итоги на этом устройстве");
+  remember.checked=true; remember.fire("change");
+  const saved=JSON.parse([...values.values()][0]);
+  assert.equal(saved["ru:0:raw"].sessions,1);
+  assert.deepEqual(Object.keys(saved["ru:0:raw"]),["sessions","attempts","errors","ms","fixes"]);
+  assert.ok(!JSON.stringify(saved).includes("фыва"));
+  instance.destroy();
+  instance=trainer.mount(host,{storage,now:()=>time});
+  remember=getLabel("Хранить итоги на этом устройстве");
+  assert.equal(remember.checked,true);
+  remember.checked=false; remember.fire("change");
+  assert.equal(values.size,0);
+  host.find(element => element.tagName==="button" && element.textContent==="Очистить результаты").fire("click");
+  remember.checked=true; remember.fire("change");
+  assert.deepEqual(JSON.parse([...values.values()][0]),{});
+  instance.destroy();
+});
+
+test("global helper pause vetoes assisted correction and avoids mixed statistics", () => {
+  const values = new Map(), storage = {
+    getItem: key => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+    removeItem: key => values.delete(key)
+  };
+  const doc = { createElement: tag => new Element(tag, doc) }, host = doc.createElement("main");
+  let time=0, mode="off", calls=0;
+  let previous=globalThis.CybTypeEngine;
+  globalThis.CybTypeEngine={correctTail(text){calls++;return {text:"фы",changes:[{}]};}};
+  const instance=trainer.mount(host,{storage,now:()=>time,getSettings:()=>({mode})});
+  try {
+    const input=host.find(el=>el.tagName==="textarea");
+    const assistant=host.find(el=>el.tagName==="label"&&el.textContent==="С помощником").children[1];
+    const remember=host.find(el=>el.tagName==="label"&&el.textContent==="Хранить итоги на этом устройстве").children[1];
+    assistant.checked=true; assistant.fire("change");
+    remember.checked=true; remember.fire("change");
+    input.value="фх"; input.fire("input");
+    assert.equal(input.value,"фх");
+    assert.equal(calls,0);
+    mode="smart"; time=1000;
+    input.value="фхы"; input.fire("input");
+    assert.equal(calls,1);
+    assert.equal(instance.getMetrics().mixedMode,true);
+    time=2000;
+    input.value=trainer.lessons.ru[0].text; input.fire("input");
+    assert.deepEqual(JSON.parse([...values.values()][0]),{});
+    instance.reset();
+    mode="off";
+    input.value="ф"; input.fire("input");
+    time=4000;
+    input.value=trainer.lessons.ru[0].text; input.fire("input");
+    assert.equal(JSON.parse([...values.values()][0])["ru:0:raw"].sessions,1);
+  } finally { instance.destroy(); globalThis.CybTypeEngine=previous; }
 });

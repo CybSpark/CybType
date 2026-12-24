@@ -550,6 +550,16 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Trainer lesson results */
+.ct-trainer-history { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.ct-trainer-history-title { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
+.ct-trainer-history-row { display: grid; grid-template-columns: minmax(124px, 1fr) 3fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; margin: 0; }
+.ct-trainer-history-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0 6px; }
+.ct-trainer-history .ct-trainer-description { font-size: 12px; }
+@media (max-width: 560px) {
+  .ct-trainer-history-row { grid-template-columns: 1fr; gap: 3px; }
+}
 </style>
 
 </head><body>
@@ -564,7 +574,7 @@ kbd {
   <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>Веб-версия · v0.2.1-preview</footer>
+ <footer>Веб-версия · v0.2.2-preview</footer>
 </aside>
 <main>
 <header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
@@ -598,9 +608,9 @@ kbd {
 </section>
 <section id="tab-dictionary" class="tab" hidden>
  <div class="dict-grid">
- <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="80" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
- <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="60" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
- </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
+ <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="40" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
+ <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. До 40 букв одного алфавита. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="40" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
+ </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. До 32 букв одного алфавита, фраза до 79 символов. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="32" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="79" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
  <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>
@@ -618,8 +628,8 @@ kbd {
   'use strict';
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
   const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
-  const ru = new Set(('здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
-  const en = new Set(('hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
+  const ru = new Set(('проверка переключение настройка сделать отправить получить запись чтение сохранение сегодня сообщила спасибо здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский').split(/\s+/));
+  const en = new Set(('message messages receive address weird writing send sent received system software developer mess age hello hi hey thanks thank you please world good morning evening night how are is am was were be been being have has had do does did this that these those today tomorrow yesterday now later yes no not the a an in on at for from to with and or but if what where why when who which my your our their his her its it they we he she me us them welcome test testing keyboard typing language input text correct correction switch switcher program app application computer code developer project document file files folder email mail work working works word words name city system systems settings mode smart lite off help assistant training speed quick brown fox jump jumps over lazy dog time people power safety security privacy local open source internet windows linux mac macos user users version error errors password login server data true false function return const let var public private static class main import export string number print value count type print select select update delete insert table database create read write run hello hello-world github python javascript node rust go software use about home page example make made change changes must should could would can will sorry again right left fine great friend friends school study language english russian keyboard welcome thanks'.split(/\s+/)));
   const typos = Object.freeze({превет:'привет',привте:'привет',пирвет:'привет',здарвствуйте:'здравствуйте',здравстуйте:'здравствуйте',здраствуйте:'здравствуйте',здравствуите:'здравствуйте',спосибо:'спасибо',спаисбо:'спасибо',пожалуйсто:'пожалуйста',пожалуста:'пожалуйста',компютер:'компьютер',програма:'программа',ошыбка:'ошибка',ошыбки:'ошибки',сделоть:'сделать',севодня:'сегодня',сегдня:'сегодня',завтро:'завтра',клавиатруа:'клавиатура',teh:'the',recieve:'receive',adress:'address',helllo:'hello',thnaks:'thanks',langauge:'language',keybaord:'keyboard',wrold:'world',freind:'friend',wierd:'weird'});
   const yo = Object.freeze({еще:'ещё',зеленый:'зелёный',зеленая:'зелёная',зеленое:'зелёное',зеленые:'зелёные',елка:'ёлка',елки:'ёлки',ежик:'ёжик',еж:'ёж',отчет:'отчёт',отчеты:'отчёты'});
   const names = new Set(('саша маша максим анна иван александр алексей россия россии москва москве москву москвы ростов ростове ростова ростову азов азове азова петербург петербурге петербурга').split(' '));
@@ -632,11 +642,11 @@ kbd {
   const own = (o,k) => Object.prototype.hasOwnProperty.call(o,k);
   function config(settings) {
     const s = settings && typeof settings === 'object' ? settings : {};
-    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string').slice(0,10000).map(l) : []);
+    const normList = a => new Set(Array.isArray(a) ? a.filter(x => typeof x === 'string' && alphabet(x) && x.length<=40).slice(0,512).map(l) : []);
     const shortcuts = new Map();
     if (s.shortcuts && typeof s.shortcuts === 'object')
-      for (const [k,v] of Object.entries(s.shortcuts).slice(0,1000))
-        if (wordRE.test(k) && typeof v === 'string' && v.length && v.length <= 120 && !/[\r\n]/.test(v)) shortcuts.set(l(k),v);
+      for (const [k,v] of Object.entries(s.shortcuts).slice(0,512))
+        if (alphabet(k) && k.length<=32 && typeof v === 'string' && v.length && v.trim().length && v.length <= 79 && !/[\x00-\x1f\x7f-\x9f]/.test(v) && !["constructor","prototype"].includes(l(k))) shortcuts.set(l(k),v);
     return {mode:['smart','lite','off'].includes(s.mode) ? s.mode : 'smart', on: key=> !s.rules || s.rules[key] !== false,exceptions:normList(s.exceptions),words:normList(s.words),shortcuts};
   }
   function convertLayout(text,target) {
@@ -688,7 +698,9 @@ kbd {
     let offset=0;
     if(tail && original.length>240) {
       offset=original.length-240;
-      const next=original.slice(offset).search(/\s/);
+      // Do not inspect a partial line: its omitted beginning may be source
+      // code or other guarded context. Begin only at an observed line boundary.
+      const next=original.slice(offset).indexOf('\n');
       if(next<0) return {text:original,changes:[]};
       offset+=next+1;
     }
@@ -720,7 +732,7 @@ kbd {
       const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
-        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
           const joined=sameCase(prev.word,p+w);
           // Earlier token may already have a pending edit during explicit full-text mode.
           for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
@@ -742,7 +754,7 @@ kbd {
       }
       let next=t.word;
       function update(after,rule) {
-        if(after!==next) {
+        if(after!==next && (rule==='abbreviations'||(!c.exceptions.has(l(after))&&!locked(next,c)))) {
           // Multiple transformations on one token are reported as one bounded, final edit.
           const e=edits.find(x=>x.start===t.ws&&x.end===t.we);
           if(e) {e.after=after; if(e.rule==='capitals'&&rule!=='capitals')e.rule=rule;} else makeChange(edits,t.ws,t.we,t.word,after,rule);
@@ -750,7 +762,9 @@ kbd {
         }
       }
       if(c.on('abbreviations') && c.shortcuts.has(w)) {
-        update(c.shortcuts.get(w),'abbreviations'); continue;
+        const expansion=c.shortcuts.get(w);
+        if(tail && expansion.length+1>80) continue;
+        update(expansion,'abbreviations'); continue;
       }
       if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
         const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
@@ -761,13 +775,16 @@ kbd {
         if(l(next)==='ихний') update(sameCase(next,'их'),'grammar');
         else if(adj && own(grammar,l(prev.word)+' '+l(next))) update(sameCase(next,grammar[l(prev.word)+' '+l(next)]),'grammar');
       }
-      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) update(sameCase(next,yo[l(next)]),'yo');
+      if(c.on('yo')&&!allUpper(next)&&own(yo,l(next))) {
+        if(c.exceptions.has(l(yo[l(next)])))continue;
+        update(sameCase(next,yo[l(next)]),'yo');
+      }
       if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
       if(c.on('capitals') && !allUpper(next)) {
         if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
         if(sentenceStart(i,t)&&known(next,c)) update(upperFirst(next),'capitals');
       }
-      if(c.on('punctuation')&&adj&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
+      if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
         makeChange(edits,prev.we,prev.we,'',',','punctuation');
       }
     }
@@ -846,6 +863,64 @@ kbd {
       progress: total ? Math.floor(100 * prefix / total) : 100, complete: display === target
     };
   }
+  // Closed schema: a maximum of 24 fixed language/lesson/mode buckets.
+  // Never save entered text, individual events, timestamps or target text.
+  const aggregateKey = "cybtype-trainer-aggregate-v1";
+  const limits = { sessions: 10000, attempts: 10000000, errors: 10000000, ms: 8640000000, fixes: 10000000 };
+  function validBucket(value) {
+    return value && typeof value === "object" &&
+      Object.keys(limits).every(k => Number.isSafeInteger(value[k]) && value[k] >= 0 && value[k] <= limits[k]) &&
+      value.sessions > 0 && value.attempts > 0 && value.ms >= value.sessions &&
+      value.errors <= value.attempts;
+  }
+  function sanitizeAggregates(value) {
+    const clean = Object.create(null);
+    if (!value || typeof value !== "object") return clean;
+    for (const language of Object.keys(lessons)) {
+      for (let index = 0; index < lessons[language].length; index++) {
+        for (const mode of ["raw", "assist"]) {
+          const key = language + ":" + index + ":" + mode;
+          if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+          const record = value[key];
+          if (validBucket(record) && (mode !== "raw" || record.fixes === 0)) {
+            clean[key] = Object.fromEntries(Object.keys(limits).map(k => [k, record[k]]));
+          }
+        }
+      }
+    }
+    return clean;
+  }
+  function addResult(records, key, result) {
+    const current = sanitizeAggregates(records);
+    const previous = current[key] || { sessions:0, attempts:0, errors:0, ms:0, fixes:0 };
+    if (!result || !validBucket({ ...result, sessions:1 })) return current;
+    const updated = { sessions:previous.sessions+1 };
+    for (const k of ["attempts","errors","ms","fixes"]) updated[k] = previous[k] + result[k];
+    if (validBucket(updated)) {
+      const proposed = sanitizeAggregates({ ...current, [key]:updated });
+      if (proposed[key]) return proposed;
+    }
+    return current;
+  }
+  function aggregateMetrics(record) {
+    if (!validBucket(record)) return null;
+    return { sessions:record.sessions, cpm:Math.round(record.attempts*60000/record.ms),
+      accuracy:Math.round((record.attempts-record.errors)*1000/record.attempts)/10, fixes:record.fixes };
+  }
+  const fingers = ["левый мизинец","левый безымянный","левый средний","левый указательный",
+    "правый указательный","правый средний","правый безымянный","правый мизинец"];
+  const keyGroups = {
+    ru:["ёйфя1","цыч2","увс3","кеапми45","нгроть67","шлб8","щдю9","зхъэж.0"],
+    en:["`qaz1","wsx2","edc3","rfvtgb45","yhnujm67","ik,8","ol.9","p;[]'/0"]
+  };
+  function keyHint(key, language) {
+    if (!key) return "—";
+    if (key === " ") return "ПРОБЕЛ • большой палец";
+    const shifted = key.toLowerCase() !== key || "!?".includes(key) || (language === "ru" && key === ",");
+    const base = key === "!" ? "1" : key === "?" ? (language === "ru" ? "7" : "/") : (language === "ru" && key === "," ? "." : key.toLowerCase());
+    const finger = (keyGroups[language] || keyGroups.en).findIndex(group => group.includes(base));
+    return key + (shifted ? " (Shift)" : "") + (finger >= 0 ? " • " + fingers[finger] : "");
+  }
   function mount(container, options = {}) {
     const doc = container.ownerDocument || root.document;
     const make = (tag, cls, text) => {
@@ -880,7 +955,7 @@ kbd {
     };
     const box = make("section", "panel");
     box.append(make("h2", "title", "Слепая печать"));
-    const description = make("p", "description", "Тренируйтесь без подсказчика или проверяйте работу исправлений. Скорость, точность и ошибки учитываются по реальным нажатиям, отдельно от автозамен.");
+    const description = make("p", "description", "Тренируйтесь без подсказчика или проверяйте работу исправлений. Скорость и точность считаются по введённым символам, а прогресс — по совпавшему тексту. Автозамены учитываются отдельно. Галочка «С помощником» действует только при включённом основном помощнике. Если основной помощник выключить или поставить на паузу в процессе урока, смешанный результат не попадёт в итоги.");
     box.append(description);
     const controls = make("div", "controls");
     const language = select([["ru", "Русский"], ["en", "English"]]);
@@ -895,14 +970,16 @@ kbd {
     const prompt = make("div", "prompt");
     prompt.setAttribute("aria-label", "Текст упражнения");
     const guide = make("p", "guide");
+    guide.id = "ct-trainer-key-hint";
     const input = make("textarea", "input");
     input.rows = 3; input.placeholder = "Начните печатать здесь…";
+    input.setAttribute("aria-describedby", guide.id);
     input.setAttribute("aria-label", "Поле тренировки"); input.setAttribute("spellcheck", "false");
     input.setAttribute("autocomplete", "off"); input.setAttribute("autocorrect", "off");
     input.setAttribute("autocapitalize", "off");
     const statsBox = make("div", "stats");
     const values = {};
-    for (const [key, name] of [["cpm","Симв./мин"],["wpm","Слов/мин (5 симв.)"],["accuracy","Точность"],["errors","Ошибки"],["corrections","Автозамены"],["progress","Прогресс"],["time","Время"]]) {
+    for (const [key, name] of [["cpm","Введено симв./мин"],["wpm","Слов/мин (5 симв.)"],["accuracy","Точность ввода"],["errors","Ошибки"],["corrections","Автозамены"],["progress","Прогресс"],["time","Время"]]) {
       const card = make("div", "stat");
       values[key] = make("strong", "value", "0");
       card.append(values[key], make("span", "stat-label", name));
@@ -912,14 +989,56 @@ kbd {
     progress.max = 100; progress.setAttribute("aria-label", "Прогресс урока");
     const actions = make("div", "actions"), pause = button("Пауза"), reset = button("Сначала"), advance = button("Следующий урок");
     actions.append(pause, reset, advance);
-    box.append(prompt, guide, input, statsBox, progress, actions, status);
+    const history = make("section", "history");
+    history.append(make("h3", "history-title", "Результаты текущего урока"));
+    const summary = make("div", "history-summary");
+    const remember = checkbox(false), erase = button("Очистить результаты");
+    const historyControls = make("div", "history-controls");
+    historyControls.append(field("Хранить итоги на этом устройстве", remember), erase);
+    history.append(summary, historyControls, make("p", "description", "Сохраняются только суммарные числа завершённых уроков, без текста и истории ввода. По умолчанию — только до закрытия страницы."));
+    box.append(prompt, guide, input, statsBox, progress, actions, status, history);
     container.append(box);
-    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer;
-    let message = "";
+    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer, startMode, mixedMode;
+    let message = "", records = sanitizeAggregates(null);
+    let storage;
+    try {
+      storage = options.storage || root.localStorage;
+      const saved = storage && storage.getItem(aggregateKey);
+      if (saved && saved.length <= 16000) {
+        try { records = sanitizeAggregates(JSON.parse(saved)); remember.checked = true; }
+        catch { message = "Сохранённые итоги повреждены. Их можно очистить."; }
+      } else if (saved) message = "Сохранённые итоги превышают допустимый размер. Их можно очистить.";
+    } catch { storage = undefined; }
+    function persist() {
+      try {
+        if (!storage) throw Error("storage unavailable");
+        if (remember.checked) storage.setItem(aggregateKey, JSON.stringify(records));
+        else storage.removeItem(aggregateKey);
+      } catch {
+        message = remember.checked ?
+          "Не удалось записать итоги. Доступность сохранённой копии не подтверждена." :
+          "Не удалось удалить сохранённые итоги. Очистите данные этого приложения в браузере.";
+        remember.checked = false;
+      }
+    }
+    function modeKey(mode) { return language.value + ":" + lesson.value + ":" + mode; }
+    function renderHistory() {
+      summary.textContent = "";
+      for (const [mode, label] of [["raw","Без помощника"],["assist","С помощником"]]) {
+        const row = make("p", "history-row");
+        const m = aggregateMetrics(records[modeKey(mode)]);
+        row.append(make("strong", "", label), make("span","", m ?
+          "Завершено: " + m.sessions + " · " + m.cpm + " симв./мин · точность " + m.accuracy + "%" + (mode==="assist" ? " · автозамен: " + m.fixes : "") : "Нет завершённых попыток"));
+        summary.append(row);
+      }
+    }
     const now = typeof options.now === "function" ? options.now : Date.now;
     function age() { return elapsed + (activeSince === null ? 0 : Math.max(0, now() - activeSince)); }
     function settings() { return typeof options.getSettings === "function" ? (options.getSettings() || {}) : {}; }
     function isLite() { return lite.checked || settings().mode === "lite"; }
+    // The global off/pause state is a hard veto. The trainer checkbox is an
+    // additional opt-in, not a bypass. Treat a mid-lesson change as mixed.
+    function activeMode(config = settings()) { return assisted.checked && config.mode !== "off" ? "assist" : "raw"; }
     function updateClock() {
       if (timer !== undefined) { clearInterval(timer); timer = undefined; }
       if (!paused && !complete && started && !isLite()) {
@@ -949,19 +1068,26 @@ kbd {
       prompt.append(correct, next, remaining);
       prompt.style.whiteSpace = "pre-wrap";
       guide.hidden = !guidance.checked || m.complete;
+      input.setAttribute("aria-describedby", guide.hidden ? "" : guide.id);
       const key = expected[m.prefix];
-      guide.textContent = "Следующая клавиша: " + (key === " " ? "ПРОБЕЛ" : key || "—") + (key && key.toLowerCase() !== key ? " (Shift)" : "");
+      guide.textContent = "Следующая клавиша: " + keyHint(key, language.value);
+      renderHistory();
       input.disabled = paused || complete;
       pause.disabled = complete;
       pause.textContent = paused ? "Продолжить" : "Пауза";
       advance.disabled = !complete || Number(lesson.value) >= lessons[language.value].length - 1;
-      status.textContent = message || (complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." : "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
+      const statusText = message || (mixedMode ? "Режим помощника изменился. Для этого урока итоги не сохраняются." :
+        complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." :
+        assisted.checked && activeMode() === "raw" ? "Основной помощник выключен. Сейчас тренировка без исправлений." :
+        "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
+      // Do not repeatedly announce identical status on every keystroke.
+      if (status.textContent !== statusText) status.textContent = statusText;
     }
     function startLesson(focus = false) {
       target = lessons[language.value][Number(lesson.value)].text;
       display = ""; input.value = ""; stats = { attempts: 0, errors: 0 };
       corrections = 0; started = false; activeSince = null; elapsed = 0;
-      paused = false; complete = false; composing = false; message = "";
+      paused = false; complete = false; composing = false; startMode = null; mixedMode = false; message = "";
       updateClock(); render();
       if (focus) input.focus();
     }
@@ -978,17 +1104,23 @@ kbd {
     function processInput() {
       if (paused || complete || composing) return;
       let raw = input.value;
+      if (raw.length > target.length + 256) {
+        input.value = display;
+        message = "Удалите лишние символы и продолжите.";
+        render(); return;
+      }
       if (raw === display) return;
-      if (!started) { activeSince = now(); started = true; updateClock(); }
+      const config = settings(), mode = activeMode(config);
+      if (!started) { activeSince = now(); started = true; startMode = mode; updateClock(); }
+      else if (mode !== startMode) mixedMode = true;
       stats = recordInput(stats, display, raw, target);
       message = "";
       const delta = diffInsert(display, raw);
-      if (assisted.checked && delta.inserted && !delta.removed &&
+      if (mode === "assist" && delta.inserted && !delta.removed &&
           delta.start + chars(delta.inserted).length === chars(raw).length &&
           !target.startsWith(raw) && root.CybTypeEngine && typeof root.CybTypeEngine.correctTail === "function") {
-        const config = settings();
         try {
-          const result = root.CybTypeEngine.correctTail(raw, { ...config, mode: isLite() ? "lite" : "smart" });
+          const result = root.CybTypeEngine.correctTail(raw, { ...config, mode: lite.checked || config.mode === "lite" ? "lite" : "smart" });
           if (result && typeof result.text === "string" && result.text !== raw && commonPrefix(result.text,target)>commonPrefix(raw,target)) {
             corrections += Array.isArray(result.changes) ? Math.max(1, result.changes.length) : 1;
             raw = result.text; input.value = raw;
@@ -996,7 +1128,16 @@ kbd {
         } catch { message = "Помощник недоступен. Тренировка продолжается."; }
       }
       display = raw;
-      if (display === target) { complete = true; stopTime(); }
+      if (display === target) {
+        complete = true; stopTime();
+        const duration = Math.round(elapsed);
+        // Ignore zero-duration programmatic fills and excessively long sessions.
+        if (!mixedMode && duration >= 1000 && duration <= 86400000) {
+          records = addResult(records, modeKey(startMode),
+            { ...stats, ms:duration, fixes:corrections });
+          if (remember.checked) persist();
+        }
+      }
       render();
     }
     function rejectPaste(event) {
@@ -1014,7 +1155,19 @@ kbd {
     input.addEventListener("input", processInput);
     language.addEventListener("change", initLessons);
     lesson.addEventListener("change", () => startLesson());
-    assisted.addEventListener("change", () => { message = ""; render(); });
+    assisted.addEventListener("change", () => {
+      if (started) {
+        startLesson();
+        message = "Режим изменён. Урок начат сначала для раздельной статистики.";
+      }
+      render();
+    });
+    remember.addEventListener("change", () => { message = ""; persist(); render(); });
+    erase.addEventListener("click", () => {
+      records = sanitizeAggregates(null);
+      message = "Итоги всех уроков очищены.";
+      persist(); render();
+    });
     guidance.addEventListener("change", render);
     lite.addEventListener("change", () => { updateClock(); render(); });
     pause.addEventListener("click", () => {
@@ -1030,14 +1183,16 @@ kbd {
       if (!complete || Number(lesson.value) >= lessons[language.value].length - 1) return;
       lesson.value = String(Number(lesson.value) + 1); startLesson(true);
     });
+    const startupMessage = message;
     initLessons();
+    if (startupMessage) { message = startupMessage; render(); }
     return {
       reset: startLesson,
-      getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused }),
+      getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused, mixedMode }),
       destroy() { if (timer !== undefined) clearInterval(timer); box.remove(); }
     };
   }
-  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics };
+  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics, sanitizeAggregates, addResult, aggregateMetrics, keyHint };
   root.CybTypeTrainer = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);
@@ -1060,14 +1215,23 @@ const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
 RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
 const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
 const STORAGE="cybtype-settings-v1";
-function validWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function legacyWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function validWord(x){return typeof x==="string"&&x.length<=40&&(/^[A-Za-z]+$/.test(x)||/^[А-Яа-яЁё]+$/u.test(x))}
+function validShortcut(k,v){return validWord(k)&&k.length<=32&&typeof v==="string"&&v.trim().length>0&&v.length<=79&&!/[\x00-\x1f\x7f-\x9f]/.test(v)&&!["constructor","prototype"].includes(k.toLowerCase())}
+function activePersonal(settings) {
+ return {...settings,
+  exceptions:settings.exceptions.filter(validWord),
+  words:settings.words.filter(validWord),
+  shortcuts:Object.fromEntries(Object.entries(settings.shortcuts).filter(([k,v])=>validShortcut(k,v)))
+ }
+}
 function sanitizeSettings(value){
  const raw=value&&typeof value==="object"?value:{},r=raw.rules||{};
  const rules=Object.fromEntries(RULES.map(([key])=>[key,r[key]!==false]));
- function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(validWord).slice(0,500).map(x=>x.toLowerCase()))]}
+ function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(legacyWord).slice(0,500).map(x=>x.toLowerCase()))]}
  let shortcuts=Object.create(null);
  if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
-  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
+  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(legacyWord(k)&&k.length<=32&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
  return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
 }
@@ -1085,7 +1249,7 @@ function reverseTransaction(current,caret,tx){
  return {text:after,caret:Math.max(0,Math.min(after.length,newCaret))}
 }
 function applyAtCaret(text,caret,engine,settings){
- if(caret<0||caret>text.length||settings?.mode==="off")return {text,caret,changes:[]};
+ if(caret<0||caret>text.length||settings?.mode==="off"||/^[A-Za-zА-Яа-яЁё0-9_]/u.test(text.slice(caret)))return {text,caret,changes:[]};
  const prefix=text.slice(0,caret),suffix=text.slice(caret);
  const result=engine.correctTail(prefix,settings);
  if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
@@ -1096,7 +1260,7 @@ function journalPair(change){
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -1107,7 +1271,7 @@ try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}
 let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
 let trainer=null;
 const ed=$("editor");
-function effective(){return {...settings,mode:paused?"off":settings.mode}}
+function effective(){return activePersonal({...settings,mode:paused?"off":settings.mode})}
 function save(){try{root.localStorage.setItem(STORAGE,JSON.stringify(settings))}catch{}}
 function feedback(s){$("editor-feedback").textContent=s}
 function markMode(){
@@ -1224,26 +1388,26 @@ function renderDictionary(){
  function tokens(id,arr,key){
   const box=$(id);box.replaceChildren();
   if(!arr.length)box.append(E("span","muted","Пока пусто"));
-  for(const val of arr){const p=E("span","token",val),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
+  for(const val of arr){const p=E("span","token",val+(validWord(val)?"":" (неактивно: добавьте заново)")),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
  }
  tokens("exceptions-list",settings.exceptions,"exceptions");tokens("words-list",settings.words,"words");
  const box=$("shortcut-list");box.replaceChildren();
  if(!Object.keys(settings.shortcuts).length)box.append(E("p","muted","Пока нет сокращений."));
  for(const [k,v] of Object.entries(settings.shortcuts)){
-  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));
+  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));if(!validShortcut(k,v))inner.append(E("small","muted","Неактивно: сохраните заново с допустимой длиной и символами."));
   const b=E("button","delete-entry","Удалить");b.type="button";b.setAttribute("aria-label","Удалить сокращение "+k);b.addEventListener("click",()=>{delete settings.shortcuts[k];save();renderDictionary()});row.append(inner,b);box.append(row)
  }
 }
 function addWord(input,key){
  const val=$(input).value.trim().toLowerCase();
- if(!validWord(val)||settings[key].length>=500){$("dict-feedback").textContent="Введите одно слово из букв (до 60 символов).";return}
+ if(!validWord(val)||settings[key].length>=500&&!settings[key].includes(val)){$("dict-feedback").textContent="Введите одно слово из букв одного алфавита (до 40 символов).";return}
  if(!settings[key].includes(val))settings[key].push(val);
  $(input).value="";save();renderDictionary();updateSuggestions();$("dict-feedback").textContent="Слово добавлено."
 }
 function addShortcut(){
  const k=$("shortcut-input").value.trim().toLowerCase(),v=$("expansion-input").value.trim();
- if(!validWord(k)||k.length>30||!v||v.length>120||/[\r\n]/.test(v)||["constructor","prototype"].includes(k)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
-  $("dict-feedback").textContent="Сокращение — слово из букв (до 30), фраза — до 120 символов без переноса.";return
+ if(!validShortcut(k,v)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
+  $("dict-feedback").textContent="Сокращение — буквы одного алфавита (до 32), фраза — до 79 символов без управляющих символов.";return
  }
  settings.shortcuts[k]=v;$("shortcut-input").value="";$("expansion-input").value="";save();renderDictionary();$("dict-feedback").textContent="Сокращение добавлено."
 }

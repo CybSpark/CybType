@@ -546,3 +546,13 @@ kbd {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Trainer lesson results */
+.ct-trainer-history { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+.ct-trainer-history-title { font-size: 15px; font-weight: 650; margin: 0 0 8px; }
+.ct-trainer-history-row { display: grid; grid-template-columns: minmax(124px, 1fr) 3fr; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; margin: 0; }
+.ct-trainer-history-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 12px 0 6px; }
+.ct-trainer-history .ct-trainer-description { font-size: 12px; }
+@media (max-width: 560px) {
+  .ct-trainer-history-row { grid-template-columns: 1fr; gap: 3px; }
+}

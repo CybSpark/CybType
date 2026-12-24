@@ -1,13 +1,13 @@
-name: Release v0.2.0-preview
+name: Release v0.2.2-preview
 on:
   push:
     branches: [main]
     paths:
-      - '.github/workflows/release-v0.2.0-preview.yml'
+      - '.github/workflows/release-v0.2.2-preview.yml'
 permissions:
   contents: read
 concurrency:
-  group: release-v0.2.0-preview
+  group: release-v0.2.2-preview
   cancel-in-progress: false
 jobs:
   test:
@@ -16,28 +16,61 @@ jobs:
     uses: ./.github/workflows/windows-installer.yml
   native-acceptance:
     uses: ./.github/workflows/windows-tsf-interactive.yml
+  real-browser:
+    uses: ./.github/workflows/windows-tsf-browser.yml
+  rust-core-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: rustc --version && cargo --version && cargo test --offline --locked --manifest-path rust-core/Cargo.toml
   publish:
-    needs: [test, package, native-acceptance]
+    needs: [test, package, native-acceptance, real-browser, rust-core-linux]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: CybType-Windows-Dual-Architecture-Installer-Preview
           path: release-input
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: CybType-synthetic-ui-result
           path: acceptance
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: CybType-real-browser-acceptance
+          path: browser-acceptance
+      - name: Require verified browser pass-through or accepted ordinary scope
+        run: |
+          python - <<'PYBROWSER'
+          import json
+          from pathlib import Path
+          report=json.loads(Path('browser-acceptance/browser-acceptance.json').read_text())
+          browsers=report['browsers']
+          assert {b['browser'] for b in browsers}=={'Chrome','Edge'}
+          for b in browsers:
+              assert b['status'] in {'PASS_THROUGH_ONLY','CORRECTION_OBSERVED'}, b['browser']
+              fields={f['field']:f for f in b['fields']}
+              for field in ('password','url','email'):
+                  assert fields[field]['status']=='PASS_THROUGH'
+                  assert fields[field]['scope']['scopeok']==0
+          PYBROWSER
       - name: Require actual native acceptance rather than skip
         shell: bash
         run: |
           set -euo pipefail
           grep -F 'PASS: layout repair, undo, split repair' acceptance/ui-acceptance.txt
-          grep -F 'PASS: real classic Notepad Space RU/EN' acceptance/notepad-acceptance.txt
+          grep -F 'PASS: real classic Notepad Enter-only safety' acceptance/notepad-acceptance.txt
+          grep -F 'PASS: same-HWND private scope at Space key-up prevents native anchor and profile switch.' acceptance/ui-acceptance.txt
+          grep -F 'PASS: unlisted process passes through with universal disabled.' acceptance/renamed-notepad-off.txt
           grep -F 'PASS: opt-in real TSF input' acceptance/universal-acceptance.txt
       - name: Prepare and validate release assets
         shell: bash
@@ -47,6 +80,12 @@ jobs:
           cd release-input
           test -s CybType-Windows-x64-x86-Preview-Setup.exe
           test -s SHA256SUMS.txt
+          python - <<'PYCHECK'
+          import re
+          from pathlib import Path
+          manifest=Path('SHA256SUMS.txt').read_text()
+          assert re.fullmatch(r'[0-9a-f]{64} [ *]CybType-Windows-x64-x86-Preview-Setup[.]exe\n?',manifest)
+          PYCHECK
           sha256sum -c SHA256SUMS.txt
           python -c "from pathlib import Path; assert Path('CybType-Windows-x64-x86-Preview-Setup.exe').read_bytes()[:2] == b'MZ'"
           cp CybType-Windows-x64-x86-Preview-Setup.exe ../release-assets/
@@ -67,13 +106,15 @@ jobs:
               assert z.testzip() is None
           PYZIP
           (cd release-assets && sha256sum CybType-offline.zip > CybType-offline-SHA256SUMS.txt)
+          grep -Fx "source_commit=$GITHUB_SHA" <(tr -d '\r' < release-input/BUILD-ENVIRONMENT.txt)
+          cp release-input/BUILD-ENVIRONMENT.txt release-assets/CybType-Windows-BUILD-ENVIRONMENT.txt
           ls -l release-assets
       - name: Publish new prerelease only after every required check
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: 'v0.2.0-preview'
-          RELEASE_NOTES: 'release-notes/v0.2.0-preview.md'
+          RELEASE_TAG: 'v0.2.2-preview'
+          RELEASE_NOTES: 'release-notes/v0.2.2-preview.md'
         run: |
           set -euo pipefail
           test "$GITHUB_REF" = refs/heads/main
@@ -86,10 +127,10 @@ jobs:
           fi
           existing=$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG")
           test -z "$existing"
-          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --title "CybType 0.2.0-preview" --notes-file "$RELEASE_NOTES" --prerelease --draft
+          gh release create "$RELEASE_TAG" release-assets/* --target "$GITHUB_SHA" --title "CybType 0.2.2-preview" --notes-file "$RELEASE_NOTES" --prerelease --draft
           gh release view "$RELEASE_TAG" --json isDraft,isPrerelease,tagName,targetCommitish,assets > release-receipt.json
           python - <<'PYVERIFY'
-          import json, os
+          import json, os, hashlib
           from pathlib import Path
           receipt=json.loads(Path('release-receipt.json').read_text())
           assert receipt['isDraft'] and receipt['isPrerelease']
@@ -98,6 +139,10 @@ jobs:
           want={p.name:p.stat().st_size for p in Path('release-assets').iterdir() if p.is_file()}
           actual={a['name']:a['size'] for a in receipt['assets']}
           assert want==actual, (want,actual)
+          for asset in receipt['assets']:
+              expected='sha256:'+hashlib.sha256((Path('release-assets')/asset['name']).read_bytes()).hexdigest()
+              assert asset.get('digest')==expected, 'Release asset digest missing or different: '+asset['name']
           PYVERIFY
           gh release edit "$RELEASE_TAG" --draft=false --prerelease
+          test "$(git ls-remote --tags origin "refs/tags/$RELEASE_TAG" | cut -f1)" = "$GITHUB_SHA"
           gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets

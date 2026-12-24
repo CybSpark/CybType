@@ -16,14 +16,23 @@ const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
 RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
 const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
 const STORAGE="cybtype-settings-v1";
-function validWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function legacyWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
+function validWord(x){return typeof x==="string"&&x.length<=40&&(/^[A-Za-z]+$/.test(x)||/^[А-Яа-яЁё]+$/u.test(x))}
+function validShortcut(k,v){return validWord(k)&&k.length<=32&&typeof v==="string"&&v.trim().length>0&&v.length<=79&&!/[\x00-\x1f\x7f-\x9f]/.test(v)&&!["constructor","prototype"].includes(k.toLowerCase())}
+function activePersonal(settings) {
+ return {...settings,
+  exceptions:settings.exceptions.filter(validWord),
+  words:settings.words.filter(validWord),
+  shortcuts:Object.fromEntries(Object.entries(settings.shortcuts).filter(([k,v])=>validShortcut(k,v)))
+ }
+}
 function sanitizeSettings(value){
  const raw=value&&typeof value==="object"?value:{},r=raw.rules||{};
  const rules=Object.fromEntries(RULES.map(([key])=>[key,r[key]!==false]));
- function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(validWord).slice(0,500).map(x=>x.toLowerCase()))]}
+ function list(v){return [...new Set((Array.isArray(v)?v:[]).filter(legacyWord).slice(0,500).map(x=>x.toLowerCase()))]}
  let shortcuts=Object.create(null);
  if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
-  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
+  for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(legacyWord(k)&&k.length<=32&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
  return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
 }
@@ -41,7 +50,7 @@ function reverseTransaction(current,caret,tx){
  return {text:after,caret:Math.max(0,Math.min(after.length,newCaret))}
 }
 function applyAtCaret(text,caret,engine,settings){
- if(caret<0||caret>text.length||settings?.mode==="off")return {text,caret,changes:[]};
+ if(caret<0||caret>text.length||settings?.mode==="off"||/^[A-Za-zА-Яа-яЁё0-9_]/u.test(text.slice(caret)))return {text,caret,changes:[]};
  const prefix=text.slice(0,caret),suffix=text.slice(caret);
  const result=engine.correctTail(prefix,settings);
  if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
@@ -52,7 +61,7 @@ function journalPair(change){
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -63,7 +72,7 @@ try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}
 let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
 let trainer=null;
 const ed=$("editor");
-function effective(){return {...settings,mode:paused?"off":settings.mode}}
+function effective(){return activePersonal({...settings,mode:paused?"off":settings.mode})}
 function save(){try{root.localStorage.setItem(STORAGE,JSON.stringify(settings))}catch{}}
 function feedback(s){$("editor-feedback").textContent=s}
 function markMode(){
@@ -180,26 +189,26 @@ function renderDictionary(){
  function tokens(id,arr,key){
   const box=$(id);box.replaceChildren();
   if(!arr.length)box.append(E("span","muted","Пока пусто"));
-  for(const val of arr){const p=E("span","token",val),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
+  for(const val of arr){const p=E("span","token",val+(validWord(val)?"":" (неактивно: добавьте заново)")),b=E("button","","×");b.type="button";b.setAttribute("aria-label","Удалить "+val);b.addEventListener("click",()=>{settings[key]=settings[key].filter(x=>x!==val);save();renderDictionary();updateSuggestions()});p.append(b);box.append(p)}
  }
  tokens("exceptions-list",settings.exceptions,"exceptions");tokens("words-list",settings.words,"words");
  const box=$("shortcut-list");box.replaceChildren();
  if(!Object.keys(settings.shortcuts).length)box.append(E("p","muted","Пока нет сокращений."));
  for(const [k,v] of Object.entries(settings.shortcuts)){
-  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));
+  const row=E("div","shortcut-row"),inner=E("div");inner.append(E("b","",k),E("small","",v));if(!validShortcut(k,v))inner.append(E("small","muted","Неактивно: сохраните заново с допустимой длиной и символами."));
   const b=E("button","delete-entry","Удалить");b.type="button";b.setAttribute("aria-label","Удалить сокращение "+k);b.addEventListener("click",()=>{delete settings.shortcuts[k];save();renderDictionary()});row.append(inner,b);box.append(row)
  }
 }
 function addWord(input,key){
  const val=$(input).value.trim().toLowerCase();
- if(!validWord(val)||settings[key].length>=500){$("dict-feedback").textContent="Введите одно слово из букв (до 60 символов).";return}
+ if(!validWord(val)||settings[key].length>=500&&!settings[key].includes(val)){$("dict-feedback").textContent="Введите одно слово из букв одного алфавита (до 40 символов).";return}
  if(!settings[key].includes(val))settings[key].push(val);
  $(input).value="";save();renderDictionary();updateSuggestions();$("dict-feedback").textContent="Слово добавлено."
 }
 function addShortcut(){
  const k=$("shortcut-input").value.trim().toLowerCase(),v=$("expansion-input").value.trim();
- if(!validWord(k)||k.length>30||!v||v.length>120||/[\r\n]/.test(v)||["constructor","prototype"].includes(k)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
-  $("dict-feedback").textContent="Сокращение — слово из букв (до 30), фраза — до 120 символов без переноса.";return
+ if(!validShortcut(k,v)||Object.keys(settings.shortcuts).length>=300&&!Object.prototype.hasOwnProperty.call(settings.shortcuts,k)){
+  $("dict-feedback").textContent="Сокращение — буквы одного алфавита (до 32), фраза — до 79 символов без управляющих символов.";return
  }
  settings.shortcuts[k]=v;$("shortcut-input").value="";$("expansion-input").value="";save();renderDictionary();$("dict-feedback").textContent="Сокращение добавлено."
 }

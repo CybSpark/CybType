@@ -55,7 +55,7 @@ jobs:
           "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
-          @("source_commit=$env:GITHUB_SHA", (rustc --version), (cargo --version), "Inno Setup $((Get-Item $iscc).VersionInfo.FileVersion)") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
+          @("source_commit=$env:GITHUB_SHA", "run_id=$env:GITHUB_RUN_ID", "run_attempt=$env:GITHUB_RUN_ATTEMPT", "runner_os=$env:RUNNER_OS", "runner_arch=$env:RUNNER_ARCH", "image_os=$env:ImageOS", "image_version=$env:ImageVersion", (rustc --version), (cargo --version), "Inno Setup $((Get-Item $iscc).VersionInfo.FileVersion)") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybType-Windows-Dual-Architecture-Installer-Preview

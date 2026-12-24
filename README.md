@@ -8,7 +8,7 @@ A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer
 
 [Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md) · [Design system](DESIGN.md)
 
-**v0.2.1-preview:** redesigned standalone editor and trainer, plus a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
+**v0.2.2-preview:** expanded conservative input rules, opt-in numeric lesson progress and a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
 
 ## Run now
 
@@ -23,16 +23,16 @@ The launcher serves the application on loopback only. No runtime third-party pac
 ## Standalone editor and trainer features
 
 - Conservative automatic wrong-layout repair (RU ↔ EN), bounded common-typo dictionary, accidental word splits, two capitals, sentence starts, a small list of names/places, explicit ё substitutions, duplicate function words and a few context-specific grammar/punctuation rules.
-- Rules can be enabled individually. Smart, Lite and Off modes; Lite avoids the grammar pass and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged.
+- Rules can be enabled individually. Smart, Lite and Off modes; Lite omits contextual grammar and comma insertion and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged. Very long lines are left unchanged during automatic tail correction when the full context cannot be verified.
 - User vocabulary, words excluded from correction and abbreviation expansions; autocomplete suggestions accepted with Tab or a click. Manual selection/word layout conversion, full-text explicit check, copy and TXT export.
 - Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal is opt-in and records only timestamp and rule category; never before/after text, even in exports.
-- 12 original typing lessons, RU/EN, raw attempts CPM/WPM (five characters), raw error count and accuracy separated from assisted fixes, exact completion progress, pause/reset and keyboard guidance.
+- 12 original typing lessons, RU/EN, raw attempts CPM/WPM (five characters), raw error count and accuracy separated from assisted fixes, exact completion progress, pause/reset and finger guidance. Optional local numeric totals for completed lessons distinguish assisted and unassisted practice. Changing the lesson toggle restarts the lesson; global pause always disables correction, and mixed-mode attempts are not added to totals. Saved results can be erased.
 
 **Standalone scope:** `CybType.html` performs automatic repairs only in its own editor and trainer. It does not switch the operating system keyboard, register global hotkeys or monitor other applications. The separate Windows native developer preview below is optional; it is not part of the browser editor. Review corrections before using the text. No AI/cloud model is used.
 
 ## Privacy
 
-Editor and training text stay in memory and are not saved to localStorage or sent anywhere. Only user-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Do not enter secrets in shortcuts. The correction journal defaults to off and stores only session timestamps and categories; exporting editor text is a separate explicit action. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.
+Editor and training text stay in memory and are not saved to localStorage or sent anywhere. User-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Trainer progress is session-only unless explicitly saved: only bounded numeric aggregates per lesson and mode, no raw text, events or timestamps. Do not enter secrets in shortcuts. The correction journal defaults to off and stores only session timestamps and categories; exporting editor text is a separate explicit action. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.
 
 ## Development
 

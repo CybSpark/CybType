@@ -1,6 +1,6 @@
 ; CybType developer preview: one x64 Windows installer, both TSF bitnesses.
 ; Inno Setup 6.7+; inputs are the repo's previously built DLLs and panel.
-#define PreviewVersion "0.2.1-preview"
+#define PreviewVersion "0.2.2-preview"
 #define ClsidKey "Software\Classes\CLSID\{{8e0358c4-5979-46f1-b021-0e4822151071}"
 [Setup]
 AppId={{B1E4D698-D963-4712-9A7C-6F478214CF4D}
