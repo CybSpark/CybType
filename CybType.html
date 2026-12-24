@@ -564,7 +564,7 @@ kbd {
   <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>Веб-версия · v0.2.0-preview</footer>
+ <footer>Веб-версия · v0.2.1-preview</footer>
 </aside>
 <main>
 <header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
@@ -593,7 +593,7 @@ kbd {
  </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></article>
 </section>
 <section id="tab-rules" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>Только текущая сессия; исходный набираемый текст не сохраняется.</small></span><input id="log-enabled" type="checkbox" class="switch" checked></label></article>
+ <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>По умолчанию выключено. Только время и категория в текущей сессии, без исходного или исправленного текста.</small></span><input id="log-enabled" type="checkbox" class="switch"></label></article>
  <article class="card"><h2>Горячие клавиши</h2><div class="hotkeys"><div><b>Двойной Shift</b><small>Отменить последнее исправление, если исходный фрагмент не изменён.</small></div><div><b>Ctrl + Alt + Z</b><small>Альтернативная отмена в редакторе.</small></div><div><b>Tab</b><small>Дополнить текущий префикс, если есть подсказка; иначе обычный переход.</small></div></div><p class="muted">Это клавиши внутри CybType, не глобальные перехватчики ОС. Мобильная клавиатура может не передавать нажатия Shift.</p></article>
 </section>
 <section id="tab-dictionary" class="tab" hidden>
@@ -603,7 +603,7 @@ kbd {
  </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 исправлений в текущей вкладке. Секреты и развёрнутые сокращения не записываются.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта может содержать фрагменты текста — проверьте перед передачей.</small></article>
+ <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>
 </section>
 <section id="tab-trainer" class="tab" hidden><div id="trainer-root"></div></section>
 <section class="footnote"><b>Конфиденциальность:</b> нет сетевых запросов, фоновой записи клавиатуры или сохранения текста. Личные настройки хранятся в этом браузере; очистить их можно через настройки сайта/браузера. Программа не гарантирует идеальную грамматику.</section>
@@ -1069,7 +1069,7 @@ function sanitizeSettings(value){
  if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
   for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
- return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled!==false}
+ return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
 }
 function makeTransaction(before,after,caret){
  let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
@@ -1092,11 +1092,9 @@ function applyAtCaret(text,caret,engine,settings){
  return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
 }
 function journalPair(change){
- const b=String(change.before||""),a=String(change.after||"");
- // Do not display expanded user phrases, code, identifiers, emails, numbers or long fragments.
- if(change.rule==="abbreviations"||b.length>40||a.length>40||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(b)||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(a)||b.split(/\s+/).length>3||a.split(/\s+/).length>3)
-  return {before:"",after:"",masked:true};
- return {before:b,after:a,masked:false}
+ // Metadata only: no heuristic can identify every secret in ordinary letters.
+ // Before/after strings are intentionally excluded even from explicit exports.
+ return {masked:true}
 }
 const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
@@ -1142,7 +1140,8 @@ function updateSuggestions(){
 function record(changes){
  if(!settings.logEnabled||paused||!Array.isArray(changes))return;
  for(const ch of changes.slice(-100)){
-  const pair=journalPair(ch),item={...pair,rule:String(ch.rule||"unknown").slice(0,40),time:new Date().toISOString()};
+  const rule=Object.hasOwn(RULE_LABEL,ch.rule)?ch.rule:"unknown";
+  const item={rule,time:new Date().toISOString()};
   journal.unshift(item);
  }
  journal=journal.slice(0,100);renderJournal();
@@ -1153,8 +1152,8 @@ function setCorrected(before,result,caret,oldCaret){
  ed.value=result.text;ed.setSelectionRange(Math.min(caret,result.text.length),Math.min(caret,result.text.length));
  $("undo").disabled=false;
  record(result.changes);
- const last=result.changes?.at(-1);const pair=last?journalPair(last):{masked:true};
- $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","",pair.masked?"Изменение выполнено (текст скрыт)":pair.before+" → "+pair.after));
+ const last=result.changes?.at(-1);
+ $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","","Изменение выполнено (текст скрыт)"));
  feedback("Исправлено: "+(result.changes?.length||1));stats();updateSuggestions();
  return true
 }
@@ -1206,13 +1205,8 @@ function renderJournal(){
  for(const item of journal){
   const row=E("div","journal-row"),content=E("div");
   content.append(E("small","",new Date(item.time).toLocaleTimeString("ru-RU")+" · "+(RULE_LABEL[item.rule]||"Исправление")));
-  if(item.masked)content.append(E("span","","Текст замены скрыт"));else{content.append(E("span","",item.before||"(добавление)"),E("span","after"," → "+(item.after||"(удалено)")))}
+  content.append(E("span","","Только категория; текст не записан"));
   row.append(content);
-  if(!item.masked&&validWord(item.before)){
-   const actions=E("div","journal-actions"),btn=E("button","ghost","Не исправлять");btn.type="button";
-   btn.addEventListener("click",()=>{const v=item.before.toLowerCase();if(!settings.exceptions.includes(v)&&settings.exceptions.length<500){settings.exceptions.push(v);save();renderDictionary();btn.disabled=true;btn.textContent="Добавлено"}});
-   actions.append(btn);row.append(actions)
-  }
   box.append(row)
  }
 }
@@ -1296,7 +1290,7 @@ $("add-word").addEventListener("click",()=>addWord("word-input","words"));
 $("add-shortcut").addEventListener("click",addShortcut);
 for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
 $("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
-$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session corrections; review before sharing.",entries:journal},null,2),"application/json"));
+$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session correction metadata only; review timing and categories before sharing.",entries:journal},null,2),"application/json"));
 markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");
 })(typeof globalThis!=="undefined"?globalThis:this);
 </script></body></html>

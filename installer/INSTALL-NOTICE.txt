@@ -18,3 +18,5 @@ if an application still has the text service loaded. After unregistration the re
 
 Microsoft Word is an unverified, separately gated test candidate. Actual
 browser support varies by text field and its input scope.
+
+Security preview: rejects unsafe installation directory ownership/ACLs and existing registrations. Classic Notepad no longer switches profiles on Space; fresh scope is required before RichEdit committed-range access.

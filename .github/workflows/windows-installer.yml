@@ -17,13 +17,20 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 18
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
       - name: Build native x64 preview
         shell: cmd
         run: windows\build.cmd
       - name: Build native x86 preview
         shell: cmd
         run: windows\build-x86.cmd
+      - name: Verify direct COM collisions in both views before packaging
+        shell: cmd
+        run: |
+          windows\dist\com_smoke.exe "%CD%\windows\dist\CybTypeTsf.dll" --conflict || exit /b 1
+          windows\dist\x86\com_smoke.exe "%CD%\windows\dist\x86\CybTypeTsf.dll" --conflict || exit /b 1
       - name: Build unsigned Inno Setup installer
         shell: pwsh
         run: |
@@ -47,12 +54,14 @@ jobs:
           $hash=(Get-FileHash package/CybType-Windows-x64-x86-Preview-Setup.exe -Algorithm SHA256).Hash.ToLower()
           "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
-      - uses: actions/upload-artifact@v4
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
+          @("source_commit=$env:GITHUB_SHA", (rustc --version), (cargo --version), "Inno Setup $((Get-Item $iscc).VersionInfo.FileVersion)") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybType-Windows-Dual-Architecture-Installer-Preview
           path: package/
           if-no-files-found: error
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: CybType-Installer-Acceptance

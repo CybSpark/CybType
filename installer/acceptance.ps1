@@ -181,6 +181,25 @@ try {
         $fixture.Dispose()
     }
     Assert-Clean
+    # Verify a new, deliberately weak ancestor is rejected. Never touch an
+    # existing parent directory or ACL; this test is disposable hosted CI only.
+    $parent=Split-Path $base
+    if(Test-Path -LiteralPath $parent){throw 'Expected fresh synthetic ancestor path.'}
+    New-Item -ItemType Directory -Path $parent | Out-Null
+    $originalAcl=Get-Acl -LiteralPath $parent
+    try {
+        $acl=Get-Acl -LiteralPath $parent
+        $sid=[System.Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+        $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'Modify','ContainerInherit,ObjectInherit','None','Allow')
+        $acl.AddAccessRule($rule);Set-Acl -LiteralPath $parent -AclObject $acl
+        $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'weak-parent.log') + '"'))
+        if($rc -eq 0 -or (Test-Path -LiteralPath $base) -or (Read-Registration 'Registry64') -or (Read-Registration 'Registry32')){throw 'Weak ancestor was not refused.'}
+        Write-Host 'PASS: setup refused the synthetic weak ancestor ACL.'
+    } finally {
+        Set-Acl -LiteralPath $parent -AclObject $originalAcl
+        if(!(Get-ChildItem -LiteralPath $parent -Force)){Remove-Item -LiteralPath $parent}
+    }
+    Assert-Clean
     Require-Exit $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'install.log') + '"'))
     $installed=$true
     Test-Registered

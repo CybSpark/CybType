@@ -41,6 +41,11 @@ int wmain(int argc,wchar_t**argv){
  if(!rc&&unload()!=S_OK)rc=11;
  if(!rc){
    if(cybtype::enabled())rc=17;
+   // A bare, pre-created, signaled event must never grant consent.
+   HANDLE forged=CreateEventW(nullptr,TRUE,TRUE,cybtype::ConsentEvent);
+   if(!forged||GetLastError()==ERROR_ALREADY_EXISTS||cybtype::enabled()||cybtype::create_control_event())rc=24;
+   if(forged)CloseHandle(forged);
+   if(!rc)std::cout<<"PASS: pre-created signaled event without verified live owner rejected.\n";
    HANDLE permit=cybtype::create_control_event();
    if(!permit)rc=18;
    else {
@@ -56,6 +61,28 @@ int wmain(int argc,wchar_t**argv){
      CloseHandle(lite);
      if(cybtype::lite_mode())rc=23;
    }
+   }
+ }
+ // Explicit disposable CI fixture only: never overwrite existing state.
+ if(!rc&&argc==3&&std::wstring_view(argv[2])==L"--conflict"){
+   wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
+   if(_wcsicmp(ci,L"true")!=0)rc=25;
+   else {
+     wchar_t id[64]{};StringFromGUID2(CLSID_CybType,id,64);
+     std::wstring clsid=std::wstring(L"Software\\Classes\\CLSID\\")+id;
+     HKEY key=nullptr;DWORD disposition=0;const wchar_t marker[]=L"CYBTYPE_SYNTHETIC_CONFLICT";
+     LONG e=RegCreateKeyExW(HKEY_LOCAL_MACHINE,clsid.c_str(),0,nullptr,0,KEY_READ|KEY_WRITE,nullptr,&key,&disposition);
+     if(e!=ERROR_SUCCESS||disposition!=REG_CREATED_NEW_KEY){if(key)RegCloseKey(key);rc=26;}
+     else {
+       bool saved=RegSetValueExW(key,nullptr,0,REG_SZ,reinterpret_cast<const BYTE*>(marker),sizeof(marker))==ERROR_SUCCESS;
+       HRESULT deniedReg=saved?reg():S_OK,deniedUnreg=saved?unreg():S_OK;
+       wchar_t found[64]{};DWORD bytes=sizeof(found),type=0;
+       bool intact=saved&&RegQueryValueExW(key,nullptr,nullptr,&type,reinterpret_cast<BYTE*>(found),&bytes)==ERROR_SUCCESS&&type==REG_SZ&&wcscmp(found,marker)==0;
+       RegCloseKey(key);
+       if(!intact||SUCCEEDED(deniedReg)||SUCCEEDED(deniedUnreg))rc=27;
+       if(intact&&RegDeleteKeyW(HKEY_LOCAL_MACHINE,clsid.c_str())!=ERROR_SUCCESS)rc=28;
+       if(!rc)std::cout<<"PASS: direct COM register/unregister preserved conflicting synthetic CLSID.\n";
+     }
    }
  }
  // Only called with --register on a disposable hosted CI runner.

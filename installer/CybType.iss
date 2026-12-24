@@ -1,6 +1,6 @@
 ; CybType developer preview: one x64 Windows installer, both TSF bitnesses.
 ; Inno Setup 6.7+; inputs are the repo's previously built DLLs and panel.
-#define PreviewVersion "0.2.0-preview"
+#define PreviewVersion "0.2.1-preview"
 #define ClsidKey "Software\Classes\CLSID\{{8e0358c4-5979-46f1-b021-0e4822151071}"
 [Setup]
 AppId={{B1E4D698-D963-4712-9A7C-6F478214CF4D}
@@ -65,7 +65,8 @@ Name: "{group}\Uninstall CybType Preview"; Filename: "{uninstallexe}"
 [Code]
 const
   ClsidRegistry = 'Software\Classes\CLSID\{8e0358c4-5979-46f1-b021-0e4822151071}';
-  ControlEvent = 'Local\CybSpark.CybType.PermitPreview.v1';
+  ControlEvent = 'Local\CybSpark.CybType.PermitPreview.v2';
+  LegacyControlEvent = 'Local\CybSpark.CybType.PermitPreview.v1';
   ReparsePoint = $400;
   NoAttributes = $FFFFFFFF;
 
@@ -85,6 +86,7 @@ function PanelOpen: Boolean;
 var H: THandle;
 begin
   H := OpenEventW($00100000, False, ControlEvent);
+  if H = 0 then H := OpenEventW($00100000, False, LegacyControlEvent);
   Result := H <> 0;
   if Result then CloseHandle(H);
 end;
@@ -102,6 +104,31 @@ var A: Cardinal;
 begin
   A := GetFileAttributesW(Path);
   Result := (A <> NoAttributes) and ((A and ReparsePoint) <> 0);
+end;
+
+// Use a fixed Windows system executable, no profiles or external code. A
+// pre-existing parent with a weak ACL is not a trusted Program Files location.
+function SecureDirectory(const Path: string): Boolean;
+var Escaped, Script: string; ExitCode: Integer;
+begin
+  Result := False;
+  if not DirExists(Path) or IsReparse(Path) then Exit;
+  Escaped := Path;
+  StringChangeEx(Escaped, '''', '''''', True);
+  Script := '$ErrorActionPreference=''Stop''; try { ' +
+    '$acl=Get-Acl -LiteralPath ''' + Escaped + '''; ' +
+    '$owner=$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; ' +
+    '$trusted=@(''S-1-5-18'',''S-1-5-32-544'',''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464''); ' +
+    'if($owner -notin $trusted){exit 11}; ' +
+    'foreach($ace in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){ if($ace.AccessControlType -ne ''Allow''){continue}; ' +
+    '$sid=$ace.IdentityReference.Value; ' +
+    'if($sid -in $trusted){continue}; ' +
+    'if($sid -eq ''S-1-3-0'' -and ($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)){continue}; ' +
+    'if(([int64]$ace.FileSystemRights -band 0xD0156) -ne 0){exit 12}; ' +
+    '}; exit 0 } catch {exit 13}';
+  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoLogo -NoProfile -NonInteractive -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
+    Result := ExitCode = 0;
 end;
 
 function InitializeSetup: Boolean;
@@ -130,6 +157,11 @@ begin
   end;
   if IsReparse(ExpandConstant('{autopf}')) or IsReparse(Parent) or IsReparse(Expected) then begin
     Result := 'Reparse-point installation directories are not supported.';
+    Exit;
+  end;
+  if not SecureDirectory(ExpandConstant('{autopf}')) or
+     (DirExists(Parent) and not SecureDirectory(Parent)) or FileExists(Parent) then begin
+    Result := 'Program Files or the CybSpark parent does not have a verified administrator-controlled owner and ACL.';
     Exit;
   end;
   if DirExists(Expected) or FileExists(Expected) then begin
@@ -163,9 +195,14 @@ begin
     ErrorNotice('Registered components differ from this installation. No registry keys or files were removed.');
     Exit;
   end;
-  if IsReparse(ExpandConstant('{app}')) or IsReparse(ExpandConstant('{app}\x64')) or
-     IsReparse(ExpandConstant('{app}\x86')) then begin
-    ErrorNotice('Unexpected directory link detected. Uninstall stopped without changes.');
+  if not SecureDirectory(ExpandConstant('{autopf}')) or
+     not SecureDirectory(ExpandConstant('{autopf}\CybSpark')) or
+     not SecureDirectory(ExpandConstant('{app}')) or
+     not SecureDirectory(ExpandConstant('{app}\x64')) or
+     not SecureDirectory(ExpandConstant('{app}\x86')) or
+     IsReparse(ExpandConstant('{app}\x64\CybTypeTsf.dll')) or
+     IsReparse(ExpandConstant('{app}\x86\CybTypeTsf.dll')) then begin
+    ErrorNotice('An unexpected directory ACL or link was detected. Uninstall stopped without changes.');
     Exit;
   end;
   Result := True;

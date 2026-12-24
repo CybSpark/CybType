@@ -11,6 +11,7 @@
 #include <cstring>
 #include <algorithm>
 #include <functional>
+#include <initializer_list>
 #include <new>
 #include <string>
 #include <utility>
@@ -45,9 +46,23 @@ std::wstring process_basename(){
  if(!len||len>=MAX_PATH)return {};
  const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;return name;
 }
+// A basename alone never confers trusted-editor status.
+std::wstring full_module_path(HMODULE handle){
+ wchar_t path[MAX_PATH]{};DWORD len=GetModuleFileNameW(handle,path,MAX_PATH);
+ return len&&len<MAX_PATH?std::wstring(path,len):std::wstring{};
+}
 bool known_process(const std::wstring& name){
- return _wcsicmp(name.data(),L"notepad.exe")==0||_wcsicmp(name.data(),L"wordpad.exe")==0||
-        _wcsicmp(name.data(),L"CybTypeTsfProbe.exe")==0||_wcsicmp(name.data(),L"winword.exe")==0;
+ auto path=full_module_path(nullptr);if(path.empty())return false;
+ if(_wcsicmp(name.c_str(),L"winword.exe")==0)return word_process();
+ if(_wcsicmp(name.c_str(),L"notepad.exe")==0){
+   wchar_t sys[MAX_PATH]{};DWORD n=GetSystemDirectoryW(sys,MAX_PATH);
+   return n&&n<MAX_PATH&&_wcsicmp(path.c_str(),(std::wstring(sys)+L"\\notepad.exe").c_str())==0;
+ }
+ if(_wcsicmp(name.c_str(),L"CybTypeTsfProbe.exe")==0){
+   auto dll=full_module_path(module);auto split=dll.find_last_of(L'\\');
+   return split!=std::wstring::npos&&_wcsicmp(path.c_str(),(dll.substr(0,split)+L"\\CybTypeTsfProbe.exe").c_str())==0;
+ }
+ return false;
 }
 bool blocked_process(const std::wstring& name){
  // Never process input in standard security, credential or terminal shells.
@@ -64,8 +79,8 @@ bool allowed_process(){
  if(_wcsicmp(name.c_str(),L"winword.exe")==0)return cybtype::word_preview()&&word_process();
  return known_process(name)||cybtype::universal_mode();
 }
-bool generic_surface(ITfContext* context){
- if(!context||!cybtype::universal_mode())return false;
+bool matching_surface(ITfContext* context){
+ if(!context)return false;
  HWND focus=GetFocus(),root=GetForegroundWindow();DWORD pid=0,docpid=0;
  if(!focus||!root||GetAncestor(focus,GA_ROOT)!=root||
     GetWindowThreadProcessId(focus,&pid)!=GetCurrentThreadId()||pid!=GetCurrentProcessId()||
@@ -159,9 +174,10 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  if(!context||!caret)return false;
  if(!cybtype::enabled()){tick(NoPermission);return false;}
  if(!allowed_process()||!exclusions.permits(process_basename())){tick(NoProcess);return false;}
- const auto basename=process_basename();const bool generic=!known_process(basename);
- if(generic&&!generic_surface(context)){tick(NoFocus);return false;}
- if(word_process()&&!verified_word_surface(context)){tick(NoFocus);return false;}
+ const auto basename=process_basename();
+ const bool classic=known_process(basename)&&_wcsicmp(basename.c_str(),L"notepad.exe")==0&&verified_classic_notepad(context);
+ if(word_process()){if(!verified_word_surface(context)){tick(NoFocus);return false;}}
+ else if(!classic&&!matching_surface(context)){tick(NoFocus);return false;}
  if(protected_window()){tick(NoFocus);return false;}
  if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);return false;}
  TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);return false;}
@@ -170,7 +186,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  ComPtr<ITfReadOnlyProperty> property;
  HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
  if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL||propertyHr==E_FAIL||(propertyHr==S_OK&&!property)){tick(NoPropertyApi);
-   if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
+   if(classic){tick(ScopeOk);return true;}
    tick(NoScope);return false;
  }
  if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);return false;}
@@ -178,7 +194,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  HRESULT hr=property->GetValue(ec,caret,&value);
  if((hr==S_OK||hr==S_FALSE||hr==E_FAIL)&&(value.vt==VT_EMPTY||value.vt==VT_NULL)){tick(PropertyEmpty);
    VariantClear(&value);
-   if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
+   if(classic){tick(ScopeOk);return true;}
    tick(NoScope);return false;
  }
  ComPtr<ITfInputScope> scope;
@@ -187,7 +203,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  if(!scope){tick(PropertyOther);tick(NoScope);return false;}
  InputScope* scopes=nullptr;UINT count=0;
  hr=scope->GetInputScopes(&scopes,&count);
- const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_TEXT||(!generic&&scopes[0]==IS_DEFAULT));
+ const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_TEXT||(classic&&scopes[0]==IS_DEFAULT));
  if(scopes)CoTaskMemFree(scopes);
  if(ok)tick(ScopeOk);else tick(BadScope);return ok;
 }
@@ -256,17 +272,9 @@ bool rich_edit_focus(){
  wchar_t klass[64]{};auto focus=GetFocus();
  return focus&&GetClassNameW(focus,klass,64)&&(_wcsicmp(klass,L"RichEdit50W")==0||_wcsicmp(klass,L"RichEdit20W")==0);
 }
-bool classic_edit_focus(ITfContext* context){
- return context&&verified_classic_notepad(context)&&IsWindowUnicode(GetFocus());
-}
-bool native_editor_focus(ITfContext* context){
- return rich_edit_focus()||classic_edit_focus(context);
-}
-// A narrow, same-thread adapter. Classic EDIT lacks EM_GETTEXTRANGE.
-// Use only the one verified ordinary Notepad document and a bounded
-// prefix of the single line containing the owned word; never a complete
-// document or clipboard. The prefix is not retained or logged.
-constexpr LONG MaxClassicPrefix=256;
+bool native_editor_focus(ITfContext*){return rich_edit_focus();}
+// All native committed-range access is limited to the explicit Unicode RichEdit
+// store. Classic Notepad's transitory context uses only pre-commit composition.
 bool native_window(const CommittedUndo& u){
  if(!u.ready()||u.focus!=GetFocus()||protected_window()||!native_editor_focus(u.ctx.Get())||
     !cybtype::enabled()||!cybtype::instant_layout()||!IsWindowUnicode(u.focus))return false;
@@ -274,47 +282,22 @@ bool native_window(const CommittedUndo& u){
  return tid==GetCurrentThreadId()&&pid==GetCurrentProcessId()&&!(GetWindowLongPtrW(u.focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY));
 }
 bool native_selection(HWND focus,CHARRANGE& selection){
- selection={-1,-1};
- if(rich_edit_focus())SendMessageW(focus,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
- else{
-   DWORD start=MAXDWORD,end=MAXDWORD;
-   SendMessageW(focus,EM_GETSEL,reinterpret_cast<WPARAM>(&start),reinterpret_cast<LPARAM>(&end));
-   if(start<=LONG_MAX&&end<=LONG_MAX)selection={static_cast<LONG>(start),static_cast<LONG>(end)};
- }
+ selection={-1,-1};if(!rich_edit_focus()||focus!=GetFocus())return false;
+ SendMessageW(focus,EM_EXGETSEL,0,reinterpret_cast<LPARAM>(&selection));
  return selection.cpMin>=0&&selection.cpMax>=selection.cpMin;
 }
 void native_set_selection(HWND focus,const CHARRANGE& selection){
- if(rich_edit_focus())SendMessageW(focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&selection));
- else SendMessageW(focus,EM_SETSEL,static_cast<WPARAM>(selection.cpMin),static_cast<LPARAM>(selection.cpMax));
-}
-bool classic_prefix_possible(HWND focus,LONG start,LONG end){
- if(start<0||end<start)return false;
- const LRESULT line=SendMessageW(focus,EM_LINEFROMCHAR,start,0);
- if(line<0||line!=SendMessageW(focus,EM_LINEFROMCHAR,end>start?end-1:start,0))return false;
- const LRESULT lineStart=SendMessageW(focus,EM_LINEINDEX,line,0);
- return lineStart>=0&&lineStart<=start&&end-lineStart<=MaxClassicPrefix;
+ if(rich_edit_focus()&&focus==GetFocus())SendMessageW(focus,EM_EXSETSEL,0,reinterpret_cast<LPARAM>(&selection));
 }
 bool native_matches(HWND focus,LONG start,LONG end,std::wstring_view expected){
- if(start<0||end<start||end-start!=static_cast<LONG>(expected.size())||expected.empty()||expected.size()>MaxOwned)return false;
- if(rich_edit_focus()){
-   wchar_t buffer[MaxOwned+1]{};
-   TEXTRANGEW text{{start,end},buffer};
-   LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
-   return got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
- }
- if(!classic_prefix_possible(focus,start,end))return false;
- const LRESULT line=SendMessageW(focus,EM_LINEFROMCHAR,start,0);
- const LRESULT lineStart=SendMessageW(focus,EM_LINEINDEX,line,0);
- if(line<0||lineStart<0||lineStart>start||end-lineStart>MaxClassicPrefix)return false;
- alignas(wchar_t) wchar_t buffer[MaxClassicPrefix+1]{};
- const auto prefix=static_cast<WORD>(end-lineStart);
- std::memcpy(buffer,&prefix,sizeof(prefix));
- const LRESULT got=SendMessageW(focus,EM_GETLINE,line,reinterpret_cast<LPARAM>(buffer));
- const bool equal=got==prefix&&std::wstring_view(buffer+(start-lineStart),expected.size())==expected;
- SecureZeroMemory(buffer,sizeof(buffer));
- return equal;
+ if(!rich_edit_focus()||focus!=GetFocus()||start<0||end<start||end-start!=static_cast<LONG>(expected.size())||expected.empty()||expected.size()>MaxOwned)return false;
+ wchar_t buffer[MaxOwned+1]{};TEXTRANGEW text{{start,end},buffer};
+ LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
+ bool equal=got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
+ SecureZeroMemory(buffer,sizeof(buffer));return equal;
 }
 bool anchor_native(CommittedUndo& undo){
+ tick(NativeAnchorAttempt);
  if(!native_window(undo)||undo.after.size()>MaxOwned)return false;
  CHARRANGE selection{};
  if(!native_selection(undo.focus,selection)||selection.cpMin!=selection.cpMax||
@@ -430,22 +413,18 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    const LANGID target=queued_language;const HWND focus=queued_focus;const bool repair=queued_repair;
    queued_language=0;queued_focus=nullptr;queued_context.Reset();queued_key=0;queued_repair=false;
    tick(TransitionFired);
-   // Only the matching release of the key just consumed in a verified
-   // plain-text scope can reach this point. Some TSF stores have no
-   // collapsed selection/edit cookie at key-up after committing.
-   // Changing language is not a document read or edit. Recheck current
-   // focus, secure/disabled/read-only state; committed F8 still requires
-   // a fresh write session plus exact range/text/caret validation.
-   TF_STATUS status{};
-   if(protected_window()||!native_editor_focus(ctx)||!cybtype::enabled()||!cybtype::instant_layout()||
-      FAILED(ctx->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
-      compartment_set(ctx,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(ctx,GUID_COMPARTMENT_EMPTYCONTEXT)||
-      (repair&&(!committed.ready()||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus))){
-       tick(TransitionRejected);return;
-   }
+   // Revalidate the actual text store at release, not merely its HWND.
+   // Scope may change in place after Space/F8 was consumed. No native range
+   // access, language transition or retained committed undo on denial.
+   if(!ctx||!native_editor_focus(ctx)||sync_session(ctx,cid,TF_ES_READ,[this,ctx,repair](TfEditCookie ec){
+     ComPtr<ITfRange> caret;
+     if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions))return S_FALSE;
+     if(repair&&(!committed.ready()||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus||
+                 !anchor_native(committed)))return S_FALSE;
+     return S_OK;
+   })!=S_OK){committed.reset();tick(TransitionRejected);return;}
    AddRef();
    if(repair&&committed.ready()){
-     if(!anchor_native(committed)){tick(TransitionRejected);Release();return;}
      ProfileTransfer bridge{std::move(committed),false};
      transfer=&bridge;
      const bool switched=switch_on_commit(target,focus);if(switched)tick(InstantSwitched);
@@ -619,25 +598,15 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
      if(layout&&composition&&cybtype::auto_layout()){
        pending_language=repaired_language(owned);
-       if(pending_language&&cybtype::instant_layout()&&native_editor_focus(ctx)&&!undo_before.empty()){
-         // Classic Notepad's transitory context disappears on commit;
-         // preflight its native caret and bounded line before committing.
-         // Actual language switching still requires a verified native anchor
-         // after the exact matching key release.
+       if(pending_language&&cybtype::instant_layout()&&rich_edit_focus()&&!undo_before.empty()){
          ComPtr<ITfRange> ownRange;ComPtr<ITfRange> currentCaret;
          const LANGID source=repaired_language(undo_before);
-         const bool classic=classic_edit_focus(ctx);
-         CHARRANGE pos{};
-         const bool can_anchor=!classic||(native_selection(GetFocus(),pos)&&pos.cpMin==pos.cpMax&&
-              pos.cpMax<=LONG_MAX-static_cast<LONG>(owned.size())&&
-              classic_prefix_possible(GetFocus(),pos.cpMax,pos.cpMax)&&
-              pos.cpMax-SendMessageW(GetFocus(),EM_LINEINDEX,SendMessageW(GetFocus(),EM_LINEFROMCHAR,pos.cpMax,0),0)+static_cast<LONG>(owned.size())<=MaxClassicPrefix);
-         if(can_anchor&&source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
+         if(source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
            handoff.ctx=ctx;handoff.range=ownRange;handoff.before=undo_before;handoff.after=owned;
            handoff.source=source;handoff.target=pending_language;handoff.focus=GetFocus();
            handoff.deadline=GetTickCount64()+10000;
            const LANGID target=pending_language;
-           if(finish(ec)==S_OK&&(classic||(get_caret(ctx,ec,currentCaret)==S_OK&&exact_committed(ctx,ec,currentCaret.Get(),handoff)))){switch_after=target;tick(CommittedReady);}
+           if(finish(ec)==S_OK&&get_caret(ctx,ec,currentCaret)==S_OK&&exact_committed(ctx,ec,currentCaret.Get(),handoff)){switch_after=target;tick(CommittedReady);}
            else {tick(CommittedRejected);handoff.reset();}
          }
        }
@@ -751,15 +720,35 @@ HRESULT remove_com(){auto p=clsid_path();LONG rc=RegDeleteTreeW(HKEY_LOCAL_MACHI
 HRESULT set_value(HKEY key,const wchar_t* name,const wchar_t* value){
  LONG rc=RegSetValueExW(key,name,0,REG_SZ,reinterpret_cast<const BYTE*>(value),static_cast<DWORD>((wcslen(value)+1)*sizeof(wchar_t)));return HRESULT_FROM_WIN32(rc);
 }
-HRESULT register_com(){
+bool registration_owned(){
+ auto p=clsid_path()+L"\\InprocServer32";
+ wchar_t path[MAX_PATH]{};DWORD bytes=sizeof(path),type=0;
+ if(RegGetValueW(HKEY_LOCAL_MACHINE,p.c_str(),nullptr,RRF_RT_REG_SZ|RRF_ZEROONFAILURE,&type,path,&bytes)!=ERROR_SUCCESS||bytes<sizeof(wchar_t)||bytes>sizeof(path))return false;
+ auto self=full_module_path(module);return !self.empty()&&_wcsicmp(path,self.c_str())==0;
+}
+HRESULT register_com(bool& created){
+ created=false;
  const auto p=clsid_path();HKEY key=nullptr;
- LONG rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,p.c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,nullptr);
+ // The unified installer creates the other architecture's CLSID itself.
+ // Claim only the current registry view; never touch an unrelated other view.
+ // Shared TSF profile conflict is checked independently in register_profiles.
+ HKEY existing=nullptr;
+ for(HKEY root:{HKEY_LOCAL_MACHINE,HKEY_CURRENT_USER}){
+   LONG e=RegOpenKeyExW(root,p.c_str(),0,KEY_READ,&existing);
+   if(e==ERROR_SUCCESS){RegCloseKey(existing);return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);}
+   if(e!=ERROR_FILE_NOT_FOUND&&e!=ERROR_PATH_NOT_FOUND)return HRESULT_FROM_WIN32(e);
+ }
+ DWORD disposition=0;
+ LONG rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,p.c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,&disposition);
  if(rc!=ERROR_SUCCESS)return HRESULT_FROM_WIN32(rc);
- HRESULT hr=set_value(key,nullptr,L"CybType Text Service (Preview)");RegCloseKey(key);if(FAILED(hr))return hr;
- rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,(p+L"\\InprocServer32").c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,nullptr);
+ if(disposition!=REG_CREATED_NEW_KEY){RegCloseKey(key);return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);}
+ created=true;
+ auto self=full_module_path(module);
+ HRESULT hr=self.empty()?E_FAIL:set_value(key,nullptr,L"CybType Text Service (Preview)");RegCloseKey(key);if(FAILED(hr))return hr;
+ rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,(p+L"\\InprocServer32").c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,&disposition);
  if(rc!=ERROR_SUCCESS)return HRESULT_FROM_WIN32(rc);
- wchar_t dll[MAX_PATH]{};DWORD len=GetModuleFileNameW(module,dll,MAX_PATH);
- hr=len&&len<MAX_PATH?set_value(key,nullptr,dll):E_FAIL;
+ if(disposition!=REG_CREATED_NEW_KEY){RegCloseKey(key);created=false;return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);}
+ hr=set_value(key,nullptr,self.c_str());
  if(SUCCEEDED(hr))hr=set_value(key,L"ThreadingModel",L"Apartment");
  RegCloseKey(key);return hr;
 }
@@ -767,6 +756,12 @@ HRESULT register_profiles(){
  ComPtr<ITfInputProcessorProfiles> p;
  HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(p.GetAddressOf()));
  if(FAILED(hr))return hr;
+ // Existing profile state may belong to a different manual preview.
+ ComPtr<IEnumGUID> existing;hr=p->EnumInputProcessorInfo(existing.GetAddressOf());
+ if(FAILED(hr)||!existing)return FAILED(hr)?hr:E_FAIL;
+ GUID guid{};ULONG actual=0;
+ while((hr=existing->Next(1,&guid,&actual))==S_OK&&actual==1)if(guid==CLSID_CybType)return HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+ if(hr!=S_FALSE)return FAILED(hr)?hr:E_FAIL;
  hr=p->Register(CLSID_CybType);if(FAILED(hr))return hr;
  const wchar_t en[]=L"CybType English (Preview)",ru[]=L"CybType Russian (Preview)";
  hr=p->AddLanguageProfile(CLSID_CybType,LangEn,ProfileEn,en,static_cast<ULONG>(wcslen(en)),L"",0,0);
@@ -797,13 +792,15 @@ STDAPI DllGetClassObject(REFCLSID cls,REFIID iid,void** out){
 STDAPI DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}
 STDAPI DllRegisterServer(){
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
- HRESULT hr=register_com();if(SUCCEEDED(hr))hr=register_profiles();
- if(FAILED(hr)){unregister_profiles();remove_com();}
+ bool created=false;HRESULT hr=register_com(created);
+ if(SUCCEEDED(hr))hr=register_profiles();
+ if(FAILED(hr)&&created&&registration_owned())remove_com();
  CoUninitialize();return hr;
 }
 STDAPI DllUnregisterServer(){
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
- HRESULT hr=unregister_profiles();HRESULT reg=remove_com();CoUninitialize();return FAILED(hr)?hr:reg;
+ if(!registration_owned()){CoUninitialize();return HRESULT_FROM_WIN32(ERROR_NOT_FOUND);}
+ HRESULT hr=unregister_profiles();HRESULT reg=registration_owned()?remove_com():HRESULT_FROM_WIN32(ERROR_ACCESS_DENIED);CoUninitialize();return FAILED(hr)?hr:reg;
 }
 
 #ifdef CYBTYPE_TEST_DIAGNOSTICS

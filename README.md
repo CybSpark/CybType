@@ -8,7 +8,7 @@ A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer
 
 [Русское описание](README.ru.md) · [Native platform roadmap](NATIVE.md) · [Design system](DESIGN.md)
 
-**v0.2.0-preview:** redesigned standalone editor and trainer, plus a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
+**v0.2.1-preview:** redesigned standalone editor and trainer, plus a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
 
 ## Run now
 
@@ -25,14 +25,14 @@ The launcher serves the application on loopback only. No runtime third-party pac
 - Conservative automatic wrong-layout repair (RU ↔ EN), bounded common-typo dictionary, accidental word splits, two capitals, sentence starts, a small list of names/places, explicit ё substitutions, duplicate function words and a few context-specific grammar/punctuation rules.
 - Rules can be enabled individually. Smart, Lite and Off modes; Lite avoids the grammar pass and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged.
 - User vocabulary, words excluded from correction and abbreviation expansions; autocomplete suggestions accepted with Tab or a click. Manual selection/word layout conversion, full-text explicit check, copy and TXT export.
-- Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal includes small before/after pairs, with sensitive-looking and custom expansions masked; user can clear/disable/export it.
+- Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal is opt-in and records only timestamp and rule category; never before/after text, even in exports.
 - 12 original typing lessons, RU/EN, raw attempts CPM/WPM (five characters), raw error count and accuracy separated from assisted fixes, exact completion progress, pause/reset and keyboard guidance.
 
 **Standalone scope:** `CybType.html` performs automatic repairs only in its own editor and trainer. It does not switch the operating system keyboard, register global hotkeys or monitor other applications. The separate Windows native developer preview below is optional; it is not part of the browser editor. Review corrections before using the text. No AI/cloud model is used.
 
 ## Privacy
 
-Editor and training text stay in memory and are not saved to localStorage or sent anywhere. Only user-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Do not enter secrets in shortcuts. The correction journal is session-only and can be disabled or cleared; exporting text or journal is explicit. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.
+Editor and training text stay in memory and are not saved to localStorage or sent anywhere. Only user-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Do not enter secrets in shortcuts. The correction journal defaults to off and stores only session timestamps and categories; exporting editor text is a separate explicit action. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.
 
 ## Development
 
@@ -55,9 +55,9 @@ The separate **Windows x64 OS** developer preview includes x64 and x86 TSF modul
 
 The desktop preview now builds its bounded RU/EN language rules as a dependency-free **Rust** static library. The Windows text-service and tray control use a narrow C++ adapter to the Rust UTF-16 ABI; existing standalone HTML/JavaScript remains separate. Smart and Lite are session-selectable in the native control panel, with correction paused by default. Rust also provides bounded personal vocabulary, exception and prefix-suggestion APIs for future native UI integration. The portable core is designed for Windows, Linux and macOS; successful core builds do not establish native input-method compatibility. **Native macOS/Linux keyboard integration is not released.**
 
-Hosted Windows tests have verified real input in synthetic RichEdit and classic Notepad, including composition, Space RU/EN switching and F8 undo. These results do not guarantee compatibility with new Notepad, other Windows versions or arbitrary applications. See [native preview requirements](windows/README.md).
+Earlier hosted Windows tests verified composition and F8 in isolated RichEdit and classic Notepad. The security preview requires fresh ordinary scope before a Space transition; classic Notepad is deliberately Enter-only now. These results do not guarantee compatibility with new Notepad, other Windows versions or arbitrary applications. See [native preview requirements](windows/README.md).
 
-The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; a separate Space preview retains one precisely validated committed undo in ordinary RichEdit fields and the positively identified classic Notepad editor.
+The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; a separate Space preview permits a transition only in ordinary RichEdit fields when fresh scope and committed range are verified; classic Notepad retains composition/F8 before Enter but not instant Space switching.
 
 **Microsoft Word candidate:** the optional desktop Word preview is deliberately
 off until explicitly enabled. It is an unverified, strict ordinary-document

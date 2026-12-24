@@ -25,7 +25,7 @@ function sanitizeSettings(value){
  if(raw.shortcuts&&typeof raw.shortcuts==="object"&&!Array.isArray(raw.shortcuts)){
   for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(validWord(k)&&k.length<=30&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
- return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled!==false}
+ return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
 }
 function makeTransaction(before,after,caret){
  let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
@@ -48,11 +48,9 @@ function applyAtCaret(text,caret,engine,settings){
  return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
 }
 function journalPair(change){
- const b=String(change.before||""),a=String(change.after||"");
- // Do not display expanded user phrases, code, identifiers, emails, numbers or long fragments.
- if(change.rule==="abbreviations"||b.length>40||a.length>40||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(b)||!/^[-A-Za-zА-Яа-яЁё .,!?;:']*$/u.test(a)||b.split(/\s+/).length>3||a.split(/\s+/).length>3)
-  return {before:"",after:"",masked:true};
- return {before:b,after:a,masked:false}
+ // Metadata only: no heuristic can identify every secret in ordinary letters.
+ // Before/after strings are intentionally excluded even from explicit exports.
+ return {masked:true}
 }
 const api={sanitizeSettings,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
@@ -98,7 +96,8 @@ function updateSuggestions(){
 function record(changes){
  if(!settings.logEnabled||paused||!Array.isArray(changes))return;
  for(const ch of changes.slice(-100)){
-  const pair=journalPair(ch),item={...pair,rule:String(ch.rule||"unknown").slice(0,40),time:new Date().toISOString()};
+  const rule=Object.hasOwn(RULE_LABEL,ch.rule)?ch.rule:"unknown";
+  const item={rule,time:new Date().toISOString()};
   journal.unshift(item);
  }
  journal=journal.slice(0,100);renderJournal();
@@ -109,8 +108,8 @@ function setCorrected(before,result,caret,oldCaret){
  ed.value=result.text;ed.setSelectionRange(Math.min(caret,result.text.length),Math.min(caret,result.text.length));
  $("undo").disabled=false;
  record(result.changes);
- const last=result.changes?.at(-1);const pair=last?journalPair(last):{masked:true};
- $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","",pair.masked?"Изменение выполнено (текст скрыт)":pair.before+" → "+pair.after));
+ const last=result.changes?.at(-1);
+ $("last-preview").replaceChildren(E("small","muted",RULE_LABEL[last?.rule]||"Исправление"),E("div","","Изменение выполнено (текст скрыт)"));
  feedback("Исправлено: "+(result.changes?.length||1));stats();updateSuggestions();
  return true
 }
@@ -162,13 +161,8 @@ function renderJournal(){
  for(const item of journal){
   const row=E("div","journal-row"),content=E("div");
   content.append(E("small","",new Date(item.time).toLocaleTimeString("ru-RU")+" · "+(RULE_LABEL[item.rule]||"Исправление")));
-  if(item.masked)content.append(E("span","","Текст замены скрыт"));else{content.append(E("span","",item.before||"(добавление)"),E("span","after"," → "+(item.after||"(удалено)")))}
+  content.append(E("span","","Только категория; текст не записан"));
   row.append(content);
-  if(!item.masked&&validWord(item.before)){
-   const actions=E("div","journal-actions"),btn=E("button","ghost","Не исправлять");btn.type="button";
-   btn.addEventListener("click",()=>{const v=item.before.toLowerCase();if(!settings.exceptions.includes(v)&&settings.exceptions.length<500){settings.exceptions.push(v);save();renderDictionary();btn.disabled=true;btn.textContent="Добавлено"}});
-   actions.append(btn);row.append(actions)
-  }
   box.append(row)
  }
 }
@@ -252,6 +246,6 @@ $("add-word").addEventListener("click",()=>addWord("word-input","words"));
 $("add-shortcut").addEventListener("click",addShortcut);
 for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
 $("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
-$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session corrections; review before sharing.",entries:journal},null,2),"application/json"));
+$("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session correction metadata only; review timing and categories before sharing.",entries:journal},null,2),"application/json"));
 markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");
 })(typeof globalThis!=="undefined"?globalThis:this);

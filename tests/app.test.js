@@ -20,8 +20,10 @@ test("undo reverses only exact correction and preserves appended text",()=>{
  assert.deepEqual(app.reverseTransaction("Привет мир",10,t),{text:"ghbdtn мир",caret:10});
  assert.equal(app.reverseTransaction("Пока мир",8,t),null)
 });
-test("journal masks longer or sensitive-looking changes and shortcuts",()=>{
- assert.equal(app.journalPair({before:"x@y.com",after:"z@y.com",rule:"typo"}).masked,true);
- assert.equal(app.journalPair({before:"abc",after:"SECRET",rule:"abbreviations"}).masked,true);
- assert.equal(app.journalPair({before:"ghbdtn",after:"Привет",rule:"layout"}).masked,false)
+test("journal is opt-in and does not retain words or secrets",()=>{
+ assert.equal(app.sanitizeSettings({}).logEnabled,false);
+ assert.equal(app.sanitizeSettings({logEnabled:true}).logEnabled,true);
+ for (const change of [{before:"x@y.com",after:"z@y.com",rule:"typo"},{before:"abc",after:"SECRET",rule:"abbreviations"},{before:"SyntheticSecret",after:"SyntheticOther",rule:"manual"},{before:"ghbdtn",after:"Привет",rule:"layout"}]){
+  const pair=app.journalPair(change);assert.deepEqual(pair,{masked:true});assert.ok(!JSON.stringify(pair).includes(change.before));
+ }
 });

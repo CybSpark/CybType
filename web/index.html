@@ -16,7 +16,7 @@
   <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>Веб-версия · v0.2.0-preview</footer>
+ <footer>Веб-версия · v0.2.1-preview</footer>
 </aside>
 <main>
 <header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
@@ -45,7 +45,7 @@
  </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></article>
 </section>
 <section id="tab-rules" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>Только текущая сессия; исходный набираемый текст не сохраняется.</small></span><input id="log-enabled" type="checkbox" class="switch" checked></label></article>
+ <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>По умолчанию выключено. Только время и категория в текущей сессии, без исходного или исправленного текста.</small></span><input id="log-enabled" type="checkbox" class="switch"></label></article>
  <article class="card"><h2>Горячие клавиши</h2><div class="hotkeys"><div><b>Двойной Shift</b><small>Отменить последнее исправление, если исходный фрагмент не изменён.</small></div><div><b>Ctrl + Alt + Z</b><small>Альтернативная отмена в редакторе.</small></div><div><b>Tab</b><small>Дополнить текущий префикс, если есть подсказка; иначе обычный переход.</small></div></div><p class="muted">Это клавиши внутри CybType, не глобальные перехватчики ОС. Мобильная клавиатура может не передавать нажатия Shift.</p></article>
 </section>
 <section id="tab-dictionary" class="tab" hidden>
@@ -55,7 +55,7 @@
  </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="30" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="160" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
- <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 исправлений в текущей вкладке. Секреты и развёрнутые сокращения не записываются.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта может содержать фрагменты текста — проверьте перед передачей.</small></article>
+ <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>
 </section>
 <section id="tab-trainer" class="tab" hidden><div id="trainer-root"></div></section>
 <section class="footnote"><b>Конфиденциальность:</b> нет сетевых запросов, фоновой записи клавиатуры или сохранения текста. Личные настройки хранятся в этом браузере; очистить их можно через настройки сайта/браузера. Программа не гарантирует идеальную грамматику.</section>
