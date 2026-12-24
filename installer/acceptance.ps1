@@ -17,6 +17,22 @@ $personalHash = $null
 function Open-Machine([Microsoft.Win32.RegistryView]$View) {
     return [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::LocalMachine,$View)
 }
+function Test-SecureDirectory([string]$Path) {
+    # Match the exact static encoded command embedded into setup. CI prints
+    # the normalized denial reason; never mutate system or existing ACLs.
+    $scriptText = [System.IO.File]::ReadAllText((Resolve-Path 'installer/security-acl.ps1').Path).Replace("`r`n","`n")
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($scriptText))
+    $inc=[System.IO.File]::ReadAllText((Resolve-Path 'installer/security-acl.inc').Path)
+    $embedded = -join ([regex]::Matches($inc,"'([A-Za-z0-9+/=]+)'") | ForEach-Object {$_.Groups[1].Value})
+    if($embedded -ne $encoded){throw 'Embedded installer ACL verifier differs from reviewed source.'}
+    $oldPath=$env:CYBTYPE_VERIFY_ACL_PATH;$oldDiag=$env:CYBTYPE_ACL_DIAGNOSTICS
+    try {
+        $env:CYBTYPE_VERIFY_ACL_PATH=$Path;$env:CYBTYPE_ACL_DIAGNOSTICS='1'
+        $powershell=Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        & $powershell -NoLogo -NoProfile -NonInteractive -EncodedCommand $encoded | ForEach-Object {Write-Host $_}
+        return $LASTEXITCODE
+    } finally {$env:CYBTYPE_VERIFY_ACL_PATH=$oldPath;$env:CYBTYPE_ACL_DIAGNOSTICS=$oldDiag}
+}
 function Read-Registration([Microsoft.Win32.RegistryView]$View) {
     $b = Open-Machine $View
     try {
@@ -162,6 +178,9 @@ function Remove-Preview {
 }
 try {
     Assert-Clean
+    $aclCode=Test-SecureDirectory $env:ProgramFiles
+    if($aclCode -ne 0){throw "Default Program Files ACL did not pass the read-only owner/access check: $aclCode (see CYBTYPE_ACL reason above)."}
+    Write-Host 'PASS: default Program Files directory owner and ACL verified.'
     $defaultSupported = $null -ne (Get-Command Get-WinDefaultInputMethodOverride -ErrorAction SilentlyContinue)
     if($defaultSupported){$before=(Get-WinDefaultInputMethodOverride | ConvertTo-Json -Compress -Depth 4)}
     # Refuse a pre-existing, deliberately created own-CLSID fixture.
@@ -190,10 +209,13 @@ try {
     try {
         $acl=Get-Acl -LiteralPath $parent
         $sid=[System.Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+        $acl.SetOwner([System.Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
         $rule=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'Modify','ContainerInherit,ObjectInherit','None','Allow')
         $acl.AddAccessRule($rule);Set-Acl -LiteralPath $parent -AclObject $acl
+        if((Test-SecureDirectory $parent) -ne 12){throw 'Synthetic weak parent did not produce the expected untrusted-write denial.'}
         $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'weak-parent.log') + '"'))
         if($rc -eq 0 -or (Test-Path -LiteralPath $base) -or (Read-Registration 'Registry64') -or (Read-Registration 'Registry32')){throw 'Weak ancestor was not refused.'}
+        if(!(Select-String -Quiet -SimpleMatch 'ACL verifier exit code: 12' (Join-Path $logs 'weak-parent.log'))){throw 'Setup did not independently verify the synthetic untrusted-write denial.'}
         Write-Host 'PASS: setup refused the synthetic weak ancestor ACL.'
     } finally {
         Set-Acl -LiteralPath $parent -AclObject $originalAcl
@@ -203,6 +225,10 @@ try {
     Require-Exit $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'install.log') + '"'))
     $installed=$true
     Test-Registered
+    foreach($d in @((Split-Path $base),$base,(Join-Path $base 'x64'),(Join-Path $base 'x86'))){
+        $aclCode=Test-SecureDirectory $d
+        if($aclCode -ne 0){throw "Installed directory ACL did not pass owner/access check: $aclCode (see CYBTYPE_ACL reason)."}
+    }
     if($defaultSupported -and (Get-WinDefaultInputMethodOverride | ConvertTo-Json -Compress -Depth 4) -ne $before){
         throw 'Installer changed the Windows default input method override.'
     }

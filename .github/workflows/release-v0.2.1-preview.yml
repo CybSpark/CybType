@@ -110,3 +110,5 @@ jobs:
           PYVERIFY
           gh release edit "$RELEASE_TAG" --draft=false --prerelease
           gh release view "$RELEASE_TAG" --json tagName,isDraft,isPrerelease,url,assets
+
+# Retry verified diagnostics and static ACL check.

@@ -106,29 +106,37 @@ begin
   Result := (A <> NoAttributes) and ((A and ReparsePoint) <> 0);
 end;
 
-// Use a fixed Windows system executable, no profiles or external code. A
-// pre-existing parent with a weak ACL is not a trusted Program Files location.
+// The same deterministic code is compiled into both setup and uninstall.
+#include "security-acl.inc"
+
+// Use a fixed Windows system executable and deterministic encoded static
+// source to avoid shell quoting ambiguity; no execution-policy override.
+// This also verifies uninstall without executing an app-directory binary.
+function SetEnvironmentVariableW(Name: string; Value: string): Boolean;
+  external 'SetEnvironmentVariableW@kernel32.dll stdcall';
+
 function SecureDirectory(const Path: string): Boolean;
-var Escaped, Script: string; ExitCode: Integer;
+var Previous: string; ExitCode: Integer;
 begin
   Result := False;
-  if not DirExists(Path) or IsReparse(Path) then Exit;
-  Escaped := Path;
-  StringChangeEx(Escaped, '''', '''''', True);
-  Script := '$ErrorActionPreference=''Stop''; try { ' +
-    '$acl=Get-Acl -LiteralPath ''' + Escaped + '''; ' +
-    '$owner=$acl.GetOwner([System.Security.Principal.SecurityIdentifier]).Value; ' +
-    '$trusted=@(''S-1-5-18'',''S-1-5-32-544'',''S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464''); ' +
-    'if($owner -notin $trusted){exit 11}; ' +
-    'foreach($ace in $acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){ if($ace.AccessControlType -ne ''Allow''){continue}; ' +
-    '$sid=$ace.IdentityReference.Value; ' +
-    'if($sid -in $trusted){continue}; ' +
-    'if($sid -eq ''S-1-3-0'' -and ($ace.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly)){continue}; ' +
-    'if(([int64]$ace.FileSystemRights -band 0xD0156) -ne 0){exit 12}; ' +
-    '}; exit 0 } catch {exit 13}';
-  if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-    '-NoLogo -NoProfile -NonInteractive -Command "' + Script + '"', '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then
-    Result := ExitCode = 0;
+  if not DirExists(Path) or IsReparse(Path) then begin
+    Log('ACL verification rejected a missing or reparse directory.');
+    Exit;
+  end;
+  Previous := GetEnv('CYBTYPE_VERIFY_ACL_PATH');
+  if not SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_PATH', Path) then begin
+    Log('ACL verification cannot set the child process input.');
+    Exit;
+  end;
+  try
+    if Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+      '-NoLogo -NoProfile -NonInteractive -EncodedCommand ' + AclEncodedCommand, '', SW_HIDE, ewWaitUntilTerminated, ExitCode) then begin
+      Log(Format('ACL verifier exit code: %d', [ExitCode]));
+      Result := ExitCode = 0;
+    end else Log(Format('ACL verifier launch failure: %d', [ExitCode]));
+  finally
+    SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_PATH', Previous);
+  end;
 end;
 
 function InitializeSetup: Boolean;

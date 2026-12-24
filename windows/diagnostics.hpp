@@ -6,6 +6,8 @@
 // Diagnostic builds used only by the synthetic hosted runner test. No text,
 // keystrokes, window names, file paths or sensitive data are collected.
 enum Counter { Activated, SinkAdvised, TestKey, KeyDown, NoPermission, NoProcess, NoFocus, Disabled, ReadOnly, NoScope, BadScope, ScopeOk, EditDenied, BeginRejected, ChangeRejected, Started, Changed, Boundary, NoPropertyApi, PropertyEmpty, PropertyOther, ClassicPath, ClassicRoot, ClassicStyle, ClassicMask, ClassicCount, ClassicView, ClassicOk, CommittedReady, CommittedRejected, TransferAdopted, InstantSwitched, TransitionQueued, TransitionFired, TransitionCancelled, TransitionRejected, NativeUndo, NativeAnchorAttempt, Count };
+inline constexpr const char* diagnostic_counter_names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo","nativeAnchorAttempt"};
+static_assert(sizeof(diagnostic_counter_names)/sizeof(diagnostic_counter_names[0])==Count);
 inline std::atomic<ULONG> counters[Count]{};
 inline std::wstring shared_counter_name(DWORD pid){return L"Local\\CybType.CI.SyntheticCounters."+std::to_wstring(pid);}
 inline void tick(Counter c){

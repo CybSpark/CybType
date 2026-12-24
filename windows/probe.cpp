@@ -74,8 +74,8 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
      using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
      auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
      unsigned v[64]{};unsigned n=f?f(v,64):0;
-     const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo","nativeAnchorAttempt"};
-     for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<v[k]<<" ";
+
+     for(unsigned k=0;k<n&&k<Count;++k)out<<diagnostic_counter_names[k]<<"="<<v[k]<<" ";
      out<<"\n";
    }else out<<"TSF DLL not loaded.\n";
 #endif
@@ -355,8 +355,8 @@ int acceptance(HWND w){
    using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
    auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
    unsigned values[64]{};unsigned n=f?f(values,64):0;
-   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo","nativeAnchorAttempt"};
-   for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<values[k]<<" ";
+
+   for(unsigned k=0;k<n&&k<Count;++k)out<<diagnostic_counter_names[k]<<"="<<values[k]<<" ";
    out<<"\n";
  }
 #endif

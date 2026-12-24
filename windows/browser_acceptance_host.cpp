@@ -158,8 +158,7 @@ bool read_command(HANDLE input,std::string& pending,std::string& cmd){
    pending.append(buffer,got);if(pending.size()>256)return false;
  }
 }
-const char* counter_names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo"};
-static_assert(std::size(counter_names)==Count);
+
 }
 int wmain(int argc,wchar_t**argv){
  auto skip=[](const char* reason){std::cout<<"SKIP "<<reason<<std::endl;return 77;};
@@ -285,7 +284,7 @@ int wmain(int argc,wchar_t**argv){
    if(cmd=="CHECK"){std::cout<<(focused(s)?"OK":"SKIP browser focus lost")<<std::endl;continue;}
    if(cmd=="STATS"){
      std::cout<<"STATS {";
-     for(unsigned i=0;i<Count;++i)std::cout<<(i?",":"")<<"\""<<counter_names[i]<<"\":"<<InterlockedCompareExchange(shared+i,0,0);
+     for(unsigned i=0;i<Count;++i)std::cout<<(i?",":"")<<"\""<<diagnostic_counter_names[i]<<"\":"<<InterlockedCompareExchange(shared+i,0,0);
      std::cout<<"}"<<std::endl;continue;
    }
    if(cmd.rfind("KEY ",0)==0){WORD key=key_for(std::string_view(cmd).substr(4));if(!key){std::cout<<"ERROR nonfixture key"<<std::endl;continue;}
