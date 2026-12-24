@@ -14,7 +14,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: windows\build.cmd
+      - run: windows\build.cmd diagnostics
         shell: cmd
       - name: Test real input in isolated probe if the hosted runner has an interactive desktop
         shell: pwsh

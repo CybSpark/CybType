@@ -14,6 +14,7 @@
 #include "rules.hpp"
 #include "tsf_ids.hpp"
 #include "settings.hpp"
+#include "diagnostics.hpp"
 
 using Microsoft::WRL::ComPtr;
 namespace {
@@ -48,24 +49,27 @@ bool compartment_set(ITfContext* context,REFGUID id){
  VariantClear(&v);return set;
 }
 bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
- if(!context||!caret||!cybtype::enabled()||!allowed_process()||protected_window())return false;
- if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT))return false;
- TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY))return false;
+ if(!context||!caret)return false;
+ if(!cybtype::enabled()){tick(NoPermission);return false;}
+ if(!allowed_process()){tick(NoProcess);return false;}
+ if(protected_window()){tick(NoFocus);return false;}
+ if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);return false;}
+ TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);return false;}
  // Unknown or absent input scope never enables correction. Only an explicit
  // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
  ComPtr<ITfReadOnlyProperty> property;
- if(FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf()))||!property)return false;
+ if(FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf()))||!property){tick(NoScope);return false;}
  VARIANT value;VariantInit(&value);
  HRESULT hr=property->GetValue(ec,caret,&value);
  ComPtr<ITfInputScope> scope;
  if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
  VariantClear(&value);
- if(!scope)return false;
+ if(!scope){tick(NoScope);return false;}
  InputScope* scopes=nullptr;UINT count=0;
  hr=scope->GetInputScopes(&scopes,&count);
  const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_DEFAULT||scopes[0]==IS_TEXT);
  if(scopes)CoTaskMemFree(scopes);
- return ok;
+ if(ok)tick(ScopeOk);else tick(BadScope);return ok;
 }
 HRESULT get_caret(ITfContext* ctx,TfEditCookie ec,ComPtr<ITfRange>& caret){
  TF_SELECTION s{};ULONG n=0;HRESULT hr=ctx->GetSelection(ec,TF_DEFAULT_SELECTION,1,&s,&n);
@@ -114,7 +118,7 @@ HRESULT sync_session(ITfContext* ctx,TfClientId id,DWORD access,std::function<HR
  if(!ctx||id==TF_CLIENTID_NULL)return E_FAIL;
  auto* session=new(std::nothrow) EditSession(std::move(action));if(!session)return E_OUTOFMEMORY;
  HRESULT result=E_FAIL;HRESULT hr=ctx->RequestEditSession(id,session,TF_ES_SYNC|access,&result);
- session->disarm();session->Release();return FAILED(hr)?hr:result;
+ session->disarm();session->Release();if(FAILED(hr)||FAILED(result))tick(EditDenied);return FAILED(hr)?hr:result;
 }
 class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink {
  std::atomic<ULONG> refs{1};
@@ -148,21 +152,21 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    ComPtr<ITfContextComposition> cc;
    if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf()))))return S_FALSE;
    ComPtr<ITfComposition> c;
-   if(FAILED(cc->StartComposition(ec,caret,static_cast<ITfCompositionSink*>(this),c.GetAddressOf()))||!c)return S_FALSE;
+   if(FAILED(cc->StartComposition(ec,caret,static_cast<ITfCompositionSink*>(this),c.GetAddressOf()))||!c){tick(BeginRejected);return S_FALSE;}
    composition=c;owned_context=ctx;
    ComPtr<ITfRange> range;
    if(FAILED(c->GetRange(range.GetAddressOf()))||!range){finish(ec);return S_FALSE;}
    HRESULT hr=range->SetText(ec,0,&ch,1);
-   if(FAILED(hr)){finish(ec);return S_FALSE;}
-   eaten=true;owned.assign(1,ch);undo_before.clear();sealed=false;
+   if(FAILED(hr)){tick(ChangeRejected);finish(ec);return S_FALSE;}
+   tick(Started);eaten=true;owned.assign(1,ch);undo_before.clear();sealed=false;
    ComPtr<ITfRange> updated;
    if(FAILED(c->GetRange(updated.GetAddressOf()))||!updated||FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
  HRESULT change(ITfContext* ctx,TfEditCookie ec,ITfRange* range,std::wstring next,bool& eaten){
    HRESULT hr=range->SetText(ec,0,next.c_str(),static_cast<LONG>(next.size()));
-   if(FAILED(hr))return S_FALSE;
-   eaten=true;owned=std::move(next);
+   if(FAILED(hr)){tick(ChangeRejected);return S_FALSE;}
+   tick(Changed);eaten=true;owned=std::move(next);
    ComPtr<ITfRange> updated;
    if(!composition||FAILED(composition->GetRange(updated.GetAddressOf()))||!updated||
       FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
@@ -203,7 +207,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
    auto next=owned+ch;undo_before.clear();
    if(ch==L' '){
-     auto corrected=cybtype::correct_boundary(next);
+     tick(Boundary);auto corrected=cybtype::correct_boundary(next);
      if(corrected.text!=next){undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
@@ -226,14 +230,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
  STDMETHODIMP Activate(ITfThreadMgr* tm,TfClientId id)override{return ActivateEx(tm,id,0);}
  STDMETHODIMP ActivateEx(ITfThreadMgr* tm,TfClientId id,DWORD flags)override{
-   if(!tm||manager)return E_INVALIDARG;
+   tick(Activated);if(!tm||manager)return E_INVALIDARG;
    // Never install a key sink in secure/unknown process contexts.
    if((flags&TF_TMAE_SECUREMODE)||!allowed_process())return S_OK;
    ComPtr<ITfKeystrokeMgr> keys;
    HRESULT hr=tm->QueryInterface(IID_PPV_ARGS(keys.GetAddressOf()));if(FAILED(hr))return hr;
    manager=tm;cid=id;foreground=true;
    hr=keys->AdviseKeyEventSink(cid,static_cast<ITfKeyEventSink*>(this),TRUE);
-   if(FAILED(hr)){manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}
+   if(FAILED(hr)){manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}else tick(SinkAdvised);
    return hr;
  }
  STDMETHODIMP Deactivate()override{
@@ -243,7 +247,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
-   if(!eaten)return E_POINTER;*eaten=FALSE;
+   tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx)return S_OK;
    if((w==VK_BACK||w==VK_SPACE||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
    if(undo_key(w)&&undo_before.empty())return S_OK;
@@ -252,7 +256,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    *eaten=hr==S_OK;return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
-   if(!eaten)return E_POINTER;*eaten=FALSE;
+   tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(!foreground||!ctx||!eligible_key(w))return S_OK;
    bool handled=false;
    // A synchronous edit session is required: refuse locks we cannot obtain now.
@@ -335,3 +339,11 @@ STDAPI DllUnregisterServer(){
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
  HRESULT hr=unregister_profiles();HRESULT reg=remove_com();CoUninitialize();return FAILED(hr)?hr:reg;
 }
+
+#ifdef CYBTYPE_TEST_DIAGNOSTICS
+extern "C" __declspec(dllexport) unsigned WINAPI CybTypeSyntheticCounters(unsigned* out,unsigned capacity){
+ if(!out||capacity<Count)return 0;
+ for(unsigned i=0;i<Count;++i)out[i]=counters[i].load();
+ return Count;
+}
+#endif

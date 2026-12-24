@@ -25,7 +25,7 @@ LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  case WM_CREATE:{
    auto i=reinterpret_cast<CREATESTRUCTW*>(l)->hInstance;
    CreateWindowW(L"STATIC",L"Обычный текст (явная область IS_TEXT). Включите CybType и выберите профиль через Win+Space.",WS_CHILD|WS_VISIBLE,16,15,670,44,w,nullptr,i,nullptr);
-   normal=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,16,65,670,180,w,reinterpret_cast<HMENU>(101),i,nullptr);
+   normal=CreateWindowExW(WS_EX_CLIENTEDGE,L"RICHEDIT50W",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,16,65,670,180,w,reinterpret_cast<HMENU>(101),i,nullptr);
    scope_initialized=SUCCEEDED(set_scope(normal,IS_TEXT));
    if(!scope_initialized)CreateWindowW(L"STATIC",L"Обычная область не подтверждена. Исправление должно быть отключено.",WS_CHILD|WS_VISIBLE,16,244,670,20,w,nullptr,i,nullptr);
    CreateWindowW(L"STATIC",L"Пароль (синтетический тест, исправлений быть не должно):",WS_CHILD|WS_VISIBLE,16,265,670,25,w,nullptr,i,nullptr);
@@ -57,7 +57,7 @@ int acceptance(HWND w){
  const auto report=[&](int rc,const char* message){out<<message<<"\n";out.flush();return rc;};
  wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
  if(_wcsicmp(ci,L"true")!=0)return report(77,"SKIP: synthetic acceptance is only enabled on hosted CI.");
- if(!scope_initialized)return report(77,"SKIP: the runner could not set the probe InputScope.");
+ if(!normal||!scope_initialized)return report(77,"SKIP: the runner could not set the probe InputScope.");
  pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
  if(GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: no interactive foreground desktop for the isolated probe.");
  HANDLE permit=cybtype::create_control_event();if(!permit)return report(1,"FAIL: could not create session permission.");
@@ -81,17 +81,37 @@ int acceptance(HWND w){
      if(GetFocus()!=normal||!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=5;reason="FAIL: pause did not preserve the synthetic raw text.";}
    }
  }
- cybtype::set_enabled(permit,false);CloseHandle(permit);return report(rc,reason);
+ cybtype::set_enabled(permit,false);CloseHandle(permit);
+#ifdef CYBTYPE_TEST_DIAGNOSTICS
+ // Query the in-process synthetic-test counters. No text is output.
+ HMODULE dll=GetModuleHandleW(L"CybTypeTsf.dll");
+ if(!dll)out<<"diagnostics: TSF DLL not loaded in this process\n";
+ else{
+   using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
+   auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
+   unsigned values[32]{};unsigned n=f?f(values,32):0;
+   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary"};
+   for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<values[k]<<" ";
+   out<<"\n";
+ }
+#endif
+ return report(rc,reason);
 }
 }
 int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  const HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(init))return 1;
+ HMODULE rich=LoadLibraryExW(L"msftedit.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+ if(!rich){CoUninitialize();return 5;}
+ ComPtr<ITfThreadMgr> thread;
+ TfClientId cid=TF_CLIENTID_NULL;
+ if(FAILED(CoCreateInstance(CLSID_TF_ThreadMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(thread.GetAddressOf())))||
+    FAILED(thread->Activate(&cid))){FreeLibrary(rich);CoUninitialize();return 6;}
  WNDCLASSW c{};c.hInstance=i;c.lpfnWndProc=Wnd;c.lpszClassName=L"CybTypeTsfProbe";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c)){CoUninitialize();return 2;}
  auto w=CreateWindowW(c.lpszClassName,L"CybType — тестовое окно",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,730,460,nullptr,nullptr,i,nullptr);
  if(!w){CoUninitialize();return 3;}
  ShowWindow(w,n);SetFocus(normal);
- if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);CoUninitialize();return rc;}
- MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}CoUninitialize();return static_cast<int>(msg.wParam);
+ if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;}
+ MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return static_cast<int>(msg.wParam);
 }
