@@ -66,22 +66,22 @@ BOOL CALLBACK count_plain_edit(HWND w,LPARAM p){
 bool verified_classic_notepad(ITfContext* context){
  wchar_t module_path[MAX_PATH]{},system[MAX_PATH]{};
  const DWORD a=GetModuleFileNameW(nullptr,module_path,MAX_PATH),b=GetSystemDirectoryW(system,MAX_PATH);
- if(!a||a>=MAX_PATH||!b||b>=MAX_PATH)return false;
+ if(!a||a>=MAX_PATH||!b||b>=MAX_PATH){tick(ClassicPath);return false;}
  const std::wstring expected=std::wstring(system)+L"\\notepad.exe";
- if(_wcsicmp(module_path,expected.c_str())!=0)return false;
+ if(_wcsicmp(module_path,expected.c_str())!=0){tick(ClassicPath);return false;}
  HWND focus=GetFocus(),root=GetForegroundWindow();wchar_t rootClass[64]{},focusClass[64]{};
  if(!focus||!root||GetAncestor(focus,GA_ROOT)!=root||
     !GetClassNameW(root,rootClass,64)||_wcsicmp(rootClass,L"Notepad")!=0||
-    !GetClassNameW(focus,focusClass,64)||_wcsicmp(focusClass,L"Edit")!=0)return false;
- DWORD pid=0;if(!GetWindowThreadProcessId(focus,&pid)||pid!=GetCurrentProcessId())return false;
+    !GetClassNameW(focus,focusClass,64)||_wcsicmp(focusClass,L"Edit")!=0){tick(ClassicRoot);return false;}
+ DWORD pid=0;if(!GetWindowThreadProcessId(focus,&pid)||pid!=GetCurrentProcessId()){tick(ClassicRoot);return false;}
  const LONG_PTR style=GetWindowLongPtrW(focus,GWL_STYLE);
- if(!(style&ES_MULTILINE)||(style&(ES_PASSWORD|ES_READONLY))||!IsWindowEnabled(focus)||!IsWindowVisible(focus))return false;
- DWORD_PTR mask=0;if(!SendMessageTimeoutW(focus,EM_GETPASSWORDCHAR,0,0,SMTO_ABORTIFHUNG,50,&mask)||mask!=0)return false;
+ if(!(style&ES_MULTILINE)||(style&(ES_PASSWORD|ES_READONLY))||!IsWindowEnabled(focus)||!IsWindowVisible(focus)){tick(ClassicStyle);return false;}
+ DWORD_PTR mask=0;if(!SendMessageTimeoutW(focus,EM_GETPASSWORDCHAR,0,0,SMTO_ABORTIFHUNG,50,&mask)||mask!=0){tick(ClassicMask);return false;}
  PlainEditorCount count{focus,0,false};EnumChildWindows(root,count_plain_edit,reinterpret_cast<LPARAM>(&count));
- if(count.count!=1||!count.found)return false;
+ if(count.count!=1||!count.found){tick(ClassicCount);return false;}
  ComPtr<ITfContextView> view;HWND document=nullptr;
- if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document)))return false;
- return document==focus||document==root;
+ if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document))){tick(ClassicView);return false;}
+ if(document==focus||document==root){tick(ClassicOk);return true;}tick(ClassicView);return false;
 }
 bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  if(!context||!caret)return false;
@@ -94,14 +94,14 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
  ComPtr<ITfReadOnlyProperty> property;
  HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
- if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL){
+ if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL){tick(NoPropertyApi);
    if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
    tick(NoScope);return false;
  }
- if(propertyHr!=S_OK||!property){tick(NoScope);return false;}
+ if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);return false;}
  VARIANT value;VariantInit(&value);
  HRESULT hr=property->GetValue(ec,caret,&value);
- if(hr==S_FALSE&&value.vt==VT_EMPTY){
+ if(hr==S_FALSE&&value.vt==VT_EMPTY){tick(PropertyEmpty);
    VariantClear(&value);
    if(verified_classic_notepad(context)){tick(ScopeOk);return true;}
    tick(NoScope);return false;
@@ -109,7 +109,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  ComPtr<ITfInputScope> scope;
  if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
  VariantClear(&value);
- if(!scope){tick(NoScope);return false;}
+ if(!scope){tick(PropertyOther);tick(NoScope);return false;}
  InputScope* scopes=nullptr;UINT count=0;
  hr=scope->GetInputScopes(&scopes,&count);
  const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_DEFAULT||scopes[0]==IS_TEXT);

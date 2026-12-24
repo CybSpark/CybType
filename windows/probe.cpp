@@ -96,7 +96,7 @@ int acceptance(HWND w){
    using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
    auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
    unsigned values[32]{};unsigned n=f?f(values,32):0;
-   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary"};
+   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk"};
    for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<values[k]<<" ";
    out<<"\n";
  }
