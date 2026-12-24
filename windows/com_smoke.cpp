@@ -3,17 +3,21 @@
 #include <msctf.h>
 #include <wrl/client.h>
 #include <iostream>
+#include <string>
+#include <string_view>
 #include "tsf_ids.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
- if(argc!=2)return 2;
+ if(argc!=2&&argc!=3)return 2;
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return 3;
  HMODULE module=LoadLibraryW(argv[1]);if(!module){CoUninitialize();return 4;}
  using GetClass=HRESULT(WINAPI*)(REFCLSID,REFIID,void**);
  using CanUnload=HRESULT(WINAPI*)();
+ using Register=HRESULT(WINAPI*)();
  auto get=reinterpret_cast<GetClass>(GetProcAddress(module,"DllGetClassObject"));
  auto unload=reinterpret_cast<CanUnload>(GetProcAddress(module,"DllCanUnloadNow"));
- auto reg=GetProcAddress(module,"DllRegisterServer"),unreg=GetProcAddress(module,"DllUnregisterServer");
+ auto reg=reinterpret_cast<Register>(GetProcAddress(module,"DllRegisterServer"));
+ auto unreg=reinterpret_cast<Register>(GetProcAddress(module,"DllUnregisterServer"));
  int rc=0;
  if(!get||!unload||!reg||!unreg)rc=5;
  else {
@@ -34,6 +38,25 @@ int wmain(int argc,wchar_t**argv){
    }
  }
  if(!rc&&unload()!=S_OK)rc=11;
+ // Only called with --register on a disposable hosted CI runner.
+ // This exercises registration and removal, without selecting a default keyboard.
+ if(!rc&&argc==3&&std::wstring_view(argv[2])==L"--register"){
+   HRESULT hr=reg();std::cout<<"Register HRESULT: 0x"<<std::hex<<static_cast<unsigned long>(hr)<<"\n";
+   if(FAILED(hr))rc=12;
+   else{
+     ComPtr<ITfTextInputProcessorEx> registered;
+     hr=CoCreateInstance(CLSID_CybType,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(registered.GetAddressOf()));
+     std::cout<<"CoCreateInstance HRESULT: 0x"<<std::hex<<static_cast<unsigned long>(hr)<<"\n";
+     if(FAILED(hr))rc=13;
+   }
+   HRESULT removed=unreg();std::cout<<"Unregister HRESULT: 0x"<<std::hex<<static_cast<unsigned long>(removed)<<"\n";
+   if(FAILED(removed)&&!rc)rc=14;
+   if(!rc){wchar_t id[64]{};StringFromGUID2(CLSID_CybType,id,64);
+     std::wstring clsid=std::wstring(L"Software\\Classes\\CLSID\\")+id;HKEY key=nullptr;
+     LONG found=RegOpenKeyExW(HKEY_LOCAL_MACHINE,clsid.c_str(),0,KEY_READ,&key);
+     if(found==ERROR_SUCCESS){RegCloseKey(key);rc=15;}else if(found!=ERROR_FILE_NOT_FOUND)rc=16;
+   }
+ }
  FreeLibrary(module);CoUninitialize();
  if(rc)std::cerr<<"COM smoke failed: "<<rc<<"\n";else std::cout<<"COM class, TSF interfaces, inactive-context pass-through and unload verified\n";
  return rc;

@@ -18,6 +18,9 @@ jobs:
       - name: Build native TSF, tray control and probe; verify rules and COM interfaces
         shell: cmd
         run: windows\build.cmd
+      - name: Register and unregister native preview in this disposable CI runner
+        shell: cmd
+        run: windows\dist\com_smoke.exe "%CD%\windows\dist\CybTypeTsf.dll" --register
       - name: Prepare development artifact with integrity manifest
         shell: pwsh
         run: |

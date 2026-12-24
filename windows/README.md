@@ -12,7 +12,7 @@
 
 ## Build and verification
 
-Run `windows\build.cmd` from the Visual Studio x64 developer prompt (MSVC, Windows SDK). It runs 18 C++ assertions and a COM loader smoke test. The smoke validates exports, COM class/interface lifetime and no consumption in inactive/null contexts; it does **not** prove registration, live composition, keyboard-switch behavior or password-field behavior across real apps.
+Run `windows\build.cmd` from the Visual Studio x64 developer prompt (MSVC, Windows SDK). It runs 18 C++ assertions and a COM loader smoke test. The smoke validates exports, COM class/interface lifetime and no consumption in inactive/null contexts. Hosted CI separately attempts registration, COM activation and unregistration in its disposable runner. These checks do **not** prove live composition, keyboard-switch behavior or password-field behavior across real apps.
 
 For a **manual disposable VM test only**, use the matching CI artifact and the Windows SDK/admin test environment. Copy the complete artifact to a new administrator-owned directory (e.g. C:\Program Files\CybSpark\CybTypePreview), verify SHA256SUMS.txt, then explicitly register the DLL with 64-bit elevated regsvr32. Do not register from a user-writable folder. If installation is rejected, do not bypass OS safeguards. Select an existing standard keyboard again before unregistering the DLL (`regsvr32 /u`). Do not install on a work PC until the manual acceptance tests pass.
 

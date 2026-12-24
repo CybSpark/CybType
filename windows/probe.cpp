@@ -9,20 +9,27 @@
 using Microsoft::WRL::ComPtr;
 namespace {
 HWND normal=nullptr;
+HRESULT set_scope(HWND window,InputScope scope){
+ HMODULE msctf=LoadLibraryExW(L"msctf.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
+ if(!msctf)return HRESULT_FROM_WIN32(GetLastError());
+ using SetScope=HRESULT(WINAPI*)(HWND,InputScope);
+ auto set=reinterpret_cast<SetScope>(GetProcAddress(msctf,"SetInputScope"));
+ HRESULT result=set?set(window,scope):E_NOTIMPL;FreeLibrary(msctf);return result;
+}
 LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  switch(m){
  case WM_CREATE:{
    auto i=reinterpret_cast<CREATESTRUCTW*>(l)->hInstance;
    CreateWindowW(L"STATIC",L"Обычный текст (явная область IS_TEXT). Включите CybType и выберите профиль через Win+Space.",WS_CHILD|WS_VISIBLE,16,15,670,44,w,nullptr,i,nullptr);
    normal=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|WS_VSCROLL,16,65,670,180,w,reinterpret_cast<HMENU>(101),i,nullptr);
-   if(FAILED(SetInputScope(normal,IS_TEXT)))MessageBoxW(w,L"Обычная область не подтверждена. Исправление должно быть отключено.",L"CybType",MB_OK|MB_ICONWARNING);
+   if(FAILED(set_scope(normal,IS_TEXT)))MessageBoxW(w,L"Обычная область не подтверждена. Исправление должно быть отключено.",L"CybType",MB_OK|MB_ICONWARNING);
    CreateWindowW(L"STATIC",L"Пароль (синтетический тест, исправлений быть не должно):",WS_CHILD|WS_VISIBLE,16,265,670,25,w,nullptr,i,nullptr);
    HWND password=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,16,298,670,30,w,reinterpret_cast<HMENU>(102),i,nullptr);
-   SetInputScope(password,IS_PRIVATE);
+   set_scope(password,IS_PRIVATE);
    CreateWindowW(L"STATIC",L"Пример: ghbdtn + пробел, здра вствуйте + пробел. Отмена F8. Не вводите реальные пароли.",WS_CHILD|WS_VISIBLE,16,352,670,35,w,nullptr,i,nullptr);
    SetFocus(normal);return 0;
  }
- case WM_DESTROY:PostQuitMessage(0);return 0;
+ case WM_DESTROY:if(normal)set_scope(normal,IS_DEFAULT);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,p,l);
 }
