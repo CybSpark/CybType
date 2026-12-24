@@ -31,6 +31,10 @@ jobs:
             if ($p.ExitCode -eq 77) { Write-Warning 'Interactive probe not verified; see skip reason.' }
             elseif ($p.ExitCode -ne 0) { throw "Synthetic GUI acceptance failed: $($p.ExitCode)" }
             elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No acceptance result.' }
+            & windows/dist/notepad_acceptance.exe
+            if (Test-Path notepad-acceptance.txt) { Get-Content notepad-acceptance.txt }
+            if ($LASTEXITCODE -eq 77) { Write-Warning 'Notepad was not verified; see skip reason.' }
+            elseif ($LASTEXITCODE -ne 0) { throw "Notepad acceptance failed: $LASTEXITCODE" }
           } finally {
             $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
             if ($u.ExitCode -ne 0) { throw "Probe cleanup failed: $($u.ExitCode)" }
@@ -39,5 +43,7 @@ jobs:
         if: always()
         with:
           name: CybType-synthetic-ui-result
-          path: ui-acceptance.txt
+          path: |
+            ui-acceptance.txt
+            notepad-acceptance.txt
           if-no-files-found: warn

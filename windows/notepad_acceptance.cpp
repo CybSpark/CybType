@@ -1,0 +1,89 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <msctf.h>
+#include <wrl/client.h>
+#include <iostream>
+#include <fstream>
+#include <string>
+#include <string_view>
+#include "settings.hpp"
+#include "tsf_ids.hpp"
+using Microsoft::WRL::ComPtr;
+namespace {
+struct Search {DWORD pid;std::wstring token;HWND window=nullptr;};
+BOOL CALLBACK find_top(HWND w,LPARAM p){
+ auto& s=*reinterpret_cast<Search*>(p);DWORD pid=0;GetWindowThreadProcessId(w,&pid);
+ if(pid!=s.pid||!IsWindowVisible(w))return TRUE;
+ wchar_t title[512]{};GetWindowTextW(w,title,512);
+ if(std::wstring_view(title).find(s.token)==std::wstring_view::npos)return TRUE;
+ s.window=w;return FALSE;
+}
+struct Child{HWND edit=nullptr;unsigned count=0;};
+BOOL CALLBACK find_child(HWND w,LPARAM p){
+ auto& s=*reinterpret_cast<Child*>(p);wchar_t name[128]{};
+ if(!IsWindowVisible(w)||!IsWindowEnabled(w)||!GetClassNameW(w,name,128))return TRUE;
+ const auto style=GetWindowLongPtrW(w,GWL_STYLE);
+ if((_wcsicmp(name,L"Edit")==0||_wcsnicmp(name,L"RichEdit",8)==0)&&(style&ES_MULTILINE)&&!(style&(ES_PASSWORD|ES_READONLY))){
+   s.edit=w;++s.count;
+ }
+ return TRUE;
+}
+bool text_equals(HWND edit,const wchar_t* expected){
+ DWORD_PTR n=0;if(!SendMessageTimeoutW(edit,WM_GETTEXTLENGTH,0,0,SMTO_ABORTIFHUNG,500,&n)||n!=wcslen(expected)||n>100)return false;
+ wchar_t b[101]{};DWORD_PTR got=0;
+ if(!SendMessageTimeoutW(edit,WM_GETTEXT,101,reinterpret_cast<LPARAM>(b),SMTO_ABORTIFHUNG,500,&got))return false;
+ return got==n&&std::wstring_view(b,got)==expected;
+}
+bool focused(HWND top,HWND edit,DWORD pid){
+ if(GetForegroundWindow()!=top)return false;DWORD actual=0;
+ DWORD tid=GetWindowThreadProcessId(top,&actual);if(!tid||actual!=pid)return false;
+ GUITHREADINFO info{};info.cbSize=sizeof(info);
+ return GetGUIThreadInfo(tid,&info)&&info.hwndFocus==edit;
+}
+bool send(HWND top,HWND edit,DWORD pid,WORD vk){
+ if(!focused(top,edit,pid))return false;
+ INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
+ if(SendInput(2,in,sizeof(INPUT))!=2)return false;Sleep(120);return focused(top,edit,pid);
+}
+}
+int wmain(){
+ std::ofstream out("notepad-acceptance.txt",std::ios::trunc);
+ const auto report=[&](int rc,const char* s){out<<s<<"\n";std::cout<<s<<"\n";return rc;};
+ wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
+ if(_wcsicmp(ci,L"true")!=0)return report(77,"SKIP: only for disposable hosted CI.");
+ wchar_t sys[MAX_PATH]{};if(!GetSystemDirectoryW(sys,MAX_PATH))return report(77,"SKIP: Windows system directory not available.");
+ std::wstring exe=std::wstring(sys)+L"\\notepad.exe";
+ if(GetFileAttributesW(exe.c_str())==INVALID_FILE_ATTRIBUTES)return report(77,"SKIP: inbox Notepad executable unavailable on this Windows runner.");
+ auto stem=L"CybType-CI-synthetic-"+std::to_wstring(GetCurrentProcessId());
+ wchar_t full[MAX_PATH]{};if(!GetFullPathNameW((stem+L".txt").c_str(),MAX_PATH,full,nullptr))return report(77,"SKIP: cannot resolve synthetic file.");
+ HANDLE file=CreateFileW(full,GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+ if(file==INVALID_HANDLE_VALUE)return report(77,"SKIP: cannot create the empty synthetic file.");
+ CloseHandle(file);
+ struct FileGuard{const wchar_t* p;~FileGuard(){DeleteFileW(p);}} fg{full};
+ HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return report(77,"SKIP: COM unavailable.");
+ struct ComGuard{~ComGuard(){CoUninitialize();}} cg;
+ HANDLE permit=cybtype::create_control_event();if(!permit)return report(77,"SKIP: could not create isolated permission.");
+ struct PermissionGuard{HANDLE h;~PermissionGuard(){cybtype::set_enabled(h,false);CloseHandle(h);}} pg{permit};
+ cybtype::set_enabled(permit,true);
+ ComPtr<ITfInputProcessorProfileMgr> profiles;
+ HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
+ if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
+ if(hr!=S_OK)return report(77,"SKIP: could not activate the test profile in this disposable session.");
+ std::wstring command=L"\""+exe+L"\" \""+full+L"\"";STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+ if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,0,nullptr,nullptr,&si,&pi))return report(77,"SKIP: could not start a dedicated Notepad process.");
+ CloseHandle(pi.hThread);
+ struct ProcessGuard{HANDLE h;~ProcessGuard(){if(WaitForSingleObject(h,0)==WAIT_TIMEOUT){TerminateProcess(h,0);WaitForSingleObject(h,5000);}CloseHandle(h);}} childGuard{pi.hProcess};
+ Search s{pi.dwProcessId,stem,nullptr};
+ for(int i=0;i<60&&!s.window;++i){EnumWindows(find_top,reinterpret_cast<LPARAM>(&s));Sleep(100);}
+ if(!s.window)return report(77,"SKIP: unique synthetic Notepad window not found in the newly started process.");
+ SetForegroundWindow(s.window);Sleep(400);
+ Child controls;EnumChildWindows(s.window,find_child,reinterpret_cast<LPARAM>(&controls));
+ if(controls.count!=1||!controls.edit)return report(77,"SKIP: no unique known multiline plain editor in this Notepad version.");
+ if(!focused(s.window,controls.edit,s.pid))return report(77,"SKIP: dedicated Notepad editor does not own foreground keyboard focus.");
+ if(!text_equals(controls.edit,L""))return report(77,"SKIP: dedicated synthetic editor was not confirmed empty.");
+ for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
+ if(!text_equals(controls.edit,L"привет "))return report(2,"FAIL: synthetic Notepad field did not perform layout correction.");
+ if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"ghbdtn "))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
+ return report(0,"PASS: actual isolated Notepad corrected synthetic layout and restored original via F8.");
+}

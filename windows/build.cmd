@@ -18,4 +18,7 @@ cl %FLAGS% control.cpp /Fe:dist\CybTypeControl.exe /link user32.lib gdi32.lib sh
 cl %FLAGS% probe.cpp /Fe:dist\CybTypeTsfProbe.exe /link user32.lib ole32.lib uuid.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% com_smoke.cpp /Fe:dist\com_smoke.exe /link ole32.lib uuid.lib advapi32.lib || exit /b 1
 dist\com_smoke.exe "%CD%\dist\CybTypeTsf.dll" || exit /b 1
+if /I "%~1"=="diagnostics" (
+  cl %FLAGS% notepad_acceptance.cpp /Fe:dist\notepad_acceptance.exe /link ole32.lib user32.lib uuid.lib || exit /b 1
+)
 exit /b 0

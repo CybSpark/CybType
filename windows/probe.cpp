@@ -50,7 +50,8 @@ bool send_key(HWND own,WORD vk){
  INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
  if(SendInput(2,in,sizeof(INPUT))!=2)return false;pump(50);return GetForegroundWindow()==own;
 }
-bool enter_test(HWND own){for(WORD vk:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})if(!send_key(own,vk))return false;return true;}
+bool enter(HWND own,const char* sequence){for(const char* c=sequence;*c;++c){WORD vk=*c==' '?VK_SPACE:static_cast<WORD>(*c-'a'+'A');if(!send_key(own,vk))return false;}return true;}
+bool enter_test(HWND own){return enter(own,"ghbdtn ");}
 bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
 int acceptance(HWND w){
  std::ofstream out("ui-acceptance.txt",std::ios::trunc);
@@ -67,18 +68,23 @@ int acceptance(HWND w){
  if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
  pump(400);
  TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
- int rc=0;const char* reason="PASS: plain repair, undo, private field and pause in synthetic Windows probe.";
+ int rc=0;const char* reason="PASS: layout repair, undo, split repair, moved-caret safety, private field and pause in synthetic Windows probe.";
  if(FAILED(hr)||active.clsid!=CLSID_CybType){rc=77;reason="SKIP: Windows did not activate the test TSF profile in this runner session.";}
  else if(GetForegroundWindow()!=w||GetFocus()!=normal){rc=77;reason="SKIP: focus not retained after activating TSF.";}
  else if(!enter_test(w)){rc=77;reason="SKIP: synthetic keys could not be delivered to the owned test window.";}
  else if(!equals(normal,L"привет ")){rc=2;reason="FAIL: real input in ordinary test field was not converted.";}
  else if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn ")){rc=3;reason="FAIL: undo did not restore the synthetic word.";}
  else{
+   SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+   if(!enter(w,"keybo ard ")||!equals(normal,L"keyboard ")){rc=7;reason="FAIL: real two-part word repair did not join the synthetic word.";}
+   else if(!send_key(w,VK_HOME)||!send_key(w,VK_F8)||!equals(normal,L"keyboard ")){rc=8;reason="FAIL: moving the caret did not preserve text during undo.";}
+   if(!rc){
    SetFocus(password);pump(200);
    if(GetFocus()!=password||!enter_test(w)||!equals(password,L"ghbdtn ")){rc=4;reason="FAIL: masked field did not preserve the synthetic raw text.";}
    else{
      cybtype::set_enabled(permit,false);SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
      if(GetFocus()!=normal||!enter_test(w)||!equals(normal,L"ghbdtn ")){rc=5;reason="FAIL: pause did not preserve the synthetic raw text.";}
+   }
    }
  }
  cybtype::set_enabled(permit,false);CloseHandle(permit);
