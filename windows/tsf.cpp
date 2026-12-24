@@ -1,0 +1,336 @@
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <msctf.h>
+#include <inputscope.h>
+#include <oleauto.h>
+#include <wrl/client.h>
+#include <atomic>
+#include <algorithm>
+#include <functional>
+#include <new>
+#include <string>
+#include <utility>
+#include "rules.hpp"
+#include "tsf_ids.hpp"
+#include "settings.hpp"
+
+using Microsoft::WRL::ComPtr;
+namespace {
+HMODULE module=nullptr;
+std::atomic<long> objects{0}, locks{0};
+constexpr size_t MaxOwned=80;
+bool allowed_process(){
+ wchar_t path[MAX_PATH]{};
+ const DWORD len=GetModuleFileNameW(nullptr,path,MAX_PATH);
+ if(!len||len>=MAX_PATH)return false;
+ const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;
+ return _wcsicmp(name,L"notepad.exe")==0||_wcsicmp(name,L"wordpad.exe")==0||_wcsicmp(name,L"CybTypeTsfProbe.exe")==0;
+}
+bool protected_window(){
+ // No content access. An explicitly password-styled standard edit is denied.
+ // Unknown/nonforeground process and absent focus are denied, too.
+ HWND foreground=GetForegroundWindow();DWORD pid=0;
+ if(!foreground||!GetWindowThreadProcessId(foreground,&pid)||pid!=GetCurrentProcessId())return true;
+ HWND focus=GetFocus();if(!focus)return true;
+ wchar_t name[128]{};
+ if(!GetClassNameW(focus,name,128))return true;
+ if((_wcsicmp(name,L"Edit")==0||_wcsnicmp(name,L"RichEdit",8)==0)&&
+    (GetWindowLongPtrW(focus,GWL_STYLE)&ES_PASSWORD))return true;
+ return false;
+}
+bool compartment_set(ITfContext* context,REFGUID id){
+ ComPtr<ITfCompartmentMgr> cm;ComPtr<ITfCompartment> c;
+ if(FAILED(context->QueryInterface(IID_PPV_ARGS(cm.GetAddressOf())))||
+    FAILED(cm->GetCompartment(id,c.GetAddressOf())))return true;
+ VARIANT v;VariantInit(&v);HRESULT hr=c->GetValue(&v);
+ bool set=FAILED(hr)||(v.vt!=VT_EMPTY&&!(v.vt==VT_I4&&v.lVal==0));
+ VariantClear(&v);return set;
+}
+bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
+ if(!context||!caret||!cybtype::enabled()||!allowed_process()||protected_window())return false;
+ if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT))return false;
+ TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY))return false;
+ // Unknown or absent input scope never enables correction. Only an explicit
+ // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
+ ComPtr<ITfReadOnlyProperty> property;
+ if(FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf()))||!property)return false;
+ VARIANT value;VariantInit(&value);
+ HRESULT hr=property->GetValue(ec,caret,&value);
+ ComPtr<ITfInputScope> scope;
+ if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
+ VariantClear(&value);
+ if(!scope)return false;
+ InputScope* scopes=nullptr;UINT count=0;
+ hr=scope->GetInputScopes(&scopes,&count);
+ const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_DEFAULT||scopes[0]==IS_TEXT);
+ if(scopes)CoTaskMemFree(scopes);
+ return ok;
+}
+HRESULT get_caret(ITfContext* ctx,TfEditCookie ec,ComPtr<ITfRange>& caret){
+ TF_SELECTION s{};ULONG n=0;HRESULT hr=ctx->GetSelection(ec,TF_DEFAULT_SELECTION,1,&s,&n);
+ if(FAILED(hr)||n!=1||!s.range){if(s.range)s.range->Release();return E_FAIL;}
+ caret.Attach(s.range);BOOL empty=FALSE;
+ if(FAILED(caret->IsEmpty(ec,&empty))||!empty)return S_FALSE;
+ return S_OK;
+}
+HRESULT move_to_end(ITfContext* ctx,TfEditCookie ec,ITfRange* range){
+ ComPtr<ITfRange> end;HRESULT hr=range->Clone(end.GetAddressOf());if(FAILED(hr))return hr;
+ hr=end->Collapse(ec,TF_ANCHOR_END);if(FAILED(hr))return hr;
+ TF_SELECTION s{};s.range=end.Get();s.style.ase=TF_AE_NONE;s.style.fInterimChar=FALSE;
+ return ctx->SetSelection(ec,1,&s);
+}
+bool mod(int key){return(GetKeyState(key)&0x8000)!=0;}
+bool undo_key(WPARAM key){
+ return (key==VK_F8&&!mod(VK_CONTROL)&&!mod(VK_MENU)&&!mod(VK_SHIFT)&&!mod(VK_LWIN)&&!mod(VK_RWIN))||
+ (key=='Z'&&mod(VK_CONTROL)&&mod(VK_MENU)&&!mod(VK_SHIFT)&&!mod(VK_LWIN)&&!mod(VK_RWIN));
+}
+bool eligible_key(WPARAM key){
+ if(undo_key(key))return true;
+ if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN))return false;
+ return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
+        key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
+}
+wchar_t key_letter(WPARAM key,LPARAM data){
+ if(key==VK_SPACE)return L' ';
+ BYTE ks[256]{};if(!GetKeyboardState(ks))return 0;
+ WCHAR chars[8]{};int n=ToUnicodeEx(static_cast<UINT>(key),static_cast<UINT>((data>>16)&0xff),ks,chars,8,4,GetKeyboardLayout(0));
+ if(n!=1)return 0;
+ const std::wstring s(1,chars[0]);
+ return cybtype::plain_word(s)?chars[0]:0;
+}
+class EditSession final:public ITfEditSession {
+ std::atomic<ULONG> refs{1};std::function<HRESULT(TfEditCookie)> action;bool active=true;
+ public:
+ explicit EditSession(std::function<HRESULT(TfEditCookie)> a):action(std::move(a)){++objects;}
+ ~EditSession(){--objects;}
+ STDMETHODIMP QueryInterface(REFIID iid,void**p)override{if(!p)return E_POINTER;*p=nullptr;if(iid==IID_IUnknown||iid==IID_ITfEditSession){*p=static_cast<ITfEditSession*>(this);AddRef();return S_OK;}return E_NOINTERFACE;}
+ STDMETHODIMP_(ULONG) AddRef()override{return ++refs;}
+ STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
+ void disarm(){active=false;}
+ STDMETHODIMP DoEditSession(TfEditCookie ec)override{if(!active)return E_ABORT;try{return action(ec);}catch(...){return E_FAIL;}}
+};
+HRESULT sync_session(ITfContext* ctx,TfClientId id,DWORD access,std::function<HRESULT(TfEditCookie)> action){
+ if(!ctx||id==TF_CLIENTID_NULL)return E_FAIL;
+ auto* session=new(std::nothrow) EditSession(std::move(action));if(!session)return E_OUTOFMEMORY;
+ HRESULT result=E_FAIL;HRESULT hr=ctx->RequestEditSession(id,session,TF_ES_SYNC|access,&result);
+ session->disarm();session->Release();return FAILED(hr)?hr:result;
+}
+class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink {
+ std::atomic<ULONG> refs{1};
+ ComPtr<ITfThreadMgr> manager;
+ TfClientId cid=TF_CLIENTID_NULL;
+ ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
+ std::wstring owned,undo_before;bool sealed=false,foreground=false;
+ // Store only our own current composition and its one undo transaction.
+ void clear(){composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;}
+ void finish(TfEditCookie ec){
+   ComPtr<ITfComposition> c=composition;
+   clear();
+   if(c)c->EndComposition(ec);
+ }
+ void finish_old(){
+   ComPtr<ITfContext> ctx=owned_context;
+   if(ctx&&composition)sync_session(ctx.Get(),cid,TF_ES_READWRITE,[this](TfEditCookie ec){finish(ec);return S_OK;});
+   clear();
+ }
+ bool same_context(ITfContext* c){return c==owned_context.Get();}
+ bool check_owned(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,ComPtr<ITfRange>& range){
+   if(!composition||!same_context(ctx)||owned.size()>MaxOwned)return false;
+   if(FAILED(composition->GetRange(range.GetAddressOf()))||!range)return false;
+   LONG cmp=1;if(FAILED(caret->CompareStart(ec,range.Get(),TF_ANCHOR_END,&cmp))||cmp!=0)return false;
+   // Validate only the bounded range created by this service, not surrounding text.
+   WCHAR b[MaxOwned+1]{};ULONG n=0;
+   if(FAILED(range->GetText(ec,0,b,static_cast<ULONG>(MaxOwned+1),&n))||n!=owned.size())return false;
+   return std::wstring_view(b,n)==owned;
+ }
+ HRESULT start(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t ch,bool& eaten){
+   ComPtr<ITfContextComposition> cc;
+   if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf()))))return S_FALSE;
+   ComPtr<ITfComposition> c;
+   if(FAILED(cc->StartComposition(ec,caret,static_cast<ITfCompositionSink*>(this),c.GetAddressOf()))||!c)return S_FALSE;
+   composition=c;owned_context=ctx;
+   ComPtr<ITfRange> range;
+   if(FAILED(c->GetRange(range.GetAddressOf()))||!range){finish(ec);return S_FALSE;}
+   HRESULT hr=range->SetText(ec,0,&ch,1);
+   if(FAILED(hr)){finish(ec);return S_FALSE;}
+   eaten=true;owned.assign(1,ch);undo_before.clear();sealed=false;
+   ComPtr<ITfRange> updated;
+   if(FAILED(c->GetRange(updated.GetAddressOf()))||!updated||FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
+   return S_OK;
+ }
+ HRESULT change(ITfContext* ctx,TfEditCookie ec,ITfRange* range,std::wstring next,bool& eaten){
+   HRESULT hr=range->SetText(ec,0,next.c_str(),static_cast<LONG>(next.size()));
+   if(FAILED(hr))return S_FALSE;
+   eaten=true;owned=std::move(next);
+   ComPtr<ITfRange> updated;
+   if(!composition||FAILED(composition->GetRange(updated.GetAddressOf()))||!updated||
+      FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
+   return S_OK;
+ }
+ HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten){
+   ComPtr<ITfRange> caret;
+   if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get())){
+     if(same_context(ctx)&&composition)finish(ec);
+     return S_FALSE;
+   }
+   ComPtr<ITfRange> range;
+   if(composition&&!check_owned(ctx,ec,caret.Get(),range)){
+     if(same_context(ctx))finish(ec);else clear();
+     return S_FALSE; // Never replace text after an unexpected edit or cursor move.
+   }
+   if(undo_key(keyCode)){
+     if(!composition||undo_before.empty())return S_FALSE;
+     auto original=undo_before;
+     auto hr=change(ctx,ec,range.Get(),original,eaten);
+     if(eaten)finish(ec);return hr;
+   }
+   if(keyCode==VK_BACK){
+     if(!composition||owned.empty())return S_FALSE;
+     auto next=owned;next.pop_back();undo_before.clear();sealed=false;
+     auto hr=change(ctx,ec,range.Get(),next,eaten);if(eaten&&next.empty())finish(ec);return hr;
+   }
+   wchar_t ch=key_letter(keyCode,data);
+   if(ch==0){if(composition)finish(ec);return S_FALSE;}
+   if(ch==L' '&&!composition)return S_FALSE;
+   if(composition&&(sealed||owned.size()>=MaxOwned)){
+     finish(ec);
+     if(ch==L' ')return S_FALSE;
+     // New edit starts at the same collapsed selection, after committed text.
+     if(get_caret(ctx,ec,caret)!=S_OK)return S_FALSE;
+     return start(ctx,ec,caret.Get(),ch,eaten);
+   }
+   if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
+   auto next=owned+ch;undo_before.clear();
+   if(ch==L' '){
+     auto corrected=cybtype::correct_boundary(next);
+     if(corrected.text!=next){undo_before=next;next=std::move(corrected.text);}
+     // At most two words stay in our own composition. No prior-document reads.
+     auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
+   }
+   return change(ctx,ec,range.Get(),std::move(next),eaten);
+ }
+ public:
+ Service(){++objects;}
+ ~Service(){clear();--objects;}
+ STDMETHODIMP QueryInterface(REFIID iid,void**p)override{
+   if(!p)return E_POINTER;*p=nullptr;
+   if(iid==IID_IUnknown||iid==IID_ITfTextInputProcessor)*p=static_cast<ITfTextInputProcessor*>(this);
+   else if(iid==IID_ITfTextInputProcessorEx)*p=static_cast<ITfTextInputProcessorEx*>(this);
+   else if(iid==IID_ITfKeyEventSink)*p=static_cast<ITfKeyEventSink*>(this);
+   else if(iid==IID_ITfCompositionSink)*p=static_cast<ITfCompositionSink*>(this);
+   else return E_NOINTERFACE;
+   AddRef();return S_OK;
+ }
+ STDMETHODIMP_(ULONG) AddRef()override{return ++refs;}
+ STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
+ STDMETHODIMP Activate(ITfThreadMgr* tm,TfClientId id)override{return ActivateEx(tm,id,0);}
+ STDMETHODIMP ActivateEx(ITfThreadMgr* tm,TfClientId id,DWORD flags)override{
+   if(!tm||manager)return E_INVALIDARG;
+   // Never install a key sink in secure/unknown process contexts.
+   if((flags&TF_TMAE_SECUREMODE)||!allowed_process())return S_OK;
+   ComPtr<ITfKeystrokeMgr> keys;
+   HRESULT hr=tm->QueryInterface(IID_PPV_ARGS(keys.GetAddressOf()));if(FAILED(hr))return hr;
+   manager=tm;cid=id;foreground=true;
+   hr=keys->AdviseKeyEventSink(cid,static_cast<ITfKeyEventSink*>(this),TRUE);
+   if(FAILED(hr)){manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}
+   return hr;
+ }
+ STDMETHODIMP Deactivate()override{
+   finish_old();
+   if(manager){ComPtr<ITfKeystrokeMgr> keys;if(SUCCEEDED(manager.As(&keys)))keys->UnadviseKeyEventSink(cid);}
+   manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
+ }
+ STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
+ STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
+   if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx)return S_OK;
+   if((w==VK_BACK||w==VK_SPACE||undo_key(w))&&(!composition||!same_context(ctx)))return S_OK;
+   if(undo_key(w)&&undo_before.empty())return S_OK;
+   // Read only focus metadata and a collapsed range; no text retrieval.
+   auto hr=sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;});
+   *eaten=hr==S_OK;return S_OK;
+ }
+ STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
+   if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(!foreground||!ctx||!eligible_key(w))return S_OK;
+   bool handled=false;
+   // A synchronous edit session is required: refuse locks we cannot obtain now.
+   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled](TfEditCookie ec){return key(ctx,ec,w,l,handled);});
+   *eaten=handled;return S_OK;
+ }
+ STDMETHODIMP OnTestKeyUp(ITfContext*,WPARAM,LPARAM,BOOL* e)override{if(!e)return E_POINTER;*e=FALSE;return S_OK;}
+ STDMETHODIMP OnKeyUp(ITfContext*,WPARAM,LPARAM,BOOL* e)override{if(!e)return E_POINTER;*e=FALSE;return S_OK;}
+ STDMETHODIMP OnPreservedKey(ITfContext*,REFGUID,BOOL* e)override{if(!e)return E_POINTER;*e=FALSE;return S_OK;}
+ STDMETHODIMP OnCompositionTerminated(TfEditCookie,ITfComposition* c)override{if(c==composition.Get())clear();return S_OK;}
+};
+class Factory final:public IClassFactory {
+ std::atomic<ULONG> refs{1};
+ public:
+ Factory(){++objects;}~Factory(){--objects;}
+ STDMETHODIMP QueryInterface(REFIID iid,void** p)override{if(!p)return E_POINTER;*p=nullptr;if(iid==IID_IUnknown||iid==IID_IClassFactory){*p=static_cast<IClassFactory*>(this);AddRef();return S_OK;}return E_NOINTERFACE;}
+ STDMETHODIMP_(ULONG) AddRef()override{return ++refs;}
+ STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
+ STDMETHODIMP CreateInstance(IUnknown* outer,REFIID iid,void** p)override{if(!p)return E_POINTER;*p=nullptr;if(outer)return CLASS_E_NOAGGREGATION;auto* s=new(std::nothrow) Service();if(!s)return E_OUTOFMEMORY;HRESULT hr=s->QueryInterface(iid,p);s->Release();return hr;}
+ STDMETHODIMP LockServer(BOOL lock)override{if(lock)++locks;else --locks;return S_OK;}
+};
+std::wstring clsid_path(){
+ wchar_t id[64]{};StringFromGUID2(CLSID_CybType,id,64);return std::wstring(L"Software\\Classes\\CLSID\\")+id;
+}
+HRESULT remove_com(){auto p=clsid_path();LONG rc=RegDeleteTreeW(HKEY_LOCAL_MACHINE,p.c_str());return rc==ERROR_SUCCESS||rc==ERROR_FILE_NOT_FOUND?S_OK:HRESULT_FROM_WIN32(rc);}
+HRESULT set_value(HKEY key,const wchar_t* name,const wchar_t* value){
+ LONG rc=RegSetValueExW(key,name,0,REG_SZ,reinterpret_cast<const BYTE*>(value),static_cast<DWORD>((wcslen(value)+1)*sizeof(wchar_t)));return HRESULT_FROM_WIN32(rc);
+}
+HRESULT register_com(){
+ const auto p=clsid_path();HKEY key=nullptr;
+ LONG rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,p.c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,nullptr);
+ if(rc!=ERROR_SUCCESS)return HRESULT_FROM_WIN32(rc);
+ HRESULT hr=set_value(key,nullptr,L"CybType Text Service (Preview)");RegCloseKey(key);if(FAILED(hr))return hr;
+ rc=RegCreateKeyExW(HKEY_LOCAL_MACHINE,(p+L"\\InprocServer32").c_str(),0,nullptr,0,KEY_WRITE,nullptr,&key,nullptr);
+ if(rc!=ERROR_SUCCESS)return HRESULT_FROM_WIN32(rc);
+ wchar_t dll[MAX_PATH]{};DWORD len=GetModuleFileNameW(module,dll,MAX_PATH);
+ hr=len&&len<MAX_PATH?set_value(key,nullptr,dll):E_FAIL;
+ if(SUCCEEDED(hr))hr=set_value(key,L"ThreadingModel",L"Apartment");
+ RegCloseKey(key);return hr;
+}
+HRESULT register_profiles(){
+ ComPtr<ITfInputProcessorProfiles> p;
+ HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(p.GetAddressOf()));
+ if(FAILED(hr))return hr;
+ hr=p->Register(CLSID_CybType);if(FAILED(hr))return hr;
+ const wchar_t en[]=L"CybType English (Preview)",ru[]=L"CybType Russian (Preview)";
+ hr=p->AddLanguageProfile(CLSID_CybType,LangEn,ProfileEn,en,static_cast<ULONG>(wcslen(en)),L"",0,0);
+ if(SUCCEEDED(hr))hr=p->AddLanguageProfile(CLSID_CybType,LangRu,ProfileRu,ru,static_cast<ULONG>(wcslen(ru)),L"",0,0);
+ ComPtr<ITfCategoryMgr> cm;
+ if(SUCCEEDED(hr))hr=CoCreateInstance(CLSID_TF_CategoryMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(cm.GetAddressOf()));
+ if(SUCCEEDED(hr))hr=cm->RegisterCategory(CLSID_CybType,GUID_TFCAT_TIP_KEYBOARD,CLSID_CybType);
+ if(SUCCEEDED(hr))hr=p->EnableLanguageProfile(CLSID_CybType,LangEn,ProfileEn,TRUE);
+ if(SUCCEEDED(hr))hr=p->EnableLanguageProfile(CLSID_CybType,LangRu,ProfileRu,TRUE);
+ if(FAILED(hr)){if(cm)cm->UnregisterCategory(CLSID_CybType,GUID_TFCAT_TIP_KEYBOARD,CLSID_CybType);p->Unregister(CLSID_CybType);}
+ // Do not change the default input source or automatically activate the TIP.
+ return hr;
+}
+HRESULT unregister_profiles(){
+ HRESULT result=S_OK;
+ ComPtr<ITfCategoryMgr> cm;if(SUCCEEDED(CoCreateInstance(CLSID_TF_CategoryMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(cm.GetAddressOf()))))cm->UnregisterCategory(CLSID_CybType,GUID_TFCAT_TIP_KEYBOARD,CLSID_CybType);
+ ComPtr<ITfInputProcessorProfiles> p;
+ HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(p.GetAddressOf()));
+ if(SUCCEEDED(hr))result=p->Unregister(CLSID_CybType);else result=hr;
+ return result;
+}
+}
+extern "C" BOOL WINAPI DllMain(HINSTANCE dll,DWORD reason,LPVOID){if(reason==DLL_PROCESS_ATTACH){module=dll;DisableThreadLibraryCalls(dll);}return TRUE;}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllGetClassObject(REFCLSID cls,REFIID iid,void** out){
+ if(!out)return E_POINTER;*out=nullptr;if(cls!=CLSID_CybType)return CLASS_E_CLASSNOTAVAILABLE;
+ auto* f=new(std::nothrow) Factory();if(!f)return E_OUTOFMEMORY;auto hr=f->QueryInterface(iid,out);f->Release();return hr;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllCanUnloadNow(){return objects==0&&locks==0?S_OK:S_FALSE;}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllRegisterServer(){
+ HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
+ HRESULT hr=register_com();if(SUCCEEDED(hr))hr=register_profiles();
+ if(FAILED(hr)){unregister_profiles();remove_com();}
+ CoUninitialize();return hr;
+}
+extern "C" __declspec(dllexport) HRESULT WINAPI DllUnregisterServer(){
+ HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return init;
+ HRESULT hr=unregister_profiles();HRESULT reg=remove_com();CoUninitialize();return FAILED(hr)?hr:reg;
+}

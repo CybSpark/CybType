@@ -1,0 +1,37 @@
+name: Windows native preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/windows-tsf.yml'
+      - 'CybType.html'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build native TSF, tray control and probe; verify rules and COM interfaces
+        shell: cmd
+        run: windows\build.cmd
+      - name: Prepare development artifact with integrity manifest
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item windows/dist/CybTypeTsf.dll,windows/dist/CybTypeControl.exe,windows/dist/CybTypeTsfProbe.exe,CybType.html,LICENSE,windows/README.md package
+          Get-ChildItem package -File | Sort-Object Name | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.Name)" } | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          Get-Content package/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CybType-Windows-TSF-x64-preview
+          path: package/
+          if-no-files-found: error
+  rules:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: g++ -std=c++17 -Wall -Wextra -Werror windows/rules.cpp windows/rules_test.cpp -o /tmp/cybtype-native-rules && /tmp/cybtype-native-rules

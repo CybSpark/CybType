@@ -1,0 +1,25 @@
+#include "rules.hpp"
+#include <cassert>
+#include <iostream>
+using cybtype::correct_boundary;
+int main(){
+ assert(correct_boundary(L"ghbdtn ").text==L"привет ");
+ assert(correct_boundary(L"ghbdtn ").layout_changed);
+ assert(correct_boundary(L"руддщ ").text==L"hello ");
+ assert(correct_boundary(L"здра вствуйте ").text==L"здравствуйте ");
+ assert(correct_boundary(L"ПРивет ").text==L"Привет ");
+ assert(correct_boundary(L"спосибо ").text==L"спасибо ");
+ assert(correct_boundary(L"знаю что ").text==L"знаю, что ");
+ assert(correct_boundary(L"он приехала ").text==L"он приехал ");
+ assert(correct_boundary(L"зеленый ").text==L"зелёный ");
+ assert(correct_boundary(L"в в ").text==L"в ");
+ assert(correct_boundary(L"в москве ").text==L"в Москве ");
+ assert(correct_boundary(L"test@example.com ").text==L"test@example.com ");
+ assert(correct_boundary(L"ghbdtn42 ").text==L"ghbdtn42 ");
+ assert(correct_boundary(L"GHBDTN ").text==L"GHBDTN ");
+ assert(correct_boundary(L"руenglish ").text==L"руenglish ");
+ assert(correct_boundary(L"ghbdtn").text==L"ghbdtn");
+ assert(correct_boundary(std::wstring(81,L'a')+L" ").text==std::wstring(81,L'a')+L" ");
+ assert(correct_boundary(L"а неизвестно ").text==L"а неизвестно ");
+ std::cout<<"18 native rules assertions passed\n";
+}
