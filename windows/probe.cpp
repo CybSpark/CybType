@@ -209,7 +209,7 @@ int acceptance(HWND w){
          if(!instant||!cybtype::set_enabled(instant,true)){rc=29;reason="FAIL: instant session toggle unavailable.";}
          else {
            SetFocus(normal);SetWindowTextW(normal,L"");pump(300);
-           bool entered=enter_test(w),word_ok=equals(normal,L"привет "),language_ok=active_is(LangRu,ProfileRu);
+           bool entered=enter_test(w);pump(200);bool word_ok=equals(normal,L"привет "),language_ok=active_is(LangRu,ProfileRu);
            if(!entered||!word_ok||!language_ok){
              wchar_t synthetic[128]{};int count=GetWindowTextW(normal,synthetic,128);
              LANGID now=0;languages->GetCurrentLanguage(&now);
@@ -256,8 +256,8 @@ int acceptance(HWND w){
  else{
    using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
    auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
-   unsigned values[32]{};unsigned n=f?f(values,32):0;
-   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched"};
+   unsigned values[64]{};unsigned n=f?f(values,64):0;
+   const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected"};
    for(unsigned k=0;k<n&&k<sizeof(names)/sizeof(names[0]);++k)out<<names[k]<<"="<<values[k]<<" ";
    out<<"\n";
  }

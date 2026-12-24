@@ -246,50 +246,61 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
  std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;LANGID pending_language=0;
  CommittedUndo committed;
- // Post-key transition: changing the active TSF profile from inside an
- // eaten Space/F8 callback can cause the host to re-translate that key.
- // A single short UI-thread timer is cancelled by any subsequent key/focus.
- inline static thread_local Service* timer_owner=nullptr;
- UINT_PTR timer_id=0;
+ // Use a private message-only window for the short deferred change.
+ // No callback pointer remains in a thread's message queue after teardown.
+ HWND transition_window=nullptr;
  LANGID queued_language=0;
  HWND queued_focus=nullptr;
  ComPtr<ITfContext> queued_context;
  bool queued_repair=false;
+ static constexpr UINT_PTR TransitionTimer=1;
  void cancel_queued(){
-   if(!timer_id)return;
-   KillTimer(nullptr,timer_id);timer_id=0;queued_language=0;queued_focus=nullptr;queued_context.Reset();queued_repair=false;
-   if(timer_owner==this)timer_owner=nullptr;
-   Release(); // reference taken by the timer
+   if(!transition_window)return;
+   HWND window=transition_window;transition_window=nullptr;
+   queued_language=0;queued_focus=nullptr;queued_context.Reset();queued_repair=false;
+   KillTimer(window,TransitionTimer);SetWindowLongPtrW(window,GWLP_USERDATA,0);DestroyWindow(window);UnregisterClassW(L"CybSpark.CybType.Transition.v1",module);
+   tick(TransitionCancelled);Release();
  }
- static void CALLBACK transition_timer(HWND,UINT,UINT_PTR id,DWORD){
-   auto* self=timer_owner;
-   if(!self||self->timer_id!=id)return;
-   KillTimer(nullptr,id);self->timer_id=0;timer_owner=nullptr;
-   const LANGID target=self->queued_language;const HWND focus=self->queued_focus;
-   auto ctx=std::move(self->queued_context);const bool repair=self->queued_repair;
-   self->queued_language=0;self->queued_focus=nullptr;self->queued_repair=false;
-   if(ctx&&self->manager&&self->foreground&&focus==GetFocus()&&cybtype::instant_layout()&&
-      sync_session(ctx.Get(),self->cid,TF_ES_READ,[&](TfEditCookie ec){
-        ComPtr<ITfRange> caret;
-        if(get_caret(ctx.Get(),ec,caret)!=S_OK||!scope_allowed(ctx.Get(),ec,caret.Get()))return S_FALSE;
-        return !repair||exact_committed(ctx.Get(),ec,caret.Get(),self->committed)?S_OK:S_FALSE;
-      })==S_OK){
-     if(repair&&self->committed.ready()){
-       ProfileTransfer bridge{std::move(self->committed),false};
-       transfer=&bridge;
-       const bool switched=switch_on_commit(target,focus);if(switched)tick(InstantSwitched);
-       transfer=nullptr;
-       if(self->manager&&!bridge.adopted){self->committed=std::move(bridge.value);if(!switched)self->committed.target=self->committed.source;}
-     }else switch_on_commit(target,focus);
+ static LRESULT CALLBACK transition_proc(HWND window,UINT msg,WPARAM wp,LPARAM lp){
+   if(msg==WM_NCCREATE){
+     const auto* cs=reinterpret_cast<CREATESTRUCTW*>(lp);
+     SetWindowLongPtrW(window,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(cs->lpCreateParams));return TRUE;
    }
-   self->Release();
+   auto* self=reinterpret_cast<Service*>(GetWindowLongPtrW(window,GWLP_USERDATA));
+   if(msg==WM_TIMER&&wp==TransitionTimer&&self&&self->transition_window==window){
+     KillTimer(window,TransitionTimer);self->transition_window=nullptr;
+     SetWindowLongPtrW(window,GWLP_USERDATA,0);DestroyWindow(window);UnregisterClassW(L"CybSpark.CybType.Transition.v1",module);tick(TransitionFired);
+     const LANGID target=self->queued_language;const HWND focus=self->queued_focus;
+     auto ctx=std::move(self->queued_context);const bool repair=self->queued_repair;
+     self->queued_language=0;self->queued_focus=nullptr;self->queued_repair=false;
+     if(ctx&&self->manager&&self->foreground&&focus==GetFocus()&&cybtype::instant_layout()&&
+        sync_session(ctx.Get(),self->cid,TF_ES_READ,[&](TfEditCookie ec){
+          ComPtr<ITfRange> caret;
+          if(get_caret(ctx.Get(),ec,caret)!=S_OK||!scope_allowed(ctx.Get(),ec,caret.Get()))return S_FALSE;
+          return !repair||exact_committed(ctx.Get(),ec,caret.Get(),self->committed)?S_OK:S_FALSE;
+        })==S_OK){
+       if(repair&&self->committed.ready()){
+         ProfileTransfer bridge{std::move(self->committed),false};
+         transfer=&bridge;
+         const bool switched=switch_on_commit(target,focus);if(switched)tick(InstantSwitched);
+         transfer=nullptr;
+         if(self->manager&&!bridge.adopted){self->committed=std::move(bridge.value);if(!switched)self->committed.target=self->committed.source;}
+       }else switch_on_commit(target,focus);
+     }else tick(TransitionRejected);
+     self->Release();return 0;
+   }
+   return DefWindowProcW(window,msg,wp,lp);
  }
  bool queue_transition(ITfContext* ctx,LANGID target,HWND focus,bool repair){
-   if(timer_owner||!ctx||!focus||!target)return false;
-   queued_context=ctx;queued_language=target;queued_focus=focus;queued_repair=repair;
-   timer_id=SetTimer(nullptr,0,10,transition_timer);
-   if(!timer_id){queued_context.Reset();queued_language=0;queued_focus=nullptr;queued_repair=false;return false;}
-   timer_owner=this;AddRef();return true;
+   if(transition_window||!ctx||!focus||!target)return false;
+   WNDCLASSW cls{};cls.hInstance=module;cls.lpszClassName=L"CybSpark.CybType.Transition.v1";cls.lpfnWndProc=transition_proc;
+   if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return false;
+   HWND window=CreateWindowW(cls.lpszClassName,L"",0,0,0,0,0,HWND_MESSAGE,nullptr,module,this);
+   if(!window)return false;
+   queued_context=ctx;queued_language=target;queued_focus=focus;queued_repair=repair;transition_window=window;
+   AddRef();
+   if(!SetTimer(window,TransitionTimer,10,nullptr)){cancel_queued();return false;}
+   tick(TransitionQueued);return true;
  }
  cybtype::PersonalCache personal;
  cybtype::SuggestionPopup popup;
@@ -506,9 +517,9 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
    tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
-   cancel_queued();
+   if(transition_window&&w!=VK_SPACE&&!undo_key(w))cancel_queued();
    if(!cybtype::instant_layout()||!committed.ready()||!ctx||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus||
-      (!undo_key(w)&&w!=VK_CONTROL&&w!=VK_LCONTROL&&w!=VK_RCONTROL&&w!=VK_MENU&&w!=VK_LMENU&&w!=VK_RMENU))committed.reset();
+      (!undo_key(w)&&!(transition_window&&queued_repair&&w==VK_SPACE)&&w!=VK_CONTROL&&w!=VK_LCONTROL&&w!=VK_RCONTROL&&w!=VK_MENU&&w!=VK_LMENU&&w!=VK_RMENU))committed.reset();
    if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){pending_language=0;hide_suggestion();return S_OK;}
    if(w==VK_TAB&&(!popup.visible()||candidate.empty()||!same_context(ctx)||cybtype::lite_mode())){hide_suggestion();return S_OK;}
    const bool canUndoCommitted=undo_key(w)&&committed.ready()&&ctx==committed.ctx.Get();

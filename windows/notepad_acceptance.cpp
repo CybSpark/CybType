@@ -77,7 +77,7 @@ int wmain(){
  auto* shared=map?static_cast<LONG*>(MapViewOfFile(map,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
  if(!shared){if(map)CloseHandle(map);CloseHandle(pi.hThread);return report(77,"SKIP: could not create PID-specific metadata counter mapping.");}
  struct CountersGuard{HANDLE h;LONG* data;std::ofstream& out;~CountersGuard(){
- const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched"};
+ const char* names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected"};
  for(unsigned k=0;k<Count;++k){out<<names[k]<<"="<<data[k]<<" ";std::cout<<names[k]<<"="<<data[k]<<" ";}
  out<<"\n";std::cout<<"\n";UnmapViewOfFile(data);CloseHandle(h);
  }} countersGuard{map,shared,out};
