@@ -14,7 +14,7 @@ test editors first. The uninstaller removes only the owned COM registration
 and installed preview files; local personal rules and exclusions are preserved.
 If installed components or paths differ from the expected files, uninstall
 stops rather than deleting an unrelated registration. A restart may be needed
-if an application still has the text service loaded.
+if an application still has the text service loaded. After unregistration the remaining locked DLL is scheduled for deletion at restart. Do not reinstall before that restart.
 
 Microsoft Word is an unverified, separately gated test candidate. Actual
 browser support varies by text field and its input scope.

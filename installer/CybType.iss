@@ -39,11 +39,11 @@ Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 ; Register profiles exactly once, in the native 64-bit view.
 ; Inno logs the self-registration for rollback/removal; the x86 DLL
 ; is not self-registered a second time (the TSF profiles are shared).
-Source: "..\windows\dist\CybTypeTsf.dll"; DestDir: "{app}\x64"; Flags: ignoreversion regserver 64bit
+Source: "..\windows\dist\CybTypeTsf.dll"; DestDir: "{app}\x64"; Flags: ignoreversion regserver 64bit uninsrestartdelete
 Source: "..\windows\dist\CybTypeControl.exe"; DestDir: "{app}\x64"; Flags: ignoreversion
 Source: "..\windows\dist\CybTypeTsfProbe.exe"; DestDir: "{app}\x64"; Flags: ignoreversion
 Source: "..\CybType.html"; DestDir: "{app}\x64"; Flags: ignoreversion
-Source: "..\windows\dist\x86\CybTypeTsf.dll"; DestDir: "{app}\x86"; Flags: ignoreversion
+Source: "..\windows\dist\x86\CybTypeTsf.dll"; DestDir: "{app}\x86"; Flags: ignoreversion uninsrestartdelete
 Source: "..\windows\dist\x86\CybTypeTsfProbe.exe"; DestDir: "{app}\x86"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\windows\README.md"; DestDir: "{app}"; Flags: ignoreversion
@@ -133,7 +133,7 @@ begin
     Exit;
   end;
   if DirExists(Expected) or FileExists(Expected) then begin
-    Result := 'The installation directory already exists. Cleanly remove the previous preview before retrying.';
+    Result := 'The installation directory already exists. Complete removal and restart Windows before retrying.';
     Exit;
   end;
   if ExistingRegistration or PanelOpen then

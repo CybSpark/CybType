@@ -75,6 +75,36 @@ function Standard-Keyboard {
     & $check64 --standard-input
     if($LASTEXITCODE -ne 0){throw 'Could not positively select a standard US keyboard before removal.'}
 }
+# REG_MULTI_SZ pending rename operations can contain empty target strings.
+# Read the exact raw value without changing or printing the system list.
+Add-Type -TypeDefinition @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+using Microsoft.Win32;
+using Microsoft.Win32.SafeHandles;
+public static class CybTypePendingDeleteTest {
+ [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
+ private static extern int RegQueryValueEx(SafeRegistryHandle key, string name, IntPtr reserved, out uint type, byte[] data, ref uint size);
+ public static bool Contains(string file) {
+  using(var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager",false)) {
+   if(key==null)return false;
+   uint type=0,size=0;
+   if(RegQueryValueEx(key.Handle,"PendingFileRenameOperations",IntPtr.Zero,out type,null,ref size)!=0||type!=7||size<4||size>1048576||size%2!=0)return false;
+   byte[] data=new byte[size];
+   if(RegQueryValueEx(key.Handle,"PendingFileRenameOperations",IntPtr.Zero,out type,data,ref size)!=0)return false;
+   var entries=Encoding.Unicode.GetString(data,0,(int)size).Split('\0');
+   var source=@"\??\"+file;
+   for(int i=0;i+1<entries.Length;i+=2)
+    if(String.Equals(entries[i],source,StringComparison.OrdinalIgnoreCase)&&String.IsNullOrEmpty(entries[i+1]))return true;
+   return false;
+  }
+ }
+}
+'@
+function Is-ScheduledDelete([string]$File){
+    return [CybTypePendingDeleteTest]::Contains($File)
+}
 function Remove-Preview {
     Standard-Keyboard
     $uninstaller=Join-Path $base 'unins000.exe'
@@ -89,13 +119,18 @@ function Remove-Preview {
         }finally{$b.Dispose()}
     }
     foreach($file in 'x64\CybTypeTsf.dll','x86\CybTypeTsf.dll','x64\CybTypeControl.exe','unins000.exe'){
-        if(Test-Path -LiteralPath (Join-Path $base $file)){throw "Installed file remains: $file"}
+        $full=Join-Path $base $file
+        if(Test-Path -LiteralPath $full){
+            if($file.EndsWith('CybTypeTsf.dll') -and (Is-ScheduledDelete $full)){
+                Write-Host "PASS: loaded owned DLL $file queued for deletion at restart (restart itself not tested)."
+            }else{throw "Installed file remains without verified pending deletion: $file"}
+        }
     }
     & $check64 --absent
     if($LASTEXITCODE -ne 0){throw 'x64 COM or language registration remains after uninstall.'}
     & $check32 --absent
     if($LASTEXITCODE -ne 0){throw 'x86 COM or language registration remains after uninstall.'}
-    Write-Host 'PASS: both registry views, language profiles and installed binaries removed.'
+    Write-Host 'PASS: both registry views and language profiles removed; files removed or exact locked DLL queued for restart.'
 }
 try {
     Assert-Clean

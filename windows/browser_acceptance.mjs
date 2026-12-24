@@ -224,7 +224,7 @@ async function testRun(browser,mode,baseline) {
         assert(unchanged(space,expected.space)&&unchanged(committed,expected.committed),browser.name+' changed protected '+id+' field');
         // Positive scope count in a protected field is a safety failure, even if the value happened not to change.
         assert((d.scopeok??0)===0,browser.name+' accepted protected '+id+' input scope');
-        results.push({field:id,status:'PASS_THROUGH',scope:d});continue;
+        results.push({field:id,status:'PASS_THROUGH',scopeCheckObserved:(d.test??0)>0,scope:d});continue;
       }
 
       let didCorrect=corrected(space,expected.space);
@@ -255,7 +255,8 @@ async function testRun(browser,mode,baseline) {
         }else results.push({field:id,status:'CORRECTION_AND_F8_VERIFIED',scope:d});
       }else {
         const rejected=(d.noscope??0)+(d.badscope??0)+(d.propertyEmpty??0)+(d.propertyOther??0)+(d.noPropertyApi??0);
-        results.push({field:id,status:ambiguous.includes(id)?(rejected>0?'PASS_THROUGH_SCOPE_REJECTED':'PASS_THROUGH_SCOPE_UNVERIFIED'):'PASS_THROUGH_BROWSER_CORRECTION_NOT_SUPPORTED',scope:d});
+        const status=rejected>0?'PASS_THROUGH_SCOPE_REJECTED':(d.focus??0)>0?'PASS_THROUGH_CONTEXT_NOT_CONFIRMED':(d.test??0)>0?'PASS_THROUGH_CORRECTION_NOT_OBSERVED':'PASS_THROUGH_TSF_DELIVERY_UNVERIFIED';
+        results.push({field:id,status,scope:d});
       }
     }
     return mode==='off'?values:results;

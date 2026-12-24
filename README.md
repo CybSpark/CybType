@@ -64,3 +64,24 @@ ordinary text contexts in previously unlisted applications, with exact
 executable exclusions and no global keyboard hooks. Generic unknown/default/private scopes remain passive.
 See [native limits](windows/README.md#system-wide-developer-preview) and
 [separate x86 preview](windows/README-x86.md).
+
+## Unified installer developer preview
+
+The optional Inno Setup builder in [installer/](installer/) packages both the
+x64 and x86 text service on **x64 Windows**, with one x64 control panel.
+The installer uses the protected Program Files directory and registers
+the profiles once, adding the same owned COM class in the 32-bit registry
+view. It refuses to overwrite an existing registration or unexpected directory.
+It does not start the program, select a default keyboard, disable security
+policy or alter personal settings. Select a standard keyboard and exit the
+control panel before removing the preview. A loaded DLL may remain locked until
+Windows restarts; it must be queued for deletion rather than forcibly unloaded.
+Actual dual registration, removal and ordinary input are checked in the
+[installer workflow](.github/workflows/windows-installer.yml). See the
+[installation notice](installer/INSTALL-NOTICE.txt). Unsigned; use a disposable
+test environment only, not a production or confidential-data workstation.
+
+The separate [browser acceptance workflow](.github/workflows/windows-tsf-browser.yml)
+opens newly created local synthetic pages in isolated browser profiles. A
+PASS_THROUGH_ONLY or SKIP_NOT_VERIFIED report is not evidence that corrections work
+in that browser. Unsupported/unknown input scopes remain passive.

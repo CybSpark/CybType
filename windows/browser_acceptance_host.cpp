@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <msctf.h>
+#include <shlwapi.h>
 #include <wrl/client.h>
 #include <iostream>
 #include <string>
@@ -91,11 +92,22 @@ WORD key_for(std::string_view c){
  if(c=="F8")return VK_F8;
  return 0;
 }
+void pump(DWORD ms){
+ const auto end=GetTickCount64()+ms;MSG msg{};
+ while(GetTickCount64()<end){
+   while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)){TranslateMessage(&msg);DispatchMessageW(&msg);}
+   Sleep(10);
+ }
+}
 const char* counter_names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo"};
 static_assert(std::size(counter_names)==Count);
 }
 int wmain(int argc,wchar_t**argv){
  auto skip=[](const char* reason){std::cout<<"SKIP "<<reason<<std::endl;return 77;};
+ auto skip_hr=[](const char* reason,HRESULT hr){
+   std::cout<<"SKIP "<<reason<<" (HRESULT=0x"<<std::hex<<static_cast<unsigned long>(hr)<<std::dec<<")"<<std::endl;
+   return 77;
+ };
  if(!ci_only())return skip("disposable GitHub-hosted CI only");
  if(argc!=6)return 2;
  const std::wstring exe=fullpath(argv[1]),profile=fullpath(argv[2]),url=argv[3],token=argv[4],mode=argv[5];
@@ -106,6 +118,14 @@ int wmain(int argc,wchar_t**argv){
  if(!n||n>=std::size(temp))return 3;
  auto expected=fullpath(std::wstring(temp)+L"\\"+token+L"\\profile");
  if(expected.empty()||_wcsicmp(expected.c_str(),profile.c_str())!=0)return 3;
+ // Independently validate the URL resolves to the same fresh fixture tree.
+ wchar_t localPage[32768]{};DWORD pageLen=static_cast<DWORD>(std::size(localPage));
+ if(FAILED(PathCreateFromUrlW(url.c_str(),localPage,&pageLen,0)))return 3;
+ const auto expectedPage=fullpath(std::wstring(temp)+LR"(\)"+token+LR"(\fixture.html)");
+ if(expectedPage.empty()||_wcsicmp(expectedPage.c_str(),fullpath(localPage).c_str())!=0)return 3;
+ DWORD pageAttrs=GetFileAttributesW(expectedPage.c_str()),profileAttrs=GetFileAttributesW(profile.c_str());
+ if(pageAttrs==INVALID_FILE_ATTRIBUTES||(pageAttrs&(FILE_ATTRIBUTE_DIRECTORY|FILE_ATTRIBUTE_REPARSE_POINT))||
+    profileAttrs==INVALID_FILE_ATTRIBUTES||!(profileAttrs&FILE_ATTRIBUTE_DIRECTORY)||(profileAttrs&FILE_ATTRIBUTE_REPARSE_POINT))return 3;
  std::error_code ec;
  if(!std::filesystem::is_directory(profile,ec)||ec||!std::filesystem::is_empty(profile,ec)||ec)return 3;
  if(cybtype::auto_layout()||cybtype::instant_layout())return skip("another layout session event is active");
@@ -113,18 +133,56 @@ int wmain(int argc,wchar_t**argv){
  if(!permit.handle||!universal.handle||!cybtype::set_enabled(permit.handle.h,true)||
     !cybtype::set_enabled(universal.handle.h,mode==L"on"))return skip("fresh consent events unavailable");
  HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
- if(FAILED(hr))return skip("COM unavailable");
+ if(FAILED(hr))return skip_hr("COM unavailable",hr);
  struct ComGuard{~ComGuard(){CoUninitialize();}} com;
+ // A TSF manager must be activated on this STA, just as in the owned GUI probe.
+ ComPtr<ITfThreadMgr> manager;
+ hr=CoCreateInstance(CLSID_TF_ThreadMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(manager.GetAddressOf()));
+ if(FAILED(hr))return skip_hr("TSF thread manager unavailable",hr);
+ TfClientId cid=TF_CLIENTID_NULL;
+ hr=manager->Activate(&cid);
+ if(FAILED(hr))return skip_hr("TSF thread manager activation unavailable",hr);
+ struct ThreadGuard{ITfThreadMgr* p;~ThreadGuard(){p->Deactivate();}} managerGuard{manager.Get()};
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
- if(FAILED(hr))return skip("TSF profile manager unavailable");
- TF_INPUTPROCESSORPROFILE prior{};const bool restore=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&prior)==S_OK;
+ if(FAILED(hr))return skip_hr("TSF profile manager unavailable",hr);
+ ComPtr<ITfInputProcessorProfiles> languages;
+ hr=profiles.As(&languages);
+ if(FAILED(hr))return skip_hr("TSF language interface unavailable",hr);
+ LANGID originalLanguage=0;
+ hr=languages->GetCurrentLanguage(&originalLanguage);
+ if(hr!=S_OK)return skip_hr("current test language unavailable",hr);
+ TF_INPUTPROCESSORPROFILE prior{};
+ const bool restore=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&prior)==S_OK;
  struct RestoreGuard{
-   ITfInputProcessorProfileMgr* p;TF_INPUTPROCESSORPROFILE prior;bool valid;
-   ~RestoreGuard(){if(valid)p->ActivateProfile(prior.dwProfileType,prior.langid,prior.clsid,prior.guidProfile,prior.hkl,TF_IPPMF_FORSESSION);}
- } restoreGuard{profiles.Get(),prior,restore};
+   ITfInputProcessorProfileMgr* p;ITfInputProcessorProfiles* l;
+   TF_INPUTPROCESSORPROFILE prior;LANGID language;bool valid;
+   ~RestoreGuard(){
+     LANGID now=0;
+     if(l->GetCurrentLanguage(&now)==S_OK&&now!=language)l->ChangeCurrentLanguage(language);
+     if(valid)p->ActivateProfile(prior.dwProfileType,prior.langid,prior.clsid,prior.guidProfile,prior.hkl,TF_IPPMF_FORSESSION);
+     pump(300);
+   }
+ } restoreGuard{profiles.Get(),languages.Get(),prior,originalLanguage,restore};
+ // This change is allowed only after the disposable-host guard at entry.
+ if(originalLanguage!=LangEn){
+   hr=languages->ChangeCurrentLanguage(LangEn);
+   if(hr!=S_OK)return skip_hr("English test language switch unavailable",hr);
+   pump(400);
+ }
+ LANGID currentLanguage=0;
+ hr=languages->GetCurrentLanguage(&currentLanguage);
+ if(hr!=S_OK)return skip_hr("English test language verification unavailable",hr);
+ if(currentLanguage!=LangEn)return skip_hr("English test language not active",S_FALSE);
  hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
- if(hr!=S_OK)return skip("English test profile activation unavailable");
+ if(FAILED(hr))return skip_hr("English test profile activation unavailable",hr);
+ const HRESULT activateResult=hr;
+ pump(400);
+ TF_INPUTPROCESSORPROFILE active{};
+ hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
+ if(hr!=S_OK)return skip_hr("active English test profile query unavailable",hr);
+ if(active.dwProfileType!=TF_PROFILETYPE_INPUTPROCESSOR||active.langid!=LangEn||active.clsid!=CLSID_CybType||active.guidProfile!=ProfileEn)
+   return skip_hr("English test profile not active after activation",activateResult);
  // The job owns the fresh browser and its descendants. No existing process is ever enumerated for cleanup.
  Handle job(CreateJobObjectW(nullptr,nullptr));JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
  lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -134,8 +192,10 @@ int wmain(int argc,wchar_t**argv){
  if(!CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_SUSPENDED,nullptr,nullptr,&si,&pi))return skip("browser process unavailable");
  Handle proc(pi.hProcess),thread(pi.hThread);
  if(!AssignProcessToJobObject(job.h,proc.h)){TerminateProcess(proc.h,1);WaitForSingleObject(proc.h,5000);return skip("cannot safely own browser process tree");}
+ SetLastError(ERROR_SUCCESS);
  Handle map(CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,sizeof(LONG)*Count,shared_counter_name(pi.dwProcessId).c_str()));
- auto* shared=map?static_cast<LONG*>(MapViewOfFile(map.h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
+ const bool freshMap=map&&GetLastError()!=ERROR_ALREADY_EXISTS;
+ auto* shared=freshMap?static_cast<LONG*>(MapViewOfFile(map.h,FILE_MAP_READ|FILE_MAP_WRITE,0,0,sizeof(LONG)*Count)):nullptr;
  if(!shared){TerminateJobObject(job.h,1);return skip("synthetic diagnostics map unavailable");}
  struct View{LONG* p;~View(){UnmapViewOfFile(p);}} view{shared};
  if(ResumeThread(thread.h)==DWORD(-1)){TerminateJobObject(job.h,1);return skip("browser launch failed");}
