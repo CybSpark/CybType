@@ -287,7 +287,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  bool queue_transition(ITfContext* ctx,LANGID target,HWND focus,bool repair){
    if(timer_owner||!ctx||!focus||!target)return false;
    queued_context=ctx;queued_language=target;queued_focus=focus;queued_repair=repair;
-   timer_id=SetTimer(nullptr,0,USER_TIMER_MIN,transition_timer);
+   timer_id=SetTimer(nullptr,0,10,transition_timer);
    if(!timer_id){queued_context.Reset();queued_language=0;queued_focus=nullptr;queued_repair=false;return false;}
    timer_owner=this;AddRef();return true;
  }
