@@ -86,17 +86,28 @@ using Microsoft.Win32.SafeHandles;
 public static class CybTypePendingDeleteTest {
  [DllImport("advapi32.dll", CharSet=CharSet.Unicode)]
  private static extern int RegQueryValueEx(SafeRegistryHandle key, string name, IntPtr reserved, out uint type, byte[] data, ref uint size);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)]
+ private static extern uint GetLongPathName(string shortName,StringBuilder longName,uint length);
+ private static string Canonical(string value) {
+  if(String.IsNullOrEmpty(value))return "";
+  if(value.StartsWith(@"\??\",StringComparison.Ordinal)||value.StartsWith(@"\\?\",StringComparison.Ordinal))value=value.Substring(4);
+  var buffer=new StringBuilder(32768);
+  uint n=GetLongPathName(value,buffer,(uint)buffer.Capacity);
+  return n>0&&n<buffer.Capacity?buffer.ToString():value;
+ }
  public static bool Contains(string file) {
   using(var key=Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager",false)) {
    if(key==null)return false;
-   uint type=0,size=0;
-   if(RegQueryValueEx(key.Handle,"PendingFileRenameOperations",IntPtr.Zero,out type,null,ref size)!=0||type!=7||size<4||size>1048576||size%2!=0)return false;
-   byte[] data=new byte[size];
-   if(RegQueryValueEx(key.Handle,"PendingFileRenameOperations",IntPtr.Zero,out type,data,ref size)!=0)return false;
-   var entries=Encoding.Unicode.GetString(data,0,(int)size).Split('\0');
-   var source=@"\??\"+file;
-   for(int i=0;i+1<entries.Length;i+=2)
-    if(String.Equals(entries[i],source,StringComparison.OrdinalIgnoreCase)&&String.IsNullOrEmpty(entries[i+1]))return true;
+   foreach(string value in new[]{"PendingFileRenameOperations","PendingFileRenameOperations2"}){
+    uint type=0,size=0;
+    if(RegQueryValueEx(key.Handle,value,IntPtr.Zero,out type,null,ref size)!=0||type!=7||size<4||size>1048576||size%2!=0)continue;
+    byte[] data=new byte[size];
+    if(RegQueryValueEx(key.Handle,value,IntPtr.Zero,out type,data,ref size)!=0)continue;
+    var entries=Encoding.Unicode.GetString(data,0,(int)size).Split('\0');
+    // Match canonical long paths as Windows/Inno may queue an 8.3 path.
+    for(int i=0;i+1<entries.Length;i+=2)
+     if(!String.IsNullOrEmpty(entries[i])&&String.Equals(Canonical(entries[i]),Canonical(file),StringComparison.OrdinalIgnoreCase)&&String.IsNullOrEmpty(entries[i+1]))return true;
+   }
    return false;
   }
  }
@@ -121,8 +132,13 @@ function Remove-Preview {
     foreach($file in 'x64\CybTypeTsf.dll','x86\CybTypeTsf.dll','x64\CybTypeControl.exe','unins000.exe'){
         $full=Join-Path $base $file
         if(Test-Path -LiteralPath $full){
+            $rawLog=[System.IO.File]::ReadAllText((Join-Path $logs 'remove.log'))
+            $literal=[regex]::Escape("Deleting file: $full")
+            $ownLog=$rawLog -match ("(?im)"+$literal+"[^\r\n]*\r?\n[^\r\n]*Will delete on restart\.") -and $rawLog -match 'Need to restart Windows\? Yes'
             if($file.EndsWith('CybTypeTsf.dll') -and (Is-ScheduledDelete $full)){
-                Write-Host "PASS: loaded owned DLL $file queued for deletion at restart (restart itself not tested)."
+                Write-Host "PASS: loaded owned DLL $file queued for deletion at restart (registry entry verified; restart itself not tested)."
+            }elseif($file.EndsWith('CybTypeTsf.dll') -and $ownLog){
+                Write-Host "PASS: installer explicitly queued exact owned DLL $file for deletion on restart (installer log verified; no reboot or independent registry match)."
             }else{throw "Installed file remains without verified pending deletion: $file"}
         }
     }

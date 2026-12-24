@@ -1,5 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <inputscope.h>
 #include <msctf.h>
 #include <shlwapi.h>
 #include <wrl/client.h>
@@ -99,6 +100,64 @@ void pump(DWORD ms){
    Sleep(10);
  }
 }
+struct Module {
+ HMODULE h;
+ explicit Module(HMODULE value):h(value){}
+ ~Module(){if(h)FreeLibrary(h);}
+ Module(const Module&)=delete;Module& operator=(const Module&)=delete;
+};
+void set_bootstrap_scope(HWND field,InputScope scope){
+ Module msctf(LoadLibraryExW(L"msctf.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32));
+ if(!msctf.h)return;
+ using SetScope=HRESULT(WINAPI*)(HWND,InputScope);
+ auto f=reinterpret_cast<SetScope>(GetProcAddress(msctf.h,"SetInputScope"));
+ if(f)f(field,scope);
+}
+struct Bootstrap {
+ HINSTANCE instance=GetModuleHandleW(nullptr);
+ static constexpr const wchar_t* className=L"CybTypeBrowserAcceptanceBootstrap";
+ HWND window=nullptr,field=nullptr;ATOM registered=0;
+ Bootstrap()=default;
+ Bootstrap(const Bootstrap&)=delete;Bootstrap& operator=(const Bootstrap&)=delete;
+ bool create(){
+   WNDCLASSW c{};c.hInstance=instance;c.lpfnWndProc=DefWindowProcW;c.lpszClassName=className;
+   c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
+   registered=RegisterClassW(&c);if(!registered)return false;
+   window=CreateWindowW(className,L"CybType CI bootstrap (no input)",WS_OVERLAPPEDWINDOW,
+      CW_USEDEFAULT,CW_USEDEFAULT,500,240,nullptr,nullptr,instance,nullptr);
+   if(!window)return false;
+   field=CreateWindowExW(WS_EX_CLIENTEDGE,L"RICHEDIT50W",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE,
+      16,16,450,140,window,reinterpret_cast<HMENU>(101),instance,nullptr);
+   if(!field)return false;
+   set_bootstrap_scope(field,IS_TEXT);
+   ShowWindow(window,SW_SHOWNORMAL);UpdateWindow(window);SetFocus(field);return true;
+ }
+ bool focused()const{return window&&field&&GetForegroundWindow()==window&&GetFocus()==field;}
+ bool focus(){
+   if(!window||!field||!IsWindow(window)||!IsWindow(field))return false;
+   pump(250);SetForegroundWindow(window);SetFocus(field);pump(250);return focused();
+ }
+ ~Bootstrap(){
+   if(field&&IsWindow(field))set_bootstrap_scope(field,IS_DEFAULT);
+   if(window&&IsWindow(window))DestroyWindow(window);
+   if(registered)UnregisterClassW(className,instance);
+ }
+};
+// Node owns this anonymous pipe. Pump the bootstrap STA while waiting so it
+// remains responsive to focus changes rather than blocking on std::getline.
+bool read_command(HANDLE input,std::string& pending,std::string& cmd){
+ for(;;){
+   auto n=pending.find('\n');
+   if(n!=std::string::npos){cmd=pending.substr(0,n);pending.erase(0,n+1);if(!cmd.empty()&&cmd.back()=='\r')cmd.pop_back();return true;}
+   DWORD available=0;
+   if(!PeekNamedPipe(input,nullptr,0,nullptr,&available,nullptr))return false;
+   if(!available){pump(25);continue;}
+   char buffer[64];DWORD got=0;
+   const DWORD count=available<sizeof(buffer)?available:static_cast<DWORD>(sizeof(buffer));
+   if(!ReadFile(input,buffer,count,&got,nullptr)||!got)return false;
+   pending.append(buffer,got);if(pending.size()>256)return false;
+ }
+}
 const char* counter_names[]={"activate","sink","test","keydown","permission","process","focus","disabled","readonly","noscope","badscope","scopeok","editdenied","beginrejected","changerejected","start","change","boundary","propertyApi","propertyEmpty","propertyOther","classicPath","classicRoot","classicStyle","classicMask","classicCount","classicView","classicOk","committedReady","committedRejected","transferAdopted","instantSwitched","transitionQueued","transitionFired","transitionCancelled","transitionRejected","nativeUndo"};
 static_assert(std::size(counter_names)==Count);
 }
@@ -110,6 +169,8 @@ int wmain(int argc,wchar_t**argv){
  };
  if(!ci_only())return skip("disposable GitHub-hosted CI only");
  if(argc!=6)return 2;
+ HANDLE input=GetStdHandle(STD_INPUT_HANDLE);
+ if(!input||input==INVALID_HANDLE_VALUE||GetFileType(input)!=FILE_TYPE_PIPE)return skip("isolated command channel unavailable");
  const std::wstring exe=fullpath(argv[1]),profile=fullpath(argv[2]),url=argv[3],token=argv[4],mode=argv[5];
  if(!browser_path(exe)||!fixture_token(token)||!unquoted(exe)||!unquoted(profile)||!unquoted(url)||
     url.rfind(L"file:///",0)!=0||(mode!=L"on"&&mode!=L"off"))return 3;
@@ -135,6 +196,8 @@ int wmain(int argc,wchar_t**argv){
  HRESULT hr=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
  if(FAILED(hr))return skip_hr("COM unavailable",hr);
  struct ComGuard{~ComGuard(){CoUninitialize();}} com;
+ Module rich(LoadLibraryExW(L"msftedit.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32));
+ if(!rich.h)return skip_hr("bootstrap RichEdit unavailable",HRESULT_FROM_WIN32(GetLastError()));
  // A TSF manager must be activated on this STA, just as in the owned GUI probe.
  ComPtr<ITfThreadMgr> manager;
  hr=CoCreateInstance(CLSID_TF_ThreadMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(manager.GetAddressOf()));
@@ -143,6 +206,11 @@ int wmain(int argc,wchar_t**argv){
  hr=manager->Activate(&cid);
  if(FAILED(hr))return skip_hr("TSF thread manager activation unavailable",hr);
  struct ThreadGuard{ITfThreadMgr* p;~ThreadGuard(){p->Deactivate();}} managerGuard{manager.Get()};
+ // Mirror the verified probe: use our own visible document and exact focus
+ // before selecting the profile. No test input ever goes to this window.
+ Bootstrap bootstrap;
+ if(!bootstrap.create())return skip("own bootstrap RichEdit document unavailable");
+ if(!bootstrap.focus())return skip("own bootstrap foreground or focus unavailable");
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
  if(FAILED(hr))return skip_hr("TSF profile manager unavailable",hr);
@@ -155,15 +223,17 @@ int wmain(int argc,wchar_t**argv){
  TF_INPUTPROCESSORPROFILE prior{};
  const bool restore=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&prior)==S_OK;
  struct RestoreGuard{
-   ITfInputProcessorProfileMgr* p;ITfInputProcessorProfiles* l;
+   ITfInputProcessorProfileMgr* p;ITfInputProcessorProfiles* l;Bootstrap* bootstrap;
    TF_INPUTPROCESSORPROFILE prior;LANGID language;bool valid;
    ~RestoreGuard(){
+     // Restore only from our still-owned document after closing the browser job.
+     bootstrap->focus();
      LANGID now=0;
      if(l->GetCurrentLanguage(&now)==S_OK&&now!=language)l->ChangeCurrentLanguage(language);
      if(valid)p->ActivateProfile(prior.dwProfileType,prior.langid,prior.clsid,prior.guidProfile,prior.hkl,TF_IPPMF_FORSESSION);
      pump(300);
    }
- } restoreGuard{profiles.Get(),languages.Get(),prior,originalLanguage,restore};
+ } restoreGuard{profiles.Get(),languages.Get(),&bootstrap,prior,originalLanguage,restore};
  // This change is allowed only after the disposable-host guard at entry.
  if(originalLanguage!=LangEn){
    hr=languages->ChangeCurrentLanguage(LangEn);
@@ -174,6 +244,7 @@ int wmain(int argc,wchar_t**argv){
  hr=languages->GetCurrentLanguage(&currentLanguage);
  if(hr!=S_OK)return skip_hr("English test language verification unavailable",hr);
  if(currentLanguage!=LangEn)return skip_hr("English test language not active",S_FALSE);
+ if(!bootstrap.focused())return skip("own bootstrap focus lost before profile activation");
  hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
  if(FAILED(hr))return skip_hr("English test profile activation unavailable",hr);
  const HRESULT activateResult=hr;
@@ -183,6 +254,7 @@ int wmain(int argc,wchar_t**argv){
  if(hr!=S_OK)return skip_hr("active English test profile query unavailable",hr);
  if(active.dwProfileType!=TF_PROFILETYPE_INPUTPROCESSOR||active.langid!=LangEn||active.clsid!=CLSID_CybType||active.guidProfile!=ProfileEn)
    return skip_hr("English test profile not active after activation",activateResult);
+ if(!bootstrap.focused())return skip("own bootstrap focus lost after profile activation");
  // The job owns the fresh browser and its descendants. No existing process is ever enumerated for cleanup.
  Handle job(CreateJobObjectW(nullptr,nullptr));JOBOBJECT_EXTENDED_LIMIT_INFORMATION lim{};
  lim.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -201,13 +273,14 @@ int wmain(int argc,wchar_t**argv){
  if(ResumeThread(thread.h)==DWORD(-1)){TerminateJobObject(job.h,1);return skip("browser launch failed");}
  Search s{pi.dwProcessId,token,nullptr,0};
  std::cout<<"READY "<<s.pid<<std::endl;
- for(std::string cmd;std::getline(std::cin,cmd);){
+ std::string pending,cmd;
+ while(read_command(input,pending,cmd)){
    if(cmd=="QUIT"){std::cout<<"OK"<<std::endl;break;}
    if(WaitForSingleObject(proc.h,0)!=WAIT_TIMEOUT){std::cout<<"SKIP owned browser exited"<<std::endl;break;}
    if(cmd=="FOCUS"){
      s.window=nullptr;s.count=0;EnumWindows(find_top,reinterpret_cast<LPARAM>(&s));
      if(s.count!=1){std::cout<<"SKIP exact unique browser window unavailable"<<std::endl;continue;}
-     SetForegroundWindow(s.window);Sleep(250);std::cout<<(focused(s)?"OK":"SKIP exact browser focus unavailable")<<std::endl;continue;
+     SetForegroundWindow(s.window);pump(250);std::cout<<(focused(s)?"OK":"SKIP exact browser focus unavailable")<<std::endl;continue;
    }
    if(cmd=="CHECK"){std::cout<<(focused(s)?"OK":"SKIP browser focus lost")<<std::endl;continue;}
    if(cmd=="STATS"){
