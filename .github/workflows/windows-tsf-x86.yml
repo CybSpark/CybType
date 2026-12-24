@@ -1,0 +1,80 @@
+name: Windows native x86 preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'windows/**'
+      - 'rust-core/**'
+      - '.github/workflows/windows-tsf-x86.yml'
+      - 'CybType.html'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-x86:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build x86 TSF, control and probe; verify Rust, rules and COM interfaces
+        shell: cmd
+        run: windows\build-x86.cmd
+      - name: Verify the output is PE32 x86, not x64
+        shell: pwsh
+        run: |
+          $files = 'CybTypeTsf.dll','CybTypeControl.exe','CybTypeTsfProbe.exe','com_smoke.exe','rules_test.exe'
+          foreach ($file in $files) {
+            $reader = [System.IO.BinaryReader]::new([System.IO.File]::OpenRead((Join-Path (Resolve-Path windows/dist/x86).Path $file)))
+            try {
+              if ($reader.ReadUInt16() -ne 0x5a4d) { throw "Not a PE image: $file" }
+              $reader.BaseStream.Position = 0x3c
+              $header = $reader.ReadUInt32()
+              $reader.BaseStream.Position = $header
+              if ($reader.ReadUInt32() -ne 0x4550 -or $reader.ReadUInt16() -ne 0x14c) { throw "Expected x86 PE image: $file" }
+              $reader.BaseStream.Position = $header + 24
+              if ($reader.ReadUInt16() -ne 0x10b) { throw "Expected PE32 optional header: $file" }
+              Write-Host "$file - PE32 x86"
+            } finally { $reader.Dispose() }
+          }
+      - name: Register, activate and unregister x86 native preview in disposable runner
+        shell: cmd
+        run: windows\dist\x86\com_smoke.exe "%CD%\windows\dist\x86\CybTypeTsf.dll" --register
+      - name: Test actual input in an isolated 32-bit application if available
+        shell: pwsh
+        run: |
+          $dll = (Resolve-Path windows/dist/x86/CybTypeTsf.dll).Path
+          $probe = (Resolve-Path windows/dist/x86/CybTypeTsfProbe.exe).Path
+          $reg = Join-Path $env:SystemRoot 'SysWOW64\regsvr32.exe'
+          $r = Start-Process -FilePath $reg -ArgumentList @('/s', ('"' + $dll + '"')) -PassThru -Wait
+          if ($r.ExitCode -ne 0) { throw "x86 registration failed: $($r.ExitCode)" }
+          try {
+            $p = Start-Process -FilePath $probe -ArgumentList '--acceptance' -PassThru
+            if (-not $p.WaitForExit(90000)) { $p.Kill(); throw 'x86 probe timed out' }
+            if (Test-Path ui-acceptance.txt) { Get-Content ui-acceptance.txt }
+            if ($p.ExitCode -eq 77) { Write-Warning 'Actual x86 input not verified; see skip reason.' }
+            elseif ($p.ExitCode -ne 0) { throw "Actual x86 input failed: $($p.ExitCode)" }
+            elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No x86 acceptance result.' }
+          } finally {
+            $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
+            if ($u.ExitCode -ne 0) { throw "x86 cleanup failed: $($u.ExitCode)" }
+          }
+      - name: Prepare x86 development artifact with integrity manifest
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item windows/dist/x86/CybTypeTsf.dll,windows/dist/x86/CybTypeControl.exe,windows/dist/x86/CybTypeTsfProbe.exe,CybType.html,LICENSE,windows/README-x86.md,windows/README.md,windows/WORD-ACCEPTANCE.md package
+          $sysroot = (rustc --print sysroot).Trim()
+          $notices = Join-Path $sysroot 'share/doc/rust'
+          New-Item -ItemType Directory -Force package/rust-notices | Out-Null
+          if (Test-Path $notices) {
+            Get-ChildItem $notices -File | Where-Object { $_.Name -match '^(LICENSE|COPYRIGHT|NOTICE)' } | Copy-Item -Destination package/rust-notices
+          }
+          rustc --version | Set-Content -Encoding ascii package/RUST-VERSION.txt
+          $packageRoot = (Resolve-Path package).Path
+          Get-ChildItem package -File -Recurse | Sort-Object FullName | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.FullName.Substring($packageRoot.Length + 1).Replace('\','/'))" } | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          Get-Content package/SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CybType-Windows-TSF-x86-developer-preview
+          path: package/
+          if-no-files-found: error

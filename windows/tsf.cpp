@@ -39,13 +39,46 @@ bool word_process(){
  return _wcsicmp(path,(office+L"root\\Office16\\WINWORD.EXE").c_str())==0||
         _wcsicmp(path,(office+L"Office16\\WINWORD.EXE").c_str())==0;
 }
-bool allowed_process(){
+std::wstring process_basename(){
  wchar_t path[MAX_PATH]{};
  const DWORD len=GetModuleFileNameW(nullptr,path,MAX_PATH);
- if(!len||len>=MAX_PATH)return false;
- const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;
- if(_wcsicmp(name,L"winword.exe")==0)return cybtype::word_preview()&&word_process();
- return _wcsicmp(name,L"notepad.exe")==0||_wcsicmp(name,L"wordpad.exe")==0||_wcsicmp(name,L"CybTypeTsfProbe.exe")==0;
+ if(!len||len>=MAX_PATH)return {};
+ const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;return name;
+}
+bool known_process(const std::wstring& name){
+ return _wcsicmp(name.data(),L"notepad.exe")==0||_wcsicmp(name.data(),L"wordpad.exe")==0||
+        _wcsicmp(name.data(),L"CybTypeTsfProbe.exe")==0||_wcsicmp(name.data(),L"winword.exe")==0;
+}
+bool blocked_process(const std::wstring& name){
+ // Never process input in standard security, credential or terminal shells.
+ // This list is defensive; the explicit scope checks remain mandatory.
+ constexpr const wchar_t* names[]={L"logonui.exe",L"winlogon.exe",L"lockapp.exe",L"consent.exe",
+ L"credentialuibroker.exe",L"lsass.exe",L"credwiz.exe",L"cmd.exe",L"powershell.exe",L"pwsh.exe",
+ L"windowsterminal.exe",L"openconsole.exe",L"conhost.exe",L"mstsc.exe",L"msrdc.exe",
+ L"keepass.exe",L"keepassxc.exe",L"1password.exe",L"bitwarden.exe",L"regedit.exe",
+ L"taskmgr.exe",L"cybtypecontrol.exe"};
+ for(auto* item:names)if(_wcsicmp(name.data(),item)==0)return true;return false;
+}
+bool allowed_process(){
+ auto name=process_basename();if(name.empty()||blocked_process(name))return false;
+ if(_wcsicmp(name.c_str(),L"winword.exe")==0)return cybtype::word_preview()&&word_process();
+ return known_process(name)||cybtype::universal_mode();
+}
+bool generic_surface(ITfContext* context){
+ if(!context||!cybtype::universal_mode())return false;
+ HWND focus=GetFocus(),root=GetForegroundWindow();DWORD pid=0,docpid=0;
+ if(!focus||!root||GetAncestor(focus,GA_ROOT)!=root||
+    GetWindowThreadProcessId(focus,&pid)!=GetCurrentThreadId()||pid!=GetCurrentProcessId()||
+    !IsWindowVisible(focus)||!IsWindowEnabled(focus))return false;
+ ComPtr<ITfContextView> view;HWND document=nullptr;
+ if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document))||!document||
+    GetWindowThreadProcessId(document,&docpid)!=GetCurrentThreadId()||docpid!=pid)return false;
+ if(document==focus||IsChild(focus,document))return true;
+ // A standard EDIT/RichEdit text store may expose the enclosing window.
+ // Only accept that if the actual focused child is a recognized editor.
+ wchar_t cls[64]{};
+ const bool standard=GetClassNameW(focus,cls,64)&&(_wcsicmp(cls,L"Edit")==0||_wcsnicmp(cls,L"RichEdit",8)==0);
+ return standard&&IsChild(document,focus)&&GetAncestor(document,GA_ROOT)==root;
 }
 // Unverified desktop Word candidate: precise document surface only.
 // Never treat absent InputScope as ordinary Word text. No object model,
@@ -68,11 +101,15 @@ bool protected_window(){
  // Unknown/nonforeground process and absent focus are denied, too.
  HWND foreground=GetForegroundWindow();DWORD pid=0;
  if(!foreground||!GetWindowThreadProcessId(foreground,&pid)||pid!=GetCurrentProcessId())return true;
- HWND focus=GetFocus();if(!focus)return true;
+ HWND focus=GetFocus();DWORD focusPid=0;
+ if(!focus||GetWindowThreadProcessId(focus,&focusPid)!=GetCurrentThreadId()||focusPid!=pid||!IsWindowVisible(focus)||!IsWindowEnabled(focus))return true;
  wchar_t name[128]{};
  if(!GetClassNameW(focus,name,128))return true;
- if((_wcsicmp(name,L"Edit")==0||_wcsnicmp(name,L"RichEdit",8)==0)&&
-    (GetWindowLongPtrW(focus,GWL_STYLE)&ES_PASSWORD))return true;
+ if(_wcsicmp(name,L"Edit")==0||_wcsnicmp(name,L"RichEdit",8)==0){
+   if(GetWindowLongPtrW(focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY))return true;
+   DWORD_PTR mask=0;
+   if(!SendMessageTimeoutW(focus,EM_GETPASSWORDCHAR,0,0,SMTO_ABORTIFHUNG,50,&mask)||mask!=0)return true;
+ }
  return false;
 }
 bool compartment_set(ITfContext* context,REFGUID id){
@@ -118,10 +155,12 @@ bool verified_classic_notepad(ITfContext* context){
  if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document))){tick(ClassicView);return false;}
  if(document==focus||document==root){tick(ClassicOk);return true;}tick(ClassicView);return false;
 }
-bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
+bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::AppExclusionCache& exclusions){
  if(!context||!caret)return false;
  if(!cybtype::enabled()){tick(NoPermission);return false;}
- if(!allowed_process()){tick(NoProcess);return false;}
+ if(!allowed_process()||!exclusions.permits(process_basename())){tick(NoProcess);return false;}
+ const auto basename=process_basename();const bool generic=!known_process(basename);
+ if(generic&&!generic_surface(context)){tick(NoFocus);return false;}
  if(word_process()&&!verified_word_surface(context)){tick(NoFocus);return false;}
  if(protected_window()){tick(NoFocus);return false;}
  if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);return false;}
@@ -148,7 +187,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret){
  if(!scope){tick(PropertyOther);tick(NoScope);return false;}
  InputScope* scopes=nullptr;UINT count=0;
  hr=scope->GetInputScopes(&scopes,&count);
- const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_DEFAULT||scopes[0]==IS_TEXT);
+ const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_TEXT||(!generic&&scopes[0]==IS_DEFAULT));
  if(scopes)CoTaskMemFree(scopes);
  if(ok)tick(ScopeOk);else tick(BadScope);return ok;
 }
@@ -385,7 +424,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    tick(TransitionQueued);return true;
  }
  bool matching_release(ITfContext* ctx,WPARAM key){
-   return queued_key&&key==queued_key&&ctx&&ctx==queued_context.Get()&&queued_focus==GetFocus()&&manager&&foreground&&cybtype::enabled()&&cybtype::instant_layout();
+   return queued_key&&key==queued_key&&ctx&&ctx==queued_context.Get()&&queued_focus==GetFocus()&&manager&&foreground&&cybtype::enabled()&&cybtype::instant_layout()&&allowed_process()&&exclusions.permits(process_basename());
  }
  void complete_transition(ITfContext* ctx){
    const LANGID target=queued_language;const HWND focus=queued_focus;const bool repair=queued_repair;
@@ -416,6 +455,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    Release();
  }
  cybtype::PersonalCache personal;
+ cybtype::AppExclusionCache exclusions;
  cybtype::SuggestionPopup popup;
  void hide_suggestion(){popup.hide();candidate.clear();}
  bool show_suggestion(ITfContext* ctx,TfEditCookie ec,const cybtype::Dictionary* dictionary){
@@ -495,7 +535,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff,CommittedUndo& native_undo){
    ComPtr<ITfRange> caret;
-   if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get())){
+   if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions)){
      committed.reset();
      if(same_context(ctx)&&composition)finish(ec);
      return S_FALSE;
@@ -654,7 +694,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted)return S_OK;
    if(undo_key(w)&&undo_before.empty()&&!canUndoCommitted)return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
-   auto hr=sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;});
+   auto hr=sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get(),exclusions)?S_OK:S_FALSE;});
    *eaten=hr==S_OK;if(!*eaten){pending_language=0;committed.reset();hide_suggestion();}return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
@@ -678,7 +718,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }else if(switch_after&&undo_key(w)&&foreground&&original_focus==GetFocus()&&manager){
      queue_transition(ctx,switch_after,original_focus,w,false);
    }else if(switch_after&&w==VK_RETURN&&foreground&&original_focus==GetFocus()&&manager&&
-     sync_session(ctx,cid,TF_ES_READ,[ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get())?S_OK:S_FALSE;})==S_OK){
+     sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get(),exclusions)?S_OK:S_FALSE;})==S_OK){
        AddRef();switch_on_commit(switch_after,original_focus);Release();
    }
    return S_OK;

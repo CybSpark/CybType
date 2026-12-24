@@ -58,3 +58,9 @@ The native Windows preview now uses the local personal-rule file and displays ex
 **Microsoft Word candidate:** the optional desktop Word preview is deliberately
 off until explicitly enabled. It is an unverified, strict ordinary-document
 TSF path, not confirmed Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).
+
+**System-wide candidate:** a separately opt-in TSF mode permits explicitly
+ordinary text contexts in previously unlisted applications, with exact
+executable exclusions and no global keyboard hooks. Generic unknown/default/private scopes remain passive.
+See [native limits](windows/README.md#system-wide-developer-preview) and
+[separate x86 preview](windows/README-x86.md).

@@ -58,3 +58,38 @@ opt-in. A matching x64 desktop Word installation and actual disposable
 interactive acceptance are required; the hosted runner does not install Office.
 See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). Word instant Space switching and
 post-commit undo are not enabled.
+
+## System-wide developer preview
+
+The separate System mode toggle defaults off and requires explicit opt-in.
+It allows any TSF-enabled foreground process that exposes an explicit
+single IS_TEXT ordinary field, exact same-thread focused document view (or
+recognized standard editor descendant), collapsed caret, writable context
+and non-secure state. A generic IS_DEFAULT, missing/unknown/ambiguous scope,
+password/PIN/URL/email/private fields, masked standard controls and disabled
+or read-only contexts pass through. Known classic Notepad compatibility
+and gated Word candidate remain separate; this toggle does not bypass Word
+gating. Terminal, credential and security processes have built-in exclusions.
+This is not a global keyboard hook: custom/non-TSF applications, secure desktop
+and unsupported fields remain passive. Switch to a standard keyboard and back
+after enabling if the foreground application was already using CybType.
+
+Use **Исключения приложений** to save one exact executable basename per line
+(e.g. chrome.exe or game.exe), with optional comments starting #. The parser
+accepts ASCII letters/numbers/dot/underscore/hyphen plus .exe, maximum 512 names,
+case-insensitive, no paths. The local guarded excluded-apps.txt settings file
+contains names only, can be edited in the panel, and is rechecked within
+half a second. Invalid/unavailable config fails closed. All modes honor these
+exclusions; no process inventory, typing text or app content is saved.
+Games with no supported ordinary scope naturally pass through; add the specific
+game executable if its text field should always remain untouched. Not all
+third-party programs expose trustworthy ordinary scopes; do not infer universal
+compatibility from the synthetic acceptance.
+
+Synthetic Windows CI runs the same test UI under a **different executable
+basename not on the original allowlist** with mode off and on; test verifies
+ordinary input and F8, protected/ambiguous/URL fields, exact exclusion and
+removal, and pause. This is separate from tests of actual classic Notepad.
+An x86 build and smoke/conditional actual input test are provided separately,
+see [README-x86.md](README-x86.md). Mixed x64+x86 registration is not yet a
+verified installer.

@@ -54,6 +54,17 @@ jobs:
             if ($p.ExitCode -eq 77) { Write-Warning 'Interactive probe not verified; see skip reason.' }
             elseif ($p.ExitCode -ne 0) { throw "Synthetic GUI acceptance failed: $($p.ExitCode)" }
             elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No acceptance result.' }
+            $generic = Join-Path (Split-Path $probe) 'CybTypeGenericProbe.exe'
+            Copy-Item $probe $generic
+            foreach($mode in @('--universal-off','--universal-acceptance')) {
+              $report = $mode.TrimStart('-') + '.txt'
+              $g = Start-Process -FilePath $generic -ArgumentList $mode -PassThru
+              if (-not $g.WaitForExit(60000)) { $g.Kill(); throw 'Universal probe timed out' }
+              if (Test-Path $report) { Get-Content $report }
+              if ($g.ExitCode -eq 77) { Write-Warning 'Universal mode not verified; see skip reason.' }
+              elseif ($g.ExitCode -ne 0) { throw "Universal mode failed: $($g.ExitCode)" }
+              elseif (-not (Test-Path $report)) { throw 'Universal acceptance report missing.' }
+            }
             & windows/dist/notepad_acceptance.exe
             if (Test-Path notepad-acceptance.txt) { Get-Content notepad-acceptance.txt }
             if ($LASTEXITCODE -eq 77) { Write-Warning 'Notepad was not verified; see skip reason.' }
@@ -69,4 +80,6 @@ jobs:
           path: |
             ui-acceptance.txt
             notepad-acceptance.txt
+            universal-off.txt
+            universal-acceptance.txt
           if-no-files-found: warn

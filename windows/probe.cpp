@@ -14,7 +14,7 @@
 #include "tsf_ids.hpp"
 using Microsoft::WRL::ComPtr;
 namespace {
-HWND normal=nullptr,password=nullptr;bool scope_initialized=false;
+HWND normal=nullptr,password=nullptr,default_field=nullptr,url_field=nullptr;bool scope_initialized=false,extra_scopes=false;
 HRESULT set_scope(HWND window,InputScope scope){
  HMODULE msctf=LoadLibraryExW(L"msctf.dll",nullptr,LOAD_LIBRARY_SEARCH_SYSTEM32);
  if(!msctf)return HRESULT_FROM_WIN32(GetLastError());
@@ -33,10 +33,15 @@ LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM p,LPARAM l){
    CreateWindowW(L"STATIC",L"Пароль (синтетический тест, исправлений быть не должно):",WS_CHILD|WS_VISIBLE,16,265,670,25,w,nullptr,i,nullptr);
    password=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_PASSWORD|ES_AUTOHSCROLL,16,298,670,30,w,reinterpret_cast<HMENU>(102),i,nullptr);
    set_scope(password,IS_PRIVATE);
-   CreateWindowW(L"STATIC",L"Пример: ghbdtn + пробел, здра вствуйте + пробел. Отмена F8. Не вводите реальные пароли.",WS_CHILD|WS_VISIBLE,16,352,670,35,w,nullptr,i,nullptr);
+   CreateWindowW(L"STATIC",L"Неоднозначная область IS_DEFAULT (в универсальном режиме не исправляется):",WS_CHILD|WS_VISIBLE,16,339,670,25,w,nullptr,i,nullptr);
+   default_field=CreateWindowExW(WS_EX_CLIENTEDGE,L"RICHEDIT50W",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,16,367,670,30,w,reinterpret_cast<HMENU>(103),i,nullptr);
+   CreateWindowW(L"STATIC",L"Поле URL (не исправляется):",WS_CHILD|WS_VISIBLE,16,407,670,25,w,nullptr,i,nullptr);
+   url_field=CreateWindowExW(WS_EX_CLIENTEDGE,L"RICHEDIT50W",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,16,435,670,30,w,reinterpret_cast<HMENU>(104),i,nullptr);
+   extra_scopes=default_field&&url_field&&SUCCEEDED(set_scope(default_field,IS_DEFAULT))&&SUCCEEDED(set_scope(url_field,IS_URL));
+   CreateWindowW(L"STATIC",L"Пример: ghbdtn + пробел, здра вствуйте + пробел. Отмена F8. Не вводите реальные пароли.",WS_CHILD|WS_VISIBLE,16,478,670,35,w,nullptr,i,nullptr);
    SetFocus(normal);return 0;
  }
- case WM_DESTROY:if(normal)set_scope(normal,IS_DEFAULT);if(password)set_scope(password,IS_DEFAULT);PostQuitMessage(0);return 0;
+ case WM_DESTROY:if(normal)set_scope(normal,IS_DEFAULT);if(password)set_scope(password,IS_DEFAULT);if(default_field)set_scope(default_field,IS_DEFAULT);if(url_field)set_scope(url_field,IS_DEFAULT);PostQuitMessage(0);return 0;
  }
  return DefWindowProcW(w,m,p,l);
 }
@@ -55,6 +60,49 @@ bool send_key(HWND own,WORD vk){
 bool enter(HWND own,const char* sequence){for(const char* c=sequence;*c;++c){WORD vk=*c==' '?VK_SPACE:static_cast<WORD>(*c-'a'+'A');if(!send_key(own,vk))return false;}return true;}
 bool enter_test(HWND own){return enter(own,"ghbdtn ");}
 bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
+// A separately named executable, NOT in the old process allowlist.
+// The fixture exercises real TSF key delivery in an arbitrary ordinary
+// application and verifies that application identity alone is insufficient.
+int universal_acceptance(HWND w,bool universal){
+ std::ofstream out(universal?"universal-acceptance.txt":"universal-off.txt",std::ios::trunc);
+ const auto report=[&](int rc,const char* text){out<<text<<"\n";out.flush();return rc;};
+ wchar_t ci[16]{},path[MAX_PATH]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);GetModuleFileNameW(nullptr,path,MAX_PATH);
+ auto name=wcsrchr(path,L'\\');name=name?name+1:path;
+ if(_wcsicmp(ci,L"true")!=0||_wcsicmp(name,L"CybTypeGenericProbe.exe")!=0)return report(77,"SKIP: only the separate synthetic executable on disposable CI.");
+ if(!scope_initialized||!extra_scopes)return report(77,"SKIP: explicit probe scopes unavailable.");
+ pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
+ if(GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: no interactive foreground.");
+ HANDLE permit=cybtype::create_control_event(),global=cybtype::create_universal_event();
+ if(!permit||!global){if(permit)CloseHandle(permit);if(global)CloseHandle(global);return report(1,"FAIL: session permission unavailable.");}
+ struct EventGuard{HANDLE h;~EventGuard(){cybtype::set_enabled(h,false);CloseHandle(h);}} pg{permit},gg{global};
+ if(cybtype::universal_mode()||!cybtype::set_enabled(permit,true)||!cybtype::set_enabled(global,universal))return report(2,"FAIL: universal mode did not default off.");
+ ComPtr<ITfInputProcessorProfileMgr> profiles;
+ HRESULT hr=CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()));
+ if(SUCCEEDED(hr))hr=profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION);
+ pump(400);TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
+ if(FAILED(hr)||active.clsid!=CLSID_CybType||GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: actual TSF profile/focus unavailable.");
+ if(!enter_test(w))return report(77,"SKIP: synthetic input not delivered.");
+ if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
+ if(!equals(normal,L"привет ")||!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process correction/undo failed.");
+ auto raw_field=[&](HWND field){SetWindowTextW(field,L"");SetFocus(field);pump(250);return GetFocus()==field&&enter_test(w)&&equals(field,L"ghbdtn ");};
+ if(!raw_field(password)||!raw_field(default_field)||!raw_field(url_field))
+   return report(5,"FAIL: masked, ambiguous IS_DEFAULT or URL field was not passed through.");
+ std::string bytes;
+ if(cybtype::read_exclusions_file(bytes)!=cybtype::ConfigStatus::Missing)return report(6,"FAIL: exclusion test requires empty settings path; no existing settings changed.");
+ std::uint32_t line=0;
+ if(cybtype::save_exclusions_file("C:\\unsafe.exe",line)||line!=1)return report(7,"FAIL: invalid exclusion pathname was accepted.");
+ if(!cybtype::save_exclusions_file("CYBTYPEGENERICPROBE.EXE\n",line))return report(8,"FAIL: could not save synthetic exclusion.");
+ struct Cleanup{std::wstring path;~Cleanup(){if(!path.empty())DeleteFileW(path.c_str());}} cleanup{cybtype::exclusions_path(false)};
+ pump(700);
+ if(!raw_field(normal))return report(9,"FAIL: application exclusion did not prevent correction.");
+ if(!DeleteFileW(cleanup.path.c_str()))return report(10,"FAIL: could not remove only synthetic exclusion.");
+ cleanup.path.clear();pump(700);
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter_test(w)||!equals(normal,L"привет ")||!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(11,"FAIL: removal of exclusion did not restore correction.");
+ cybtype::set_enabled(permit,false);
+ if(!raw_field(normal))return report(12,"FAIL: pause did not preserve input in unlisted process.");
+ return report(0,"PASS: opt-in real TSF input in a previously unlisted executable; correction and F8, private/default/URL fields, exact case-insensitive app exclusion, removal and pause verified.");
+}
 int acceptance(HWND w){
  std::ofstream out("ui-acceptance.txt",std::ios::trunc);
  const auto report=[&](int rc,const char* message){out<<message<<"\n";out.flush();return rc;};
@@ -276,9 +324,13 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
     FAILED(thread->Activate(&cid))){FreeLibrary(rich);CoUninitialize();return 6;}
  WNDCLASSW c{};c.hInstance=i;c.lpfnWndProc=Wnd;c.lpszClassName=L"CybTypeTsfProbe";c.hCursor=LoadCursorW(nullptr,IDC_ARROW);c.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
  if(!RegisterClassW(&c)){CoUninitialize();return 2;}
- auto w=CreateWindowW(c.lpszClassName,L"CybType — тестовое окно",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,730,460,nullptr,nullptr,i,nullptr);
+ auto w=CreateWindowW(c.lpszClassName,L"CybType — тестовое окно",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,730,580,nullptr,nullptr,i,nullptr);
  if(!w){CoUninitialize();return 3;}
  ShowWindow(w,n);SetFocus(normal);
+ if(arguments&&(std::wstring_view(arguments)==L"--universal-off"||std::wstring_view(arguments)==L"--universal-acceptance")){
+   int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance");
+   DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
+ }
  if(arguments&&std::wstring_view(arguments)==L"--acceptance"){int rc=acceptance(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;}
  MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return static_cast<int>(msg.wParam);
 }
