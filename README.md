@@ -1,3 +1,5 @@
+![CybType — CybSpark](docs/cover.jpg)
+
 # CybType
 
 **Remember what you wanted to type, not what your keyboard happened to type.**
