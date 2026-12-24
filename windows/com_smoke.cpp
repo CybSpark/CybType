@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include "tsf_ids.hpp"
+#include "settings.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -38,6 +39,17 @@ int wmain(int argc,wchar_t**argv){
    }
  }
  if(!rc&&unload()!=S_OK)rc=11;
+ if(!rc){
+   if(cybtype::enabled())rc=17;
+   HANDLE permit=cybtype::create_control_event();
+   if(!permit)rc=18;
+   else {
+     if(cybtype::enabled()||!cybtype::set_enabled(permit,true)||!cybtype::enabled()||
+        !cybtype::set_enabled(permit,false)||cybtype::enabled())rc=19;
+     CloseHandle(permit);
+     if(cybtype::enabled())rc=20;
+   }
+ }
  // Only called with --register on a disposable hosted CI runner.
  // This exercises registration and removal, without selecting a default keyboard.
  if(!rc&&argc==3&&std::wstring_view(argv[2])==L"--register"){
