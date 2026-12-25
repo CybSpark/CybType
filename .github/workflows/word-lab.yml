@@ -36,3 +36,5 @@ jobs:
             if ($LASTEXITCODE -ne 3) { throw "isolation-consent refusal failed: $arch" }
           }
           Write-Host 'PASS: independent fixture compiled x86/x64; no Word access without explicit isolation argument.'
+          # The expected fixture refusal is exit 3; all unexpected codes throw above.
+          exit 0
