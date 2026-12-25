@@ -47,8 +47,14 @@ def main():
                     page.on("pageerror",lambda e:errors.append(str(e)))
                     page.goto(url);page.bring_to_front()
                     cdp=context.browser.new_browser_cdp_session()
-                    page_cdp=context.new_cdp_session(page)
-                    target=page_cdp.send("Target.getTargetInfo")["targetInfo"]["targetId"]
+                    # The action API requires a tab target, not its page target.
+                    for extra in context.pages:
+                        if extra!=page:extra.close()
+                    tabs=cdp.send("Target.getTargets",{"filter":[{"type":"tab","exclude":False}]})["targetInfos"]
+                    matches=[t for t in tabs if t.get("url")==url]
+                    if not matches and len(tabs)==1:matches=tabs
+                    assert len(matches)==1, "isolated browser tab target not uniquely identified"
+                    target=matches[0]["targetId"]
                     def badge():
                         return worker.evaluate("async ()=>{const [tab]=await chrome.tabs.query({active:true,currentWindow:true});return chrome.action.getBadgeText({tabId:tab.id})}")
                     def action(state):
