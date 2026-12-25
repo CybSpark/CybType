@@ -72,40 +72,70 @@ inline bool word_uniform_font(IDispatch* range) noexcept {
    SysStringLen(family.value.bstrVal)>0&&word_get(font.Get(),L"Size",size)&&size.value.vt==VT_R4&&
    size.value.fltVal>0&&size.value.fltVal<1000;
 }
-template<class StillCurrent>
-bool word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc,long expectedPos,std::wstring_view before,std::wstring_view after,StillCurrent still_current) {
- if(!expectedDoc||expectedPos<0||!word_native_pair(before,after)||word_metadata_busy||!focus||!root||
-    GetFocus()!=focus||GetForegroundWindow()!=root||!still_current())return false;
- const ULONGLONG started=GetTickCount64();
- WordProbeGuard guard;
- WordDispatch window,doc,selection,caret,range,rangeDoc,checkSelection,checkRange,checkDoc;
+// A stage-only result deliberately contains no document content, coordinates,
+// identity, filenames, HRESULT text, or input history. The caller maps it to
+// the optional session-only diagnostic flags.
+enum class WordNativeResult {
+ Success, Precondition, NativeObject, Metadata, Identity, Caret, Range,
+ TextMismatch, FinalMetadata, FinalCaret, Font, Timeout, Stale, Put
+};
+template<class StillCurrent, class Clock>
+WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch* expectedDoc,
+ long expectedPos, std::wstring_view before, std::wstring_view after,
+ StillCurrent still_current, Clock elapsed) {
+ using R=WordNativeResult;
+ // The production wrapper has already proved current focus and consent.
+ if(!window||!root||!expectedDoc||expectedPos<0||!word_native_pair(before,after))return R::Precondition;
+ WordDispatch doc,selection,caret,range,rangeDoc,checkSelection,checkRange,checkDoc;
  WordEvidence evidence;WordDispatch verifiedDoc;long verifiedPos=-1;
- if(AccessibleObjectFromWindow(focus,OBJID_NATIVEOM,IID_IDispatch,
-           reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window||
-    !word_document_metadata(window.Get(),root,evidence,&verifiedDoc,&verifiedPos)||
-    !word_same_identity(expectedDoc,verifiedDoc.Get())||verifiedPos!=expectedPos)return false;
+ if(!word_document_metadata(window,root,evidence,&verifiedDoc,&verifiedPos))return R::Metadata;
+ if(!word_same_identity(expectedDoc,verifiedDoc.Get()))return R::Identity;
+ if(verifiedPos!=expectedPos)return R::Caret;
  long pos=-1,end=-2;
- if(!word_object(window.Get(),L"Document",doc)||!word_same_identity(doc.Get(),expectedDoc)||!word_object(window.Get(),L"Selection",selection)||
-    !word_object(selection.Get(),L"Range",caret)||!word_long(caret.Get(),L"Start",pos)||
-    !word_long(caret.Get(),L"End",end)||pos!=end||pos!=expectedPos||pos<static_cast<long>(before.size())||
-    !word_object(caret.Get(),L"Duplicate",range)||!word_object(range.Get(),L"Document",rangeDoc)||
-    !word_same_identity(doc.Get(),rangeDoc.Get()))return false;
+ if(!word_object(window,L"Document",doc)||!word_same_identity(doc.Get(),expectedDoc))return R::Identity;
+ if(!word_object(window,L"Selection",selection)||!word_object(selection.Get(),L"Range",caret)||
+    !word_long(caret.Get(),L"Start",pos)||!word_long(caret.Get(),L"End",end)||
+    pos!=end||pos!=expectedPos||pos<static_cast<long>(before.size()))return R::Caret;
+ if(!word_object(caret.Get(),L"Duplicate",range)||!word_object(range.Get(),L"Document",rangeDoc)||
+    !word_same_identity(doc.Get(),rangeDoc.Get()))return R::Range;
  const long start=pos-static_cast<long>(before.size());
- if(!word_set_range(range.Get(),start,pos)||!word_range_equals(range.Get(),before))return false;
- if(!word_set_range(range.Get(),start,pos-1)||!word_range_equals(range.Get(),before.substr(0,before.size()-1)))return false;
- // Reconfirm identical document, collapsed caret and every restriction after
+ if(!word_set_range(range.Get(),start,pos))return R::Range;
+ if(!word_range_equals(range.Get(),before))return R::TextMismatch;
+ if(!word_set_range(range.Get(),start,pos-1))return R::Range;
+ if(!word_range_equals(range.Get(),before.substr(0,before.size()-1)))return R::TextMismatch;
+ // Same document, collapsed caret and restrictions are checked again after
  // inspecting the exact target. No stale focus, policy or candidate allowed.
  long checkStart=-1,checkEnd=-2,targetStart=-1,targetEnd=-2;
- if(!word_document_metadata(window.Get(),root,evidence,&verifiedDoc,&verifiedPos)||
-    !word_same_identity(expectedDoc,verifiedDoc.Get())||verifiedPos!=expectedPos||
-    !word_object(window.Get(),L"Selection",checkSelection)||!word_object(checkSelection.Get(),L"Range",checkRange)||
+ if(!word_document_metadata(window,root,evidence,&verifiedDoc,&verifiedPos))return R::FinalMetadata;
+ if(!word_same_identity(expectedDoc,verifiedDoc.Get()))return R::Identity;
+ if(verifiedPos!=expectedPos||
+    !word_object(window,L"Selection",checkSelection)||!word_object(checkSelection.Get(),L"Range",checkRange)||
     !word_object(checkRange.Get(),L"Document",checkDoc)||!word_same_identity(doc.Get(),checkDoc.Get())||
     !word_long(checkRange.Get(),L"Start",checkStart)||!word_long(checkRange.Get(),L"End",checkEnd)||
-    checkStart!=pos||checkEnd!=pos||!word_long(range.Get(),L"Start",targetStart)||
-    !word_long(range.Get(),L"End",targetEnd)||targetStart!=start||targetEnd!=pos-1||
-    !word_range_equals(range.Get(),before.substr(0,before.size()-1))||!word_uniform_font(range.Get())||
-    GetTickCount64()-started>100||GetFocus()!=focus||GetForegroundWindow()!=root||
-    !still_current())return false;
- return word_put_text(range.Get(),after.substr(0,after.size()-1));
+    checkStart!=pos||checkEnd!=pos)return R::FinalCaret;
+ if(!word_long(range.Get(),L"Start",targetStart)||!word_long(range.Get(),L"End",targetEnd)||
+    targetStart!=start||targetEnd!=pos-1)return R::Range;
+ if(!word_range_equals(range.Get(),before.substr(0,before.size()-1)))return R::TextMismatch;
+ if(!word_uniform_font(range.Get()))return R::Font;
+ if(elapsed()>100)return R::Timeout;
+ if(!still_current())return R::Stale;
+ if(elapsed()>100)return R::Timeout;
+ return word_put_text(range.Get(),after.substr(0,after.size()-1))?R::Success:R::Put;
+}
+template<class StillCurrent>
+WordNativeResult word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc,long expectedPos,
+ std::wstring_view before,std::wstring_view after,StillCurrent still_current) {
+ using R=WordNativeResult;
+ const auto focused_current=[&](){return GetFocus()==focus&&GetForegroundWindow()==root&&still_current()&&
+    GetFocus()==focus&&GetForegroundWindow()==root;};
+ if(!expectedDoc||expectedPos<0||!word_native_pair(before,after)||word_metadata_busy||
+    !focus||!root||!focused_current())return R::Precondition;
+ const ULONGLONG started=GetTickCount64();
+ WordProbeGuard guard;
+ WordDispatch window;
+ if(AccessibleObjectFromWindow(focus,OBJID_NATIVEOM,IID_IDispatch,
+           reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window)return R::NativeObject;
+ return word_native_transaction(window.Get(),root,expectedDoc,expectedPos,before,after,focused_current,
+                                  [&](){return GetTickCount64()-started;});
 }
 }

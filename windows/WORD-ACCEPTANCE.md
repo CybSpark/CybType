@@ -182,3 +182,9 @@ callback or no fresh boundary, do not claim correction or bypass scope.
 Test physical Ctrl+Z, preservation of uniform formatting, and refusal
 of mixed/protected/form-field/read-only documents before enabling
 anything beyond this restricted preview.
+
+## Native transaction diagnostics (internal preview)
+
+The full native Word replacement transaction now returns a fixed stage-only rejection rather than a single generic failure. It distinguishes metadata, identity, caret, range, exact-text, final metadata/caret, uniform font, timeout, context/generation, and the final property put. No typed characters, coordinates, paths, or HRESULT text appear in the diagnostic IPC. Both the initial and final scope, privacy, and 100ms deadline guards remain; the candidate generation is also checked after reentrant context queries.
+
+The native smoke test uses a synthetic IDispatch document to verify the exact production transaction, including one equal-length write with the original space and caret preserved, and no writes on mismatched candidate, different document, stale position, changed policy, mixed formatting, invalid range, timeout or failed property put. This does not substitute for desktop Word acceptance. The independent raw IDispatch test on actual hidden Word x86 passed three times (29–35ms), but the installed TSF preview reached the candidate and rejected the mutation in Word. Do not describe the new diagnostics as a fix or Word as supported until the installed path passes.

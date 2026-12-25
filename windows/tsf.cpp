@@ -534,11 +534,38 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      word_stage(WordStage::WordAsyncCandidate);
      if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
-       const auto current=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&
-          word_events.active()&&word_current(context.Get(),focus);};
-       if(current()&&cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current)){
+       const auto current=[&](){
+         if(word_generation!=seq||GetTickCount64()>deadline){word_stage(WordStage::WordNativeGeneration);return false;}
+         if(!word_events.active()){word_stage(WordStage::WordNativeEventLost);return false;}
+         if(!word_current(context.Get(),focus)){word_stage(WordStage::WordNativeContextLost);return false;}
+         // The context query can dispatch reentrant Word/TSF callbacks.
+         if(word_generation!=seq||GetTickCount64()>deadline){word_stage(WordStage::WordNativeGeneration);return false;}
+         if(!word_events.active()){word_stage(WordStage::WordNativeEventLost);return false;}
+         return true;
+       };
+       using R=cybtype::WordNativeResult;
+       auto result=current()?cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current):R::Precondition;
+       if(result==R::Success){
          word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Layout);
-       }else word_stage(WordStage::WordNativeEditDenied);
+       }else{
+         word_stage(WordStage::WordNativeEditDenied);
+         switch(result){
+         case R::Precondition:word_stage(WordStage::WordNativePrecondition);break;
+         case R::NativeObject:word_stage(WordStage::WordNativeObject);break;
+         case R::Metadata:word_stage(WordStage::WordNativeMetadata);break;
+         case R::Identity:word_stage(WordStage::WordNativeIdentity);break;
+         case R::Caret:word_stage(WordStage::WordNativeCaret);break;
+         case R::Range:word_stage(WordStage::WordNativeRange);break;
+         case R::TextMismatch:word_stage(WordStage::WordNativeText);break;
+         case R::FinalMetadata:word_stage(WordStage::WordNativeFinalMetadata);break;
+         case R::FinalCaret:word_stage(WordStage::WordNativeFinalCaret);break;
+         case R::Font:word_stage(WordStage::WordNativeFont);break;
+         case R::Timeout:word_stage(WordStage::WordNativeTimeout);break;
+         case R::Stale:word_stage(WordStage::WordNativeStale);break;
+         case R::Put:word_stage(WordStage::WordNativePut);break;
+         default:break;
+         }
+       }
      }))return S_FALSE;
      return S_OK;
    });

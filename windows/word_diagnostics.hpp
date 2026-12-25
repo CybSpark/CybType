@@ -11,12 +11,13 @@ enum class WordStage : DWORD {
  Disabled, ReadOnly, ScopeMissing, ScopeOther, ScopeAllowed,
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
- WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied, Count
+ WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied,
+ WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount<64);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v5";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v6";
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, last; };
 static_assert(sizeof(WordDiagData)==20);
 struct WordDiagSnapshot { ULONGLONG flags=0; DWORD last=0; };
@@ -128,6 +129,22 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordBoundaryReady:return L"Подтверждена граница последовательности свежего ввода";
  case WordStage::WordSelectionInvalidated:return L"Событие Word отменило ожидающее исправление";
  case WordStage::WordCaretSnapshotDenied:return L"NativeOM не подтвердил обычную позицию курсора";
+ case WordStage::WordNativePrecondition:return L"Не выполнены начальные условия безопасной записи";
+ case WordStage::WordNativeObject:return L"NativeOM недоступен перед точной заменой";
+ case WordStage::WordNativeMetadata:return L"Метаданные Word изменились перед заменой";
+ case WordStage::WordNativeIdentity:return L"Идентичность документа не совпала";
+ case WordStage::WordNativeCaret:return L"Позиция курсора не совпала с границей";
+ case WordStage::WordNativeRange:return L"Word не подтвердил точные границы диапазона";
+ case WordStage::WordNativeText:return L"Текст NativeOM не совпал с кандидатом TSF";
+ case WordStage::WordNativeFinalMetadata:return L"Повторная проверка ограничений документа отклонена";
+ case WordStage::WordNativeFinalCaret:return L"Повторная проверка позиции курсора отклонена";
+ case WordStage::WordNativeFont:return L"Однородное оформление не подтверждено";
+ case WordStage::WordNativeTimeout:return L"Истёк лимит 100 мс безопасной записи";
+ case WordStage::WordNativeStale:return L"Состояние изменилось перед записью";
+ case WordStage::WordNativePut:return L"Word отказал в изменении точного диапазона";
+ case WordStage::WordNativeGeneration:return L"Кандидат устарел или был отменён";
+ case WordStage::WordNativeEventLost:return L"Подписка на события Word потеряна";
+ case WordStage::WordNativeContextLost:return L"Контекст TSF или фокус Word изменился";
  default:return L"Нет наблюдения";
  }
 }
