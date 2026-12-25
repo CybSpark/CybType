@@ -17,6 +17,7 @@
 #include <utility>
 #include "rules.hpp"
 #include "layout_transition.hpp"
+#include "shift_taps.hpp"
 #include "tsf_ids.hpp"
 #include "settings.hpp"
 #include "journal.hpp"
@@ -222,6 +223,10 @@ HRESULT move_to_end(ITfContext* ctx,TfEditCookie ec,ITfRange* range){
  return ctx->SetSelection(ec,1,&s);
 }
 bool mod(int key){return(GetKeyState(key)&0x8000)!=0;}
+bool shift_key(WPARAM key){return key==VK_SHIFT||key==VK_LSHIFT||key==VK_RSHIFT;}
+unsigned shift_scan(LPARAM data){auto scan=static_cast<unsigned>((data>>16)&0xff);return scan==0x2a||scan==0x36?scan:0;}
+bool shift_modified(unsigned scan){return mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||
+ (scan==0x2a?mod(VK_RSHIFT):mod(VK_LSHIFT));}
 bool undo_key(WPARAM key){
  return (key==VK_F8&&!mod(VK_CONTROL)&&!mod(VK_MENU)&&!mod(VK_SHIFT)&&!mod(VK_LWIN)&&!mod(VK_RWIN))||
  (key=='Z'&&mod(VK_CONTROL)&&mod(VK_MENU)&&!mod(VK_SHIFT)&&!mod(VK_LWIN)&&!mod(VK_RWIN));
@@ -271,6 +276,14 @@ bool rich_edit_focus(){
  return focus&&GetClassNameW(focus,klass,64)&&(_wcsicmp(klass,L"RichEdit50W")==0||_wcsicmp(klass,L"RichEdit20W")==0);
 }
 bool native_editor_focus(ITfContext*){return rich_edit_focus();}
+// Call only in conjunction with a successful fresh scope_allowed check.
+// Generic stores can use their exact owned TSF range, never Win32 text reads.
+// Keep classic Notepad and Word commit-only until separately accepted.
+bool instant_surface(ITfContext* context){
+ const auto name=process_basename();
+ if(name.empty()||_wcsicmp(name.c_str(),L"notepad.exe")==0||_wcsicmp(name.c_str(),L"winword.exe")==0)return false;
+ return matching_surface(context)&&(rich_edit_focus()||cybtype::universal_mode());
+}
 // All native committed-range access is limited to the explicit Unicode RichEdit
 // store. Classic Notepad's transitory context uses only pre-commit composition.
 bool native_window(const CommittedUndo& u){
@@ -325,7 +338,7 @@ bool restore_native(const CommittedUndo& undo){
  native_set_selection(undo.focus,end);return true;
 }
 bool exact_committed(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,const CommittedUndo& u){
- if(!u.ready()||ctx!=u.ctx.Get()||GetFocus()!=u.focus||!native_editor_focus(ctx)||
+ if(!u.ready()||ctx!=u.ctx.Get()||GetFocus()!=u.focus||!instant_surface(ctx)||
     u.before.size()>MaxOwned||u.after.size()>MaxOwned)return false;
  LONG cmp=1;
  if(FAILED(caret->CompareStart(ec,u.range.Get(),TF_ANCHOR_END,&cmp))||cmp!=0)return false;
@@ -387,6 +400,20 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
  std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;LANGID pending_language=0;
  CommittedUndo committed;
+ cybtype::ShiftTaps shift_taps;
+ ComPtr<ITfContext> shift_context;
+ HWND shift_focus=nullptr;
+ void reset_shift(){shift_taps.reset();shift_context.Reset();shift_focus=nullptr;}
+ bool shift_undo_available(ITfContext* ctx){
+   return ctx&&foreground&&manager&&cybtype::enabled()&&
+     ((composition&&same_context(ctx)&&!undo_before.empty())||
+      (cybtype::instant_layout()&&committed.ready()&&ctx==committed.ctx.Get()&&GetFocus()==committed.focus));
+ }
+ bool shift_scope(ITfContext* ctx){
+   return shift_undo_available(ctx)&&sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){
+     ComPtr<ITfRange> caret;return get_caret(ctx,ec,caret)==S_OK&&scope_allowed(ctx,ec,caret.Get(),exclusions)?S_OK:S_FALSE;
+   })==S_OK;
+ }
  // The corresponding release event is observed only for a Space/F8
  // that CybType already handled. This avoids changing the layout while
  // the host is still translating the key-down event.
@@ -414,11 +441,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    // Revalidate the actual text store at release, not merely its HWND.
    // Scope may change in place after Space/F8 was consumed. No native range
    // access, language transition or retained committed undo on denial.
-   if(!ctx||!native_editor_focus(ctx)||sync_session(ctx,cid,TF_ES_READ,[this,ctx,repair](TfEditCookie ec){
+   if(!ctx||!instant_surface(ctx)||sync_session(ctx,cid,TF_ES_READ,[this,ctx,repair](TfEditCookie ec){
      ComPtr<ITfRange> caret;
      if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions))return S_FALSE;
      if(repair&&(!committed.ready()||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus||
-                 !anchor_native(committed)))return S_FALSE;
+                 !(rich_edit_focus()?anchor_native(committed):exact_committed(ctx,ec,caret.Get(),committed))))return S_FALSE;
      return S_OK;
    })!=S_OK){committed.reset();tick(TransitionRejected);return;}
    AddRef();
@@ -464,7 +491,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true;
  }
  // Store only our own current composition and its one undo transaction.
- void clear(){hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;pending_language=0;}
+ void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;pending_language=0;}
  HRESULT finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
@@ -597,7 +624,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(layout&&composition&&cybtype::auto_layout()){
        const auto transition=cybtype::layout_transition(undo_before,owned);
        pending_language=language_id(transition.target);
-       if(pending_language&&cybtype::instant_layout()&&rich_edit_focus()&&!undo_before.empty()){
+       if(pending_language&&cybtype::instant_layout()&&instant_surface(ctx)&&!undo_before.empty()){
          ComPtr<ITfRange> ownRange;ComPtr<ITfRange> currentCaret;
          const LANGID source=language_id(transition.source);
          if(source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
@@ -651,9 +678,17 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
  }
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
- STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM,BOOL* eaten)override{
+ STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
-   if(queued_key&&w!=queued_key)cancel_queued();
+   if(queued_key&&w!=queued_key){cancel_queued();if(shift_key(w))committed.reset();}
+   if(shift_key(w)){
+     const auto scan=shift_scan(l);
+     if(!scan||shift_modified(scan)||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;hide_suggestion();return S_OK;}
+     // Request the actual key callback, which always returns not-eaten for
+     // these modifier events. Test callbacks do not perform edits.
+     *eaten=TRUE;return S_OK;
+   }
+   reset_shift();
    if(!cybtype::instant_layout()||!committed.ready()||!ctx||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus||
       (!undo_key(w)&&!(queued_key&&queued_repair&&w==VK_SPACE)&&w!=VK_CONTROL&&w!=VK_LCONTROL&&w!=VK_RCONTROL&&w!=VK_MENU&&w!=VK_LMENU&&w!=VK_RMENU))committed.reset();
    if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){pending_language=0;hide_suggestion();return S_OK;}
@@ -667,6 +702,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(shift_key(w)){
+     const auto scan=shift_scan(l);
+     if(!scan||shift_modified(scan)||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
+     if(shift_context.Get()!=ctx||shift_focus!=GetFocus()){reset_shift();shift_context=ctx;shift_focus=GetFocus();}
+     shift_taps.press(scan,GetTickCount64(),(static_cast<ULONG_PTR>(l)&(1ull<<30))!=0,false);
+     return S_OK; // never consume a physical Shift press
+   }
+   reset_shift();
    if(!foreground||!ctx||!eligible_key(w))return S_OK;
    cancel_queued();
    bool handled=false;LANGID switch_after=0;HWND original_focus=GetFocus();CommittedUndo handoff,native_undo;
@@ -692,10 +735,31 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return S_OK;
  }
  STDMETHODIMP OnTestKeyUp(ITfContext* ctx,WPARAM w,LPARAM,BOOL* e)override{
-   if(!e)return E_POINTER;*e=matching_release(ctx,w)?TRUE:FALSE;return S_OK;
- }
- STDMETHODIMP OnKeyUp(ITfContext* ctx,WPARAM w,LPARAM,BOOL* e)override{
    if(!e)return E_POINTER;*e=FALSE;
+   if(shift_key(w)){
+     if(shift_context.Get()==ctx&&shift_focus==GetFocus()&&shift_taps.pressed()&&shift_undo_available(ctx))*e=TRUE;
+     else reset_shift();
+     return S_OK;
+   }
+   *e=matching_release(ctx,w)?TRUE:FALSE;return S_OK;
+ }
+ STDMETHODIMP OnKeyUp(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* e)override{
+   if(!e)return E_POINTER;*e=FALSE;
+   if(shift_key(w)){
+     if(shift_context.Get()!=ctx||shift_focus!=GetFocus()||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
+     const auto scan=shift_scan(l);
+     if(!shift_taps.release(scan,GetTickCount64(),!scan||shift_modified(scan)))return S_OK;
+     reset_shift();
+     // Same guarded undo path as F8, without injecting a key or consuming
+     // either Shift event. A fresh scope/owned range is required there.
+     if(!mod(VK_SHIFT)&&shift_scope(ctx)){
+       AddRef();
+       BOOL ignored=FALSE;OnKeyDown(ctx,VK_F8,0,&ignored);
+       if(ignored&&matching_release(ctx,VK_F8))complete_transition(ctx);
+       Release();
+     }
+     return S_OK;
+   }
    if(matching_release(ctx,w)){*e=TRUE;complete_transition(ctx);}
    return S_OK;
  }

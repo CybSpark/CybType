@@ -58,6 +58,14 @@ bool send_key(HWND own,WORD vk){
  INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
  if(SendInput(2,in,sizeof(INPUT))!=2)return false;pump(50);return GetForegroundWindow()==own;
 }
+bool send_shift(HWND own,bool right=false){
+ if(GetForegroundWindow()!=own)return false;
+ INPUT in{};in.type=INPUT_KEYBOARD;in.ki.wScan=right?0x36:0x2a;in.ki.dwFlags=KEYEVENTF_SCANCODE;
+ if(SendInput(1,&in,sizeof(INPUT))!=1)return false;
+ pump(35);in.ki.dwFlags|=KEYEVENTF_KEYUP;
+ if(SendInput(1,&in,sizeof(INPUT))!=1)return false;
+ pump(50);return GetForegroundWindow()==own;
+}
 bool enter(HWND own,const char* sequence){for(const char* c=sequence;*c;++c){WORD vk=*c==' '?VK_SPACE:static_cast<WORD>(*c-'a'+'A');if(!send_key(own,vk))return false;}return true;}
 bool enter_test(HWND own){return enter(own,"ghbdtn ");}
 bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
@@ -97,6 +105,36 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
  if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
  if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
+ // Exercise Space after an ordinary prefix in a separate executable.
+ // Fresh scope and the exact owned range remain mandatory.
+ {
+   ComPtr<ITfInputProcessorProfiles> languages;
+   bool available=false;
+   if(SUCCEEDED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf())))){
+     LANGID* list=nullptr;ULONG count=0;
+     if(SUCCEEDED(languages->GetLanguageList(&list,&count))&&list){
+       for(ULONG i=0;i<count;++i)if(list[i]==LangRu)available=true;
+       CoTaskMemFree(list);
+     }
+   }
+   if(available){
+     HANDLE layout=cybtype::create_layout_event(),instant=cybtype::create_instant_event();
+     struct Guard{HANDLE a,b;~Guard(){for(auto h:{a,b})if(h){cybtype::set_enabled(h,false);CloseHandle(h);}}} guard{layout,instant};
+     if(!layout||!instant||!cybtype::set_enabled(layout,true)||!cybtype::set_enabled(instant,true))return report(13,"FAIL: generic Space toggles unavailable.");
+     auto active_is=[&](LANGID code,const GUID& profile){LANGID current=0;TF_INPUTPROCESSORPROFILE a{};return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==code&&SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&a))&&a.clsid==CLSID_CybType&&a.guidProfile==profile;};
+     SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+     if(!enter(w,"hello ghbdtn ")||!equals(normal,L"hello привет ")||!active_is(LangRu,ProfileRu))return report(14,"FAIL: generic Space after prefix did not switch EN to RU.");
+     if(!send_shift(w)||!equals(normal,L"hello привет ")||!active_is(LangRu,ProfileRu)||
+        !send_shift(w)||!equals(normal,L"hello ghbdtn ")||!active_is(LangEn,ProfileEn))return report(15,"FAIL: double Shift after generic Space did not restore exact text and language.");
+     SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+     if(!enter_test(w)||!active_is(LangRu,ProfileRu))return report(16,"FAIL: generic Space repeat did not switch.");
+     SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+     if(!enter(w,"ghbdtn hello ")||!equals(normal,L"привет hello ")||!active_is(LangEn,ProfileEn)||
+        !send_key(w,VK_F8)||!equals(normal,L"привет руддщ ")||!active_is(LangRu,ProfileRu))return report(17,"FAIL: generic reverse prefix Space and F8 did not restore exact text and language.");
+     if(languages->ChangeCurrentLanguage(LangEn)!=S_OK||!active_is(LangEn,ProfileEn))return report(18,"FAIL: could not reset the synthetic language.");
+     out<<"PASS: unlisted executable, prefix Space in both directions, double Shift and F8 restore exact range and language.\n";
+   }else out<<"LIMITATION: Russian profile unavailable for generic Space acceptance.\n";
+ }
  auto raw_field=[&](HWND field){SetWindowTextW(field,L"");SetFocus(field);pump(250);return GetFocus()==field&&enter_test(w)&&equals(field,L"ghbdtn ");};
  if(!raw_field(password)||!raw_field(default_field)||!raw_field(url_field))
    return report(5,"FAIL: masked, ambiguous IS_DEFAULT or URL field was not passed through.");
@@ -232,6 +270,25 @@ int acceptance(HWND w){
      if(!journal.snapshot(stats)||stats.enabled||stats.size||stats.totals[0]||stats.totals[1]||stats.totals[2]||stats.totals[3]){
        rc=22;reason="FAIL: disabled journal allowed event or retained data.";
      }else out<<"PASS: 100-event bound, disabled by default, clear and disable; exactly seven real correction/undo events, no protected or paused inputs.\n";
+   }
+ }
+ // Two released solo Shift presses use the same guarded undo as F8.
+ // A single, mismatched Shift or different field must not undo.
+ if(!rc){
+   SetFocus(normal);send_key(w,VK_RETURN);SetWindowTextW(normal,L"");pump(300);
+   if(!enter_test(w)||!equals(normal,L"привет ")||!send_shift(w)||!equals(normal,L"привет ")||
+      !send_shift(w)||!equals(normal,L"ghbdtn ")){
+     rc=40;reason="FAIL: real double Shift in active composition did not undo; single Shift must not undo.";
+   }else{
+     SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+     if(!enter_test(w)||!equals(normal,L"привет ")||!send_shift(w)||!send_shift(w,true)||!equals(normal,L"привет ")){
+       rc=41;reason="FAIL: different physical Shift keys caused undo.";
+     }else{
+       SetFocus(password);SetWindowTextW(password,L"");pump(200);
+       if(!enter_test(w)||!send_shift(w)||!send_shift(w)||!equals(password,L"ghbdtn ")||!equals(normal,L"привет ")){
+         rc=42;reason="FAIL: double Shift affected a private field or previous editor.";
+       }else out<<"PASS: actual double solo Shift undid active correction; single/mixed Shift and private field unchanged.\n";
+     }
    }
  }
  // The opt-in profile switch is tested in the same isolated ordinary
