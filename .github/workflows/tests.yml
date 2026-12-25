@@ -9,6 +9,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - run: g++ -std=c++17 -Wall -Wextra -Werror windows/layout_transition_test.cpp -o /tmp/cybtype-layout-test && /tmp/cybtype-layout-test
       - run: node --test tests/*.test.js
       - run: python -m unittest discover -s tests -p test_server.py -v
       - run: python build_offline.py && git diff --exit-code -- CybType.html

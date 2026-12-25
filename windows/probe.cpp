@@ -271,10 +271,23 @@ int acceptance(HWND w){
            if(!enter(w,"hello")||!equals(normal,L"руддщ")||!send_key(w,VK_SPACE)||!equals(normal,L"hello ")||!send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
              rc=27;reason="FAIL: reverse actual Russian-to-English profile switch was not verified.";
            }else {
+             // A normal first word remains in the same owned composition.
+             // Only the final repaired word determines the desired language.
+             SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+             if(!enter(w,"hello ghbdtn ")||!equals(normal,L"hello привет ")||!active_is(LangEn,ProfileEn)||
+                !send_key(w,VK_RETURN)||!active_is(LangRu,ProfileRu)){
+               rc=38;reason="FAIL: corrected final word after unchanged English prefix did not switch.";
+             }else{
+               SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+               if(!enter(w,"ghbdtn hello ")||!equals(normal,L"привет hello ")||!active_is(LangRu,ProfileRu)||
+                  !send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
+                 rc=39;reason="FAIL: corrected final word after unchanged Russian prefix did not switch.";
+               }else out<<"PASS: actual profile transitions after an unchanged prefix in both directions.\n";
+             }
              SetFocus(password);SetWindowTextW(password,L"");pump(200);
-             if(!enter_test(w)||!equals(password,L"ghbdtn ")||!send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
+             if(!rc&&(!enter_test(w)||!equals(password,L"ghbdtn ")||!send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn))){
                rc=28;reason="FAIL: enabling profile switching affected a protected field.";
-             }else out<<"PASS: actual English -> Russian -> English CybType profile transitions after Enter; F8 before Enter and private field preserved.\n";
+             }else if(!rc)out<<"PASS: actual English -> Russian -> English CybType profile transitions after Enter; F8 before Enter and private field preserved.\n";
            }
          }
        }

@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 #include "rules.hpp"
+#include "layout_transition.hpp"
 #include "tsf_ids.hpp"
 #include "settings.hpp"
 #include "journal.hpp"
@@ -239,14 +240,11 @@ wchar_t key_letter(WPARAM key,LPARAM data){
  const std::wstring s(1,chars[0]);
  return cybtype::plain_word(s)?chars[0]:0;
 }
-// Only single, known repaired words can request a language transition.
-// Selection is delayed until the explicit Enter commit (so F8 remains
-// available). No global keyboard hooks, default-profile or registry edits.
-LANGID repaired_language(const std::wstring& word){
- if(word.size()<2||word.back()!=L' ')return 0;
- auto letters=std::wstring_view(word).substr(0,word.size()-1);
- if(!cybtype::plain_word(letters))return 0;
- wchar_t first=letters.front();return ((first>=L'A'&&first<=L'Z')||(first>=L'a'&&first<=L'z'))?LangEn:LangRu;
+// Only a known layout repair of the final word may request a language
+// transition. An unchanged ordinary prefix (at most one word) is allowed.
+// Do not infer a transition from a shortcut, punctuation or a mixed word.
+LANGID language_id(cybtype::Alphabet a){
+ return a==cybtype::Alphabet::English?LangEn:a==cybtype::Alphabet::Russian?LangRu:0;
 }
 // A committed undo may survive a synchronous TSF profile change only
 // via the precise service-created range in the exact same context.
@@ -597,10 +595,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(eaten&&repaired){
      cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
      if(layout&&composition&&cybtype::auto_layout()){
-       pending_language=repaired_language(owned);
+       const auto transition=cybtype::layout_transition(undo_before,owned);
+       pending_language=language_id(transition.target);
        if(pending_language&&cybtype::instant_layout()&&rich_edit_focus()&&!undo_before.empty()){
          ComPtr<ITfRange> ownRange;ComPtr<ITfRange> currentCaret;
-         const LANGID source=repaired_language(undo_before);
+         const LANGID source=language_id(transition.source);
          if(source&&source!=pending_language&&get_caret(ctx,ec,currentCaret)==S_OK&&check_owned(ctx,ec,currentCaret.Get(),ownRange)){
            handoff.ctx=ctx;handoff.range=ownRange;handoff.before=undo_before;handoff.after=owned;
            handoff.source=source;handoff.target=pending_language;handoff.focus=GetFocus();
