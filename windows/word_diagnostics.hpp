@@ -12,12 +12,12 @@ enum class WordStage : DWORD {
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
  WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied,
- WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, Count
+ WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, WordNativeBoundaryResolved, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount<64);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v6";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v7";
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, last; };
 static_assert(sizeof(WordDiagData)==20);
 struct WordDiagSnapshot { ULONGLONG flags=0; DWORD last=0; };
@@ -145,6 +145,7 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordNativeGeneration:return L"Кандидат устарел или был отменён";
  case WordStage::WordNativeEventLost:return L"Подписка на события Word потеряна";
  case WordStage::WordNativeContextLost:return L"Контекст TSF или фокус Word изменился";
+ case WordStage::WordNativeBoundaryResolved:return L"Подтверждён отложенный сдвиг на один пробел";
  default:return L"Нет наблюдения";
  }
 }

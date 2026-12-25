@@ -41,12 +41,23 @@ struct NativeTransactionFixture {
 };
 inline bool test_word_native_transaction(){
  using R=WordNativeResult;
- {NativeTransactionFixture f;if(f.run()!=R::Success||f.range.puts!=1||f.range.setRanges!=2||
+ {NativeTransactionFixture f;if(f.run()!=R::Success||f.range.puts!=1||f.range.setRanges!=3||
     f.text!=L"test привет "||f.caret.property(L"Start").number!=NativeTransactionFixture::pos||
     f.caret.property(L"End").number!=NativeTransactionFixture::pos||!f.clean())return false;}
  {NativeTransactionFixture f;f.doc.property(L"ReadOnly").number=-1;if(!f.refused(f.run(),R::Metadata))return false;}
  {NativeTransactionFixture f;if(!f.refused(f.run(12,&f.foreignDoc),R::Identity))return false;}
- {NativeTransactionFixture f;if(!f.refused(f.run(11),R::Caret))return false;}
+ {NativeTransactionFixture f;if(f.run(11)!=R::SuccessBoundary||f.range.puts!=1||
+    f.text!=L"test привет "||f.caret.property(L"Start").number!=NativeTransactionFixture::pos||!f.clean())return false;}
+ {NativeTransactionFixture f;f.text=L"ghbdtn ";f.caret.property(L"Start").number=7;f.caret.property(L"End").number=7;
+    if(f.run(6)!=R::SuccessBoundary||f.text!=L"привет "||f.range.puts!=1||f.range.setRanges!=2||!f.clean())return false;}
+ {NativeTransactionFixture f;if(!f.refused(f.run(10),R::Caret))return false;}
+ {NativeTransactionFixture f;if(!f.refused(f.run(13),R::Caret))return false;}
+ {NativeTransactionFixture f;f.text=L"testxghbdtn ";if(f.run(11)!=R::TextMismatch||f.range.puts||f.text!=L"testxghbdtn "||!f.clean())return false;}
+ {NativeTransactionFixture f;f.text=L"test ghbdtx ";if(f.run(11)!=R::TextMismatch||f.range.puts||f.text!=L"test ghbdtx "||!f.clean())return false;}
+ {NativeTransactionFixture f;f.fresh=false;if(!f.refused(f.run(11),R::Stale))return false;}
+ {NativeTransactionFixture f;f.range.onSetRange=[&](){f.fresh=false;};if(!f.refused(f.run(11),R::Stale))return false;}
+ {NativeTransactionFixture f;f.range.onSetRange=[&](){f.caret.property(L"Start").number=11;f.caret.property(L"End").number=11;};
+    if(!f.refused(f.run(11),R::FinalCaret))return false;}
  {NativeTransactionFixture f;f.range.failSetRange=true;if(!f.refused(f.run(),R::Range))return false;}
  {NativeTransactionFixture f;f.text=L"test ghbdtx ";if(f.run()!=R::TextMismatch||f.range.puts||f.text!=L"test ghbdtx "||!f.clean())return false;}
  {NativeTransactionFixture f;f.range.onSetRange=[&](){f.doc.property(L"ReadOnly").number=-1;};

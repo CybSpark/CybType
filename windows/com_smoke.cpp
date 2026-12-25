@@ -144,7 +144,7 @@ int wmain(int argc,wchar_t**argv){
    if(!rc)std::cout<<"PASS: native caret chain requires consecutive positions and baseline; gaps/overflow reset; Word event cancels and disarms.\n";
  }
  if(!rc&&!cybtype::test::test_word_native_transaction())rc=64;
- if(!rc)std::cout<<"PASS: exact Word COM transaction, one write preserving space/caret; staged rejection of stale document, position, range, text, mixed font, timeout, policy and failed put.\n";
+ if(!rc)std::cout<<"PASS: exact Word COM transaction, same or one forward boundary position only, separate lexical boundary; rejects reverse, larger drift, mismatched text, unsafe prefix and stale candidate.\n";
  if(!rc&&!cybtype::test::test_word_native_model())rc=44;
  if(!rc){
    std::cout<<"PASS: native metadata adapter property types, document identity and protected/unknown contexts verified with synthetic IDispatch.\n";

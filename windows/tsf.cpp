@@ -545,7 +545,8 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        };
        using R=cybtype::WordNativeResult;
        auto result=current()?cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current):R::Precondition;
-       if(result==R::Success){
+       if(result==R::Success||result==R::SuccessBoundary){
+         if(result==R::SuccessBoundary)word_stage(WordStage::WordNativeBoundaryResolved);
          word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Layout);
        }else{
          word_stage(WordStage::WordNativeEditDenied);

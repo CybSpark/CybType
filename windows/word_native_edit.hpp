@@ -43,6 +43,13 @@ inline bool word_range_equals(IDispatch* range,std::wstring_view expected) noexc
   SysStringLen(r.value.bstrVal)==expected.size()&&
   std::wstring_view(r.value.bstrVal,expected.size())==expected;
 }
+inline bool word_range_separator(IDispatch* range) noexcept {
+ WordVariant r;
+ if(!word_get(range,L"Text",r)||r.value.vt!=VT_BSTR||!r.value.bstrVal||
+    SysStringLen(r.value.bstrVal)!=1)return false;
+ const auto c=r.value.bstrVal[0];
+ return c==L' '||c==L'\t'||c==L'\r'||c==L'\n';
+}
 inline bool word_put_text(IDispatch* range,std::wstring_view replacement) noexcept {
  DISPID id=DISPID_UNKNOWN;LPOLESTR member=const_cast<LPOLESTR>(L"Text");
  if(!range||range->GetIDsOfNames(IID_NULL,&member,1,LOCALE_USER_DEFAULT,&id)!=S_OK)return false;
@@ -76,7 +83,7 @@ inline bool word_uniform_font(IDispatch* range) noexcept {
 // identity, filenames, HRESULT text, or input history. The caller maps it to
 // the optional session-only diagnostic flags.
 enum class WordNativeResult {
- Success, Precondition, NativeObject, Metadata, Identity, Caret, Range,
+ Success, SuccessBoundary, Precondition, NativeObject, Metadata, Identity, Caret, Range,
  TextMismatch, FinalMetadata, FinalCaret, Font, Timeout, Stale, Put
 };
 template<class StillCurrent, class Clock>
@@ -90,15 +97,28 @@ WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch
  WordEvidence evidence;WordDispatch verifiedDoc;long verifiedPos=-1;
  if(!word_document_metadata(window,root,evidence,&verifiedDoc,&verifiedPos))return R::Metadata;
  if(!word_same_identity(expectedDoc,verifiedDoc.Get()))return R::Identity;
- if(verifiedPos!=expectedPos)return R::Caret;
+ // Word can advance its native insertion point for the one already
+ // observed Space after the posted metadata sample, before the independent
+ // async TSF read that proves the complete exact token including Space.
+ // Admit ONLY the same position or a one-character forward boundary commit.
+ // Never adopt arbitrary positions, or search for a word in the document.
+ if(verifiedPos<expectedPos||static_cast<unsigned long>(verifiedPos-expectedPos)>1)return R::Caret;
+ const long resolvedPos=verifiedPos;
+ const bool boundaryAdvanced=resolvedPos!=expectedPos;
  long pos=-1,end=-2;
  if(!word_object(window,L"Document",doc)||!word_same_identity(doc.Get(),expectedDoc))return R::Identity;
  if(!word_object(window,L"Selection",selection)||!word_object(selection.Get(),L"Range",caret)||
     !word_long(caret.Get(),L"Start",pos)||!word_long(caret.Get(),L"End",end)||
-    pos!=end||pos!=expectedPos||pos<static_cast<long>(before.size()))return R::Caret;
+    pos!=end||pos!=resolvedPos||pos<static_cast<long>(before.size()))return R::Caret;
  if(!word_object(caret.Get(),L"Duplicate",range)||!word_object(range.Get(),L"Document",rangeDoc)||
     !word_same_identity(doc.Get(),rangeDoc.Get()))return R::Range;
  const long start=pos-static_cast<long>(before.size());
+ // Independently confirm the same lexical boundary in NativeOM. If the
+ // previous character is part of an existing token, refuse the write.
+ if(start>0){
+   if(!word_set_range(range.Get(),start-1,start))return R::Range;
+   if(!word_range_separator(range.Get()))return R::TextMismatch;
+ }
  if(!word_set_range(range.Get(),start,pos))return R::Range;
  if(!word_range_equals(range.Get(),before))return R::TextMismatch;
  if(!word_set_range(range.Get(),start,pos-1))return R::Range;
@@ -108,7 +128,7 @@ WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch
  long checkStart=-1,checkEnd=-2,targetStart=-1,targetEnd=-2;
  if(!word_document_metadata(window,root,evidence,&verifiedDoc,&verifiedPos))return R::FinalMetadata;
  if(!word_same_identity(expectedDoc,verifiedDoc.Get()))return R::Identity;
- if(verifiedPos!=expectedPos||
+ if(verifiedPos!=resolvedPos||
     !word_object(window,L"Selection",checkSelection)||!word_object(checkSelection.Get(),L"Range",checkRange)||
     !word_object(checkRange.Get(),L"Document",checkDoc)||!word_same_identity(doc.Get(),checkDoc.Get())||
     !word_long(checkRange.Get(),L"Start",checkStart)||!word_long(checkRange.Get(),L"End",checkEnd)||
@@ -120,7 +140,8 @@ WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch
  if(elapsed()>100)return R::Timeout;
  if(!still_current())return R::Stale;
  if(elapsed()>100)return R::Timeout;
- return word_put_text(range.Get(),after.substr(0,after.size()-1))?R::Success:R::Put;
+ return word_put_text(range.Get(),after.substr(0,after.size()-1))?
+    (boundaryAdvanced?R::SuccessBoundary:R::Success):R::Put;
 }
 template<class StillCurrent>
 WordNativeResult word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc,long expectedPos,
