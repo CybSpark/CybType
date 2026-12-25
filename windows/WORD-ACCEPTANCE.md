@@ -81,3 +81,16 @@ composition and all negative cases still require interactive acceptance.
 References: [Word command-line switches](https://support.microsoft.com/en-us/office/lifecycle/command-line-switches-for-microsoft-office-products),
 [Word document window class](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfromwindow),
 [TSF input scopes](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/ne-inputscope-inputscope).
+
+## Precision diagnostics after the second real Word trial
+
+The subsequent native-adapter build was installed and tested on Word x86.
+The three synthetic inputs remained uncorrected; the aggregate metadata
+rejection was observed. The earlier edit-session diagnostic did not distinguish
+an unavailable synchronous callback from a callback that was entered and itself
+returned an error. This build records those separately, and rejects nominal
+success if the callback did not run. The Word metadata probe distinguishes an
+unavailable NativeOM interface, inconsistent window/document identity,
+unsupported or restrictive metadata, and stale focus/elapsed proof. These
+are ephemeral flags, not text, raw error messages, document names, or timings.
+They do not change the protected-document policy or claim Word compatibility.

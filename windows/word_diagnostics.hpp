@@ -10,12 +10,13 @@ enum class WordStage : DWORD {
  EditCallback, PermissionDenied, ProcessDenied, SurfaceDenied, Protected,
  Disabled, ReadOnly, ScopeMissing, ScopeOther, ScopeAllowed,
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
- Correction, Boundary, WordMetadataAllowed, WordMetadataDenied, Count
+ Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
+ WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
-static_assert(WordStageCount<31);
+static_assert(WordStageCount<32);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v1";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v2";
 struct WordDiagData { DWORD magic; volatile LONG active, flags, last; };
 static_assert(sizeof(WordDiagData)==16);
 struct WordDiagSnapshot { DWORD flags=0; DWORD last=0; };
@@ -93,7 +94,7 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::ScopeMissing:return L"Word не сообщил тип текстового поля (InputScope)";
  case WordStage::ScopeOther:return L"Тип поля не подтверждён как обычный текст";
  case WordStage::ScopeAllowed:return L"Обычное текстовое поле подтверждено";
- case WordStage::EditDenied:return L"Word не предоставил синхронное редактирование";
+ case WordStage::EditDenied:return L"Вызванная сессия редактирования вернула отказ";
  case WordStage::CaretDenied:return L"Курсор/выделение не подтверждены";
  case WordStage::OwnedRangeDenied:return L"Собственный диапазон изменился или курсор перемещён";
  case WordStage::ConfigDenied:return L"Личный словарь не прошёл проверку";
@@ -104,6 +105,11 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::Boundary:return L"Граница слова обработана";
  case WordStage::WordMetadataAllowed:return L"Word подтвердил обычную редактируемую область документа";
  case WordStage::WordMetadataDenied:return L"Модель документа Word не подтвердила безопасную область";
+ case WordStage::WordNativeObjectUnavailable:return L"Word не передал интерфейс NativeOM";
+ case WordStage::WordIdentityDenied:return L"Не подтверждена идентичность окна, выделения и документа";
+ case WordStage::WordPolicyDenied:return L"Метаданные документа не подтвердили обычную редактируемую область";
+ case WordStage::WordProofStale:return L"Истёк лимит проверки либо изменился фокус";
+ case WordStage::EditLockDenied:return L"Синхронный вызов редактирования не был предоставлен";
  default:return L"Нет наблюдения";
  }
 }

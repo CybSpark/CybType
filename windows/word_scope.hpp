@@ -118,20 +118,36 @@ struct WordProof {
    return focused&&root&&context&&now>=observed&&now-observed<=100&&focused==f&&root==r&&context==c;
  }
 };
+// Failure classes are fixed, non-content diagnostic metadata. An unknown
+// or stale proof is never converted into permission to edit.
+enum class WordProbeFailure { None, NativeObject, Identity, Policy, Stale };
+inline WordProbeFailure word_evidence_failure(const WordEvidence& evidence) noexcept {
+ if(!evidence.exact_window||!evidence.same_document)return WordProbeFailure::Identity;
+ if(!word_evidence_allowed(evidence))return WordProbeFailure::Policy;
+ return WordProbeFailure::None;
+}
+struct WordProbeResult {
+ WordProof proof{};
+ WordProbeFailure failure=WordProbeFailure::Stale;
+};
 // The caller has verified the exact Word process, thread, document view,
 // consent, TSF readonly/disabled status and missing InputScope. Invoke the
 // native model BEFORE the subsequent synchronous edit session, not under
 // the TSF document lock. No proof is stored across callbacks.
-inline WordProof word_probe(HWND focus,HWND root,const void* context) noexcept {
+inline WordProbeResult word_probe(HWND focus,HWND root,const void* context) noexcept {
  if(word_metadata_busy||!focus||!root||!context||GetFocus()!=focus||GetForegroundWindow()!=root)return {};
  const ULONGLONG started=GetTickCount64();
  WordProbeGuard guard;
  WordDispatch window;
  if(AccessibleObjectFromWindow(focus,OBJID_NATIVEOM,IID_IDispatch,
-           reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window)return {};
+           reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window)
+   return {{},WordProbeFailure::NativeObject};
  WordEvidence evidence;
- if(!word_document_metadata(window.Get(),root,evidence))return {};
+ if(!word_document_metadata(window.Get(),root,evidence)){
+   const auto failure=word_evidence_failure(evidence);
+   return {{},failure==WordProbeFailure::None?WordProbeFailure::Policy:failure};
+ }
  if(GetTickCount64()-started>100||GetFocus()!=focus||GetForegroundWindow()!=root||GetAncestor(focus,GA_ROOT)!=root)return {};
- return {focus,root,context,GetTickCount64()};
+ return {{focus,root,context,GetTickCount64()},WordProbeFailure::None};
 }
 }

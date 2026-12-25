@@ -79,9 +79,10 @@ int wmain(int argc,wchar_t**argv){
      cybtype::record_word_stage(cybtype::WordStage::Activation);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
+     cybtype::record_word_stage(cybtype::WordStage::EditLockDenied);
      cybtype::record_word_stage(cybtype::WordStage::Count);
-     const DWORD expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing);
-     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::ScopeMissing)+1))rc=33;
+     const DWORD expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied);
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::EditLockDenied)+1))rc=33;
      diag.reset();
      if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
      if(!rc&&!cybtype::set_enabled(word,false))rc=35;

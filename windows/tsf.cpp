@@ -403,21 +403,27 @@ bool switch_on_commit(LANGID desired,HWND original_focus){
  return false;
 }
 class EditSession final:public ITfEditSession {
- std::atomic<ULONG> refs{1};std::function<HRESULT(TfEditCookie)> action;bool active=true;
+ std::atomic<ULONG> refs{1};std::function<HRESULT(TfEditCookie)> action;bool active=true,dispatched=false;
  public:
  explicit EditSession(std::function<HRESULT(TfEditCookie)> a):action(std::move(a)){++objects;}
  ~EditSession(){--objects;}
  STDMETHODIMP QueryInterface(REFIID iid,void**p)override{if(!p)return E_POINTER;*p=nullptr;if(iid==IID_IUnknown||iid==IID_ITfEditSession){*p=static_cast<ITfEditSession*>(this);AddRef();return S_OK;}return E_NOINTERFACE;}
  STDMETHODIMP_(ULONG) AddRef()override{return ++refs;}
  STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
+ bool called()const noexcept{return dispatched;}
  void disarm(){active=false;}
- STDMETHODIMP DoEditSession(TfEditCookie ec)override{if(!active)return E_ABORT;try{return action(ec);}catch(...){return E_FAIL;}}
+ STDMETHODIMP DoEditSession(TfEditCookie ec)override{if(!active||dispatched)return E_ABORT;dispatched=true;try{return action(ec);}catch(...){return E_FAIL;}}
 };
 HRESULT sync_session(ITfContext* ctx,TfClientId id,DWORD access,std::function<HRESULT(TfEditCookie)> action){
  if(!ctx||id==TF_CLIENTID_NULL)return E_FAIL;
  auto* session=new(std::nothrow) EditSession(std::move(action));if(!session)return E_OUTOFMEMORY;
  HRESULT result=E_FAIL;HRESULT hr=ctx->RequestEditSession(id,session,TF_ES_SYNC|access,&result);
- session->disarm();session->Release();if(FAILED(hr)||FAILED(result)){tick(EditDenied);word_stage(WordStage::EditDenied);}return FAILED(hr)?hr:result;
+ const bool called=session->called();
+ session->disarm();session->Release();
+ // A nominal S_OK is not positive proof if the edit callback never ran.
+ if(!called){tick(EditDenied);word_stage(WordStage::EditLockDenied);return FAILED(hr)?hr:FAILED(result)?result:E_FAIL;}
+ if(FAILED(hr)||FAILED(result)){tick(EditDenied);word_stage(WordStage::EditDenied);}
+ return FAILED(hr)?hr:result;
 }
 class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink {
  std::atomic<ULONG> refs{1};
@@ -446,9 +452,18 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    // permission/surface/caret conditions and a recognized ordinary/missing scope.
    if(!word_process()||!ctx||!foreground||!cybtype::enabled()||
       !verified_word_surface(ctx)||!exclusions.permits(process_basename()))return {};
-   auto proof=cybtype::word_probe(GetFocus(),GetForegroundWindow(),ctx);
-   if(!proof.focused)word_stage(WordStage::WordMetadataDenied);
-   return proof;
+   auto probe=cybtype::word_probe(GetFocus(),GetForegroundWindow(),ctx);
+   if(!probe.proof.focused){
+     word_stage(WordStage::WordMetadataDenied);
+     switch(probe.failure){
+     case cybtype::WordProbeFailure::NativeObject:word_stage(WordStage::WordNativeObjectUnavailable);break;
+     case cybtype::WordProbeFailure::Identity:word_stage(WordStage::WordIdentityDenied);break;
+     case cybtype::WordProbeFailure::Policy:word_stage(WordStage::WordPolicyDenied);break;
+     case cybtype::WordProbeFailure::Stale:word_stage(WordStage::WordProofStale);break;
+     default:break;
+     }
+   }
+   return probe.proof;
  }
  bool read_scope_allowed(ITfContext* ctx){
    bool missing=false;const auto first=read_scope(ctx,nullptr,&missing);

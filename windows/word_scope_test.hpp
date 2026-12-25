@@ -70,7 +70,7 @@ inline bool test_word_native_model(){
  for(auto* c:{&fields,&forms,&controls,&views})c->integer(L"Count",0);
  WordEvidence e;
  auto allowed=[&](){return word_document_metadata(&win,hwnd,e);};
- if(!allowed())return false;
+ if(!allowed()||word_evidence_failure(e)!=WordProbeFailure::None)return false;
  range.infoAsBool=false;if(!allowed())return false;
  range.infoAsBool=true;
  for(auto* c:{&fields,&forms,&controls,&views}){
@@ -81,8 +81,8 @@ inline bool test_word_native_model(){
  for(auto* f:{&range.fieldCode,&range.fieldResult,&range.contentControl}){
    *f=-1;if(allowed())return false;*f=0;
  }
- range.failInfo=true;if(allowed())return false;range.failInfo=false;
- doc.property(L"ProtectionType").number=3;if(allowed())return false;doc.property(L"ProtectionType").number=-1;
+ range.failInfo=true;if(allowed()||word_evidence_failure(e)!=WordProbeFailure::Policy)return false;range.failInfo=false;
+ doc.property(L"ProtectionType").number=3;if(allowed()||word_evidence_failure(e)!=WordProbeFailure::Policy)return false;doc.property(L"ProtectionType").number=-1;
  doc.property(L"ReadOnly").number=-1;if(allowed())return false;doc.property(L"ReadOnly").number=0;
  doc.property(L"Final").number=-1;if(allowed())return false;doc.property(L"Final").number=0;
  permission.property(L"Enabled").number=-1;if(allowed())return false;permission.property(L"Enabled").number=0;
@@ -90,8 +90,8 @@ inline bool test_word_native_model(){
  selection.property(L"StoryType").number=2;if(allowed())return false;selection.property(L"StoryType").number=1;
  range.property(L"StoryType").number=2;if(allowed())return false;range.property(L"StoryType").number=1;
  range.property(L"End").number=1;if(allowed())return false;range.property(L"End").number=0;
- range.property(L"Document").dispatch=&foreignDoc;if(allowed())return false;range.property(L"Document").dispatch=&doc;
- win.property(L"Hwnd").number=0x5678;if(allowed())return false;win.property(L"Hwnd").number=0x1234;
+ range.property(L"Document").dispatch=&foreignDoc;if(allowed()||word_evidence_failure(e)!=WordProbeFailure::Identity)return false;range.property(L"Document").dispatch=&doc;
+ win.property(L"Hwnd").number=0x5678;if(allowed()||word_evidence_failure(e)!=WordProbeFailure::Identity)return false;win.property(L"Hwnd").number=0x1234;
  permission.property(L"Enabled").type=VT_EMPTY;if(allowed())return false;permission.property(L"Enabled").type=VT_BOOL;
  if(!allowed())return false;
  for(auto* f:{&win,&doc,&foreignDoc,&selection,&range,&app,&permission,&fields,&forms,&controls,&views})
