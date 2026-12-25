@@ -66,6 +66,15 @@ bool send_shift(HWND own,bool right=false){
  if(SendInput(1,&in,sizeof(INPUT))!=1)return false;
  pump(50);return GetForegroundWindow()==own;
 }
+bool send_shift_letter(HWND own,WORD letter){
+ if(GetForegroundWindow()!=own)return false;
+ INPUT shift{};shift.type=INPUT_KEYBOARD;shift.ki.wScan=0x2a;shift.ki.dwFlags=KEYEVENTF_SCANCODE;
+ if(SendInput(1,&shift,sizeof(INPUT))!=1)return false;
+ pump(35);const bool letter_ok=send_key(own,letter);
+ shift.ki.dwFlags|=KEYEVENTF_KEYUP;
+ const bool released=SendInput(1,&shift,sizeof(INPUT))==1;pump(50);
+ return letter_ok&&released&&GetForegroundWindow()==own;
+}
 bool enter(HWND own,const char* sequence){for(const char* c=sequence;*c;++c){WORD vk=*c==' '?VK_SPACE:static_cast<WORD>(*c-'a'+'A');if(!send_key(own,vk))return false;}return true;}
 bool enter_test(HWND own){return enter(own,"ghbdtn ");}
 bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
@@ -133,6 +142,32 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
         !send_key(w,VK_F8)||!equals(normal,L"привет руддщ ")||!active_is(LangRu,ProfileRu))return report(17,"FAIL: generic reverse prefix Space and F8 did not restore exact text and language.");
      if(languages->ChangeCurrentLanguage(LangEn)!=S_OK||!active_is(LangEn,ProfileEn))return report(18,"FAIL: could not reset the synthetic language.");
      out<<"PASS: unlisted executable, prefix Space in both directions, double Shift and F8 restore exact range and language.\n";
+     // Separate standard Win32 EDIT, not RichEdit, with an explicit request
+     // for ordinary text. The actual store may still fail to expose InputScope
+     // or the range across commit. Never treat a missing capability as success.
+     HWND plain=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL,
+                               16,65,670,180,w,reinterpret_cast<HMENU>(105),GetModuleHandleW(nullptr),nullptr);
+     if(!plain)return report(19,"FAIL: could not create standard EDIT test surface.");
+     if(SUCCEEDED(set_scope(plain,IS_TEXT))){
+       SetFocus(plain);pump(300);
+       if(GetFocus()!=plain||!enter_test(w))return report(20,"FAIL: could not deliver input to isolated standard EDIT.");
+       if(active_is(LangRu,ProfileRu)){
+         if(!equals(plain,L"привет "))return report(21,"FAIL: standard EDIT switched without exact corrected text.");
+         if(!send_key(w,VK_F8))return report(22,"FAIL: standard EDIT undo input not delivered.");
+         if(equals(plain,L"ghbdtn ")&&active_is(LangEn,ProfileEn))out<<"PASS: non-RichEdit standard EDIT instant Space and exact TSF undo.\n";
+         else if(equals(plain,L"привет ")&&active_is(LangRu,ProfileRu))out<<"LIMITATION: non-RichEdit store switches but exact range does not survive profile transition; no stale undo.\n";
+         else return report(23,"FAIL: non-RichEdit undo modified unexpected text or profile.");
+       }else if(active_is(LangEn,ProfileEn)){
+         if(!send_key(w,VK_RETURN))return report(24,"FAIL: standard EDIT commit input not delivered.");
+         const bool corrected=equals(plain,L"привет ")||equals(plain,L"привет \r\n")||equals(plain,L"привет \n");
+         const bool raw=equals(plain,L"ghbdtn ")||equals(plain,L"ghbdtn \r\n")||equals(plain,L"ghbdtn \n");
+         if(!corrected&&!raw)return report(25,"FAIL: standard EDIT changed text unexpectedly.");
+         if(raw&&!active_is(LangEn,ProfileEn))return report(26,"FAIL: uncorrected standard EDIT changed input language.");
+         out<<(corrected?"LIMITATION: non-RichEdit standard EDIT corrected at commit but instant Space was unavailable.\n":"LIMITATION: non-RichEdit standard EDIT passed through; explicit usable scope/range was not available.\n");
+       }else return report(27,"FAIL: standard EDIT activated an unexpected language.");
+     }else out<<"LIMITATION: standard EDIT could not advertise ordinary scope.\n";
+     SetFocus(normal);set_scope(plain,IS_DEFAULT);DestroyWindow(plain);pump(250);
+     if(!active_is(LangEn,ProfileEn)&&(languages->ChangeCurrentLanguage(LangEn)!=S_OK||!active_is(LangEn,ProfileEn)))return report(28,"FAIL: could not restore English after standard EDIT test.");
    }else out<<"LIMITATION: Russian profile unavailable for generic Space acceptance.\n";
  }
  auto raw_field=[&](HWND field){SetWindowTextW(field,L"");SetFocus(field);pump(250);return GetFocus()==field&&enter_test(w)&&equals(field,L"ghbdtn ");};
@@ -284,10 +319,16 @@ int acceptance(HWND w){
      if(!enter_test(w)||!equals(normal,L"привет ")||!send_shift(w)||!send_shift(w,true)||!equals(normal,L"привет ")){
        rc=41;reason="FAIL: different physical Shift keys caused undo.";
      }else{
-       SetFocus(password);SetWindowTextW(password,L"");pump(200);
-       if(!enter_test(w)||!send_shift(w)||!send_shift(w)||!equals(password,L"ghbdtn ")||!equals(normal,L"привет ")){
-         rc=42;reason="FAIL: double Shift affected a private field or previous editor.";
-       }else out<<"PASS: actual double solo Shift undid active correction; single/mixed Shift and private field unchanged.\n";
+       send_key(w,VK_RETURN);SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
+       if(!enter_test(w)||!send_shift(w)||!send_shift_letter(w,'A')||!equals(normal,L"привет A")||
+          !send_shift(w)||!equals(normal,L"привет A")){
+         rc=43;reason="FAIL: actual Shift+letter was consumed or caused unintended undo.";
+       }else{
+         SetFocus(password);SetWindowTextW(password,L"");pump(200);
+         if(!enter_test(w)||!send_shift(w)||!send_shift(w)||!equals(password,L"ghbdtn ")||!equals(normal,L"привет A")){
+           rc=42;reason="FAIL: double Shift affected a private field or previous editor.";
+         }else out<<"PASS: actual double solo Shift undid active correction; single/mixed Shift, uppercase chord and private field unchanged.\n";
+       }
      }
    }
  }
