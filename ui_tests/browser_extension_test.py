@@ -174,17 +174,38 @@ def main():
                         page.goto(url+"quill");page.wait_for_function("window.editor?.root?.isContentEditable")
                         page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
                         page.wait_for_function("document.activeElement===editor.root")
-                        action("!")
+                        action("ON")
                         type_text("ghbdtn ")
-                        page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'")
                         page.keyboard.press("F8")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
                         assert page.evaluate("editor.getText()")=="Bold Italic\nghbdtn \n"
+                        off()
+                        # A populated or styled paragraph must never be armed.
+                        page.evaluate("editor.setSelection(2,0,'user')");action("!")
+                        # Fresh second paragraph: split-word repair and exact double-Shift undo.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON")
+                        type_text("здра вствуйте ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nздравствуйте \\n'")
+                        page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nздра вствуйте \\n'")
+                        off()
+                        # A fresh paragraph with formatting enabled must stay passive.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON")
+                        page.keyboard.press("Control+b");type_text("ghbdtn ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
+                        assert page.evaluate("editor.getContents().ops.some(o=>o.insert==='ghbdtn ' && o.attributes?.bold===true)")
+                        # Refuse populated plain paragraph and keep existing text.
+                        page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("!")
                         assert page.evaluate("editor.getContents().ops.slice(0,2)")==[
                             {"attributes":{"bold":True},"insert":"Bold"},
                             {"attributes":{"italic":True},"insert":" Italic"}]
                         assert page.locator(".ql-editor strong").inner_text()=="Bold"
                         assert page.locator(".ql-editor em").inner_text().strip()=="Italic"
-                        print("QUILL 2.0.3: PASS_THROUGH_ONLY; text model and formatted runs preserved, no auto-correction.")
+                        print("QUILL 2.0.3: bounded new plain paragraph correction and F8/double Shift undo; document model and existing formatted runs preserved.")
                     else:
                         print("QUILL: SKIPPED (provide pinned CYBTYPE_QUILL_DIST)")
                     assert not errors,errors

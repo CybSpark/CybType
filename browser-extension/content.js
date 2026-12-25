@@ -1,4 +1,4 @@
-/* One selected plain-text editor, one session. No document-wide input listeners. */
+/* One selected editor and bounded typing range. No document-wide input listeners. */
 (() => {
   'use strict';
   if(globalThis.CybTypeBrowserPreview) return globalThis.CybTypeBrowserPreview.toggle();
@@ -17,8 +17,29 @@
       !el.parentElement?.closest('[contenteditable]:not([contenteditable="false"])')&&
       el.childNodes.length<=1&&(!el.firstChild||el.firstChild.nodeType===Node.TEXT_NODE);
   }
+  // Experimental Quill-compatible top-frame adapter: one explicitly selected,
+  // initially blank ordinary paragraph, no formatted runs, links, lists or tables.
+  function quillHost(el){
+    return el instanceof HTMLDivElement&&el.classList.contains('ql-editor')&&
+      el.parentElement?.classList.contains('ql-container')&&
+      el.getAttribute('contenteditable')==='true'&&el.isContentEditable&&
+      !el.parentElement?.closest('[contenteditable]:not([contenteditable="false"])');
+  }
+  function quillBlock(el,block){
+    if(!(block instanceof HTMLParagraphElement)||block.parentElement!==el||
+       block.attributes.length||block.childNodes.length>1)return false;
+    const child=block.firstChild, style=getComputedStyle(block);
+    return style.visibility==='visible'&&style.display!=='none'&&
+      (!style.webkitTextSecurity||style.webkitTextSecurity==='none')&&
+      (!child||child.nodeType===Node.TEXT_NODE||child instanceof HTMLBRElement);
+  }
+  function quillStart(el){
+    const sel=document.getSelection(),block=sel?.anchorNode;
+    return sel?.rangeCount===1&&sel.isCollapsed&&sel.anchorOffset===0&&
+      quillBlock(el,block)&&(!block.firstChild||block.firstChild instanceof HTMLBRElement)?block:null;
+  }
   function eligible(el) {
-    if(!(el instanceof HTMLTextAreaElement)&&!plain(el))return false;
+    if(!(el instanceof HTMLTextAreaElement)&&!plain(el)&&!quillHost(el))return false;
     if(el.ownerDocument!==document||
        !el.isConnected||el.disabled||el.readOnly||el.inert||
        el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"],[data-sensitive]')||
@@ -36,28 +57,29 @@
     if((el.form||el.closest('form'))?.querySelector('input[type="password"],input[autocomplete="one-time-code"],input[autocomplete^="cc-"]'))return false;
     return true;
   }
-  function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el);}
+  function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(quillHost(s.el)&&quillBlock(s.el,s.block)));}
   function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
     if(notify){try{chrome.runtime.sendMessage({type:'cybtype-disarmed'}).catch(()=>{});}catch{}}
     return 'off';
   }
-  // A plaintext-only editing host is supported only while it consists of
-  // a single direct text node (or is empty). Never flatten markup or read innerText.
+  // A supported edit surface must consist of one direct text node or be empty.
+  // In Quill, the surface is one initially blank paragraph, not the document.
   function view(s){
     const e=s.el;
     if(e instanceof HTMLTextAreaElement){
       return {start:e.selectionStart,end:e.selectionEnd,length:e.textLength,
         raw:(a,b)=>e.value.slice(a,b),slice:(a,b)=>e.value.slice(a,b)};
     }
-    if(!plain(e))return null;
-    const node=e.firstChild,sel=document.getSelection();
+    const root=s.block||e;
+    if(s.block?!quillBlock(e,root):!plain(e))return null;
+    const node=root.firstChild?.nodeType===Node.TEXT_NODE?root.firstChild:null,sel=document.getSelection();
     if(s.node&&node!==s.node)return null;
     if(!sel||sel.rangeCount!==1||!sel.isCollapsed)return null;
     let pos;
     if(sel.anchorNode===node&&node&&sel.focusNode===node)pos=sel.anchorOffset;
-    else if(sel.anchorNode===e&&sel.focusNode===e)pos=sel.anchorOffset===0?0:node?.length;
+    else if(sel.anchorNode===root&&sel.focusNode===root)pos=sel.anchorOffset===0?0:node?.length;
     else return null;
     if(pos===undefined||pos<0||pos>(node?.length||0))return null;
     // Chromium uses NBSP for a visual trailing space in editing hosts.
@@ -80,7 +102,8 @@
         if(!v.node)return false;
         const output=rawAfter??after.replace(/ $/,'\u00a0');
         if(output.length!==after.length||output.replace(/\u00a0/g,' ')!==after)return false;
-        // Edit the owned text node in place; do not touch markup, parent or siblings.
+        // Edit only the owned text node; Quill's mutation observer updates its
+        // document model. Never touch markup, other blocks or formatted runs.
         v.node.replaceData(start,before.length,output);
         document.getSelection().collapse(v.node,start+output.length);
       }
@@ -137,7 +160,7 @@
     }
     if(!p||!event.isTrusted||event.isComposing||event.inputType!=='insertText'||event.data!==p.c||
        !exact(s,p.start,p.next)){reset(s);return;}
-    if(!(s.el instanceof HTMLTextAreaElement)&&!s.node)s.node=s.el.firstChild;
+    if(!(s.el instanceof HTMLTextAreaElement)&&!s.node)s.node=view(s)?.node;
     s.buffer=p.next;
     if(p.c!==' ')return;
     const corrected=engine.correctTail(p.next,settings);
@@ -189,7 +212,9 @@
     if(session)return stop(false);
     const el=document.activeElement;
     if(!engine||!eligible(el))return 'denied';
-    const s={el,abort:new AbortController(),writing:false,node:el instanceof HTMLTextAreaElement?null:el.firstChild};session=s;reset(s);
+    const block=quillHost(el)?quillStart(el):null;
+    if(quillHost(el)&&!block)return 'denied';
+    const s={el,block,abort:new AbortController(),writing:false,node:el instanceof HTMLTextAreaElement||block?null:el.firstChild};session=s;reset(s);
     const on=(target,type,fn)=>target.addEventListener(type,fn,{signal:s.abort.signal,capture:true});
     on(el,'beforeinput',e=>before(s,e));on(el,'input',e=>input(s,e));
     on(el,'keydown',e=>keydown(s,e));on(el,'keyup',e=>keyup(s,e));
