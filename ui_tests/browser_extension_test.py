@@ -174,9 +174,12 @@ def main():
                         page.goto(url+"quill");page.wait_for_function("window.editor?.root?.isContentEditable")
                         page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
                         page.wait_for_function("document.activeElement===editor.root")
+                        page.evaluate("""() => {window.trace=[];for(const k of ['beforeinput','input'])editor.root.addEventListener(k,e=>{const sel=getSelection();trace.push([k,e.inputType,e.data,sel.anchorNode?.nodeName,sel.anchorOffset,editor.root.lastElementChild.outerHTML]);},true)}""")
                         action("ON")
                         type_text("ghbdtn ")
-                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'")
+                        page.wait_for_timeout(250)
+                        print("SYNTHETIC QUILL TRACE:", page.evaluate("({trace, model:editor.getText(), html:editor.root.innerHTML, selection:[getSelection().anchorNode?.nodeName,getSelection().anchorOffset]})"),"badge",badge())
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'",timeout=3500)
                         page.keyboard.press("F8")
                         page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
                         assert page.evaluate("editor.getText()")=="Bold Italic\nghbdtn \n"
