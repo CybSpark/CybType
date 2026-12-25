@@ -40,14 +40,19 @@ jobs:
           New-Item -ItemType Directory -Force installer/rust-notices | Out-Null
           Get-ChildItem $notices -File | Where-Object { $_.Name -match '^(LICENSE|COPYRIGHT|NOTICE)' } | Copy-Item -Destination installer/rust-notices
           if (!(Get-ChildItem installer/rust-notices -File)) { throw 'Runtime notices missing.' }
-          & $iscc 'installer/CybType.iss' | Tee-Object -FilePath installer-compiler.log
+          $buildId="$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-1"
+          $nextBuildId="$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-2"
+          & $iscc "/DBuildId=$buildId" 'installer/CybType.iss' | Tee-Object -FilePath installer-compiler.log
           if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
           $versionLine = @(Select-String -Path installer-compiler.log -Pattern '^\s*Compiler engine version: Inno Setup ([0-9.]+)\s*$')
           if ($versionLine.Count -ne 1) { throw 'Inno compiler version not uniquely reported by actual build' }
           $versionLine[0].Matches[0].Groups[1].Value | Set-Content -Encoding ascii installer-compiler-version.txt
-      - name: Verify install, both bitnesses, uninstall and ordinary typing on fresh hosted Windows
+          & $iscc "/DBuildId=$nextBuildId" '/FNext-CybType-Preview-Setup' 'installer/CybType.iss'
+          if($LASTEXITCODE -ne 0){throw 'Next-build installer compilation failed.'}
+      - name: Verify install, locked-DLL upgrade, both bitnesses, uninstall and ordinary typing
         shell: pwsh
-        run: installer/acceptance.ps1 -SetupPath installer/output/CybType-Windows-x64-x86-Preview-Setup.exe
+        run: |
+          installer/acceptance.ps1 -SetupPath installer/output/CybType-Windows-x64-x86-Preview-Setup.exe -BuildId "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-1" -NextSetupPath installer/output/Next-CybType-Preview-Setup.exe -NextBuildId "$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-2"
       - name: Prepare verified installer artifact
         shell: pwsh
         run: |
@@ -57,7 +62,7 @@ jobs:
           "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
-          @("source_commit=$env:GITHUB_SHA", "run_id=$env:GITHUB_RUN_ID", "run_attempt=$env:GITHUB_RUN_ATTEMPT", "runner_os=$env:RUNNER_OS", "runner_arch=$env:RUNNER_ARCH", "image_os=$env:ImageOS", "image_version=$env:ImageVersion", (rustc --version), (cargo --version), "Inno Setup $((Get-Content installer-compiler-version.txt -Raw).Trim())", "inno_compiler_sha256=$((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant())") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
+          @("source_commit=$env:GITHUB_SHA", "build_id=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-1", "run_id=$env:GITHUB_RUN_ID", "run_attempt=$env:GITHUB_RUN_ATTEMPT", "runner_os=$env:RUNNER_OS", "runner_arch=$env:RUNNER_ARCH", "image_os=$env:ImageOS", "image_version=$env:ImageVersion", (rustc --version), (cargo --version), "Inno Setup $((Get-Content installer-compiler-version.txt -Raw).Trim())", "inno_compiler_sha256=$((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant())") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybType-Windows-Dual-Architecture-Installer-Preview

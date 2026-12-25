@@ -1,14 +1,19 @@
 ; CybType developer preview: one x64 Windows installer, both TSF bitnesses.
 ; Inno Setup 6.7+; inputs are the repo's previously built DLLs and panel.
 #define PreviewVersion "0.2.2-preview"
+#ifndef BuildId
+  #error "BuildId required (unique CI run and attempt)"
+#endif
+#define PreviewDir "CybTypePreview-" + BuildId
 #define ClsidKey "Software\Classes\CLSID\{{8e0358c4-5979-46f1-b021-0e4822151071}"
 [Setup]
 AppId={{B1E4D698-D963-4712-9A7C-6F478214CF4D}
 AppName=CybType (Developer Preview)
 AppVersion={#PreviewVersion}
+AppVerName=CybType {#PreviewVersion} (build {#BuildId})
 AppPublisher=CybSpark
 AppPublisherURL=https://github.com/CybSpark/CybType
-DefaultDirName={autopf}\CybSpark\CybTypePreview
+DefaultDirName={autopf}\CybSpark\{#PreviewDir}
 DefaultGroupName=CybType Preview
 DisableDirPage=yes
 DisableProgramGroupPage=yes
@@ -65,6 +70,7 @@ Name: "{group}\Uninstall CybType Preview"; Filename: "{uninstallexe}"
 [Code]
 const
   ClsidRegistry = 'Software\Classes\CLSID\{8e0358c4-5979-46f1-b021-0e4822151071}';
+  UninstallRegistry = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{B1E4D698-D963-4712-9A7C-6F478214CF4D}_is1';
   ControlEvent = 'Local\CybSpark.CybType.PermitPreview.v2';
   LegacyControlEvent = 'Local\CybSpark.CybType.PermitPreview.v1';
   ReparsePoint = $400;
@@ -139,15 +145,32 @@ begin
   end;
 end;
 
+function ValidBuildId: Boolean;
+var I: Integer; S: string;
+begin
+  S := '{#BuildId}';
+  Result := (Length(S) > 0) and (Length(S) <= 40);
+  if not Result then Exit;
+  for I := 1 to Length(S) do
+    if not ((S[I] >= '0') and (S[I] <= '9')) and (S[I] <> '-') then begin
+      Result := False;
+      Exit;
+    end;
+end;
+
 function InitializeSetup: Boolean;
 begin
   Result := False;
+  if not ValidBuildId then begin
+    ErrorNotice('Invalid build identity. Use the verified CI package.');
+    Exit;
+  end;
   if PanelOpen then begin
     ErrorNotice('Close the CybType panel and select a standard keyboard before installing.');
     Exit;
   end;
-  if ExistingRegistration then begin
-    ErrorNotice('A CybType COM registration already exists. Uninstall or unregister that preview first. This installer will not overwrite it.');
+  if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) then begin
+    ErrorNotice('A CybType installation or COM registration already exists. Uninstall or unregister that preview first. This installer will not overwrite it.');
     Exit;
   end;
   Result := True;
@@ -157,7 +180,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): string;
 var Expected, Parent: string;
 begin
   Result := '';
-  Expected := ExpandConstant('{autopf}\CybSpark\CybTypePreview');
+  Expected := ExpandConstant('{autopf}\CybSpark\{#PreviewDir}');
   Parent := ExpandConstant('{autopf}\CybSpark');
   if CompareText(ExpandConstant('{app}'), Expected) <> 0 then begin
     Result := 'Installation must use the protected default Program Files directory.';
@@ -173,11 +196,11 @@ begin
     Exit;
   end;
   if DirExists(Expected) or FileExists(Expected) then begin
-    Result := 'The installation directory already exists. Complete removal and restart Windows before retrying.';
+    Result := 'This build directory already exists. Use a newer build, or restart Windows to finish removal of this exact build.';
     Exit;
   end;
-  if ExistingRegistration or PanelOpen then
-    Result := 'A conflicting registration or running control panel appeared. Setup must stop.';
+  if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) or PanelOpen then
+    Result := 'A conflicting installation, registration or running control panel appeared. Setup must stop.';
 end;
 
 function OwnedPath(Root: Integer; const Expected: string): Boolean;

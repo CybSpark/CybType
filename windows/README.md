@@ -14,6 +14,22 @@
 
 Run `windows\build.cmd` from the Visual Studio x64 developer prompt (MSVC, Windows SDK, Rust stable 1.85+ with x86_64-pc-windows-msvc target). It runs Rust unit tests, 28 C++ ABI/parity assertions, and a COM loader smoke test. The smoke validates exports, COM class/interface lifetime and no consumption in inactive/null contexts. Hosted CI separately attempts registration, COM activation and unregistration in its disposable runner. Hosted Windows synthetic UI tests separately verify actual TSF composition in RichEdit and the isolated classic Notepad process, with final commit on Enter in classic Notepad. Broad app compatibility, live Windows 10/11 versions, exact OS layout switching, and protected fields outside the tested synthetic contexts still need validation.
 
+### Updating the dual-architecture installer
+
+CI packages use a unique protected `CybTypePreview-<run>-<attempt>-<slot>`
+directory for each build. Exit the panel, select an ordinary keyboard, and
+close the test editor; run the existing uninstaller. Once its owned x64/x86
+registrations have been removed, a different build may install into its own
+fresh directory even when old DLL cleanup is queued for the next normal
+Windows restart. Reinstallation into a still-existing build directory is
+refused. Do not bypass unregistration or clear pending-delete operations.
+Restart the test editor to load the new registered module. Loaded stale DLLs
+reject consent from a control panel in a different directory; the shared
+profile itself is not installed twice. User dictionary/settings are retained.
+CI tests deliberately lock both old DLL files, uninstall, reject reuse of the
+same build path, and exercise both bitnesses from a distinct build without a
+Windows restart. This is a staged preview update, not automatic hot reload.
+
 For a **manual disposable VM test only**, use the matching CI artifact and the Windows SDK/admin test environment. Copy the complete artifact to a new administrator-owned directory (e.g. C:\Program Files\CybSpark\CybTypePreview), verify SHA256SUMS.txt, then explicitly register the DLL with 64-bit elevated regsvr32. Do not register from a user-writable folder. If installation is rejected, do not bypass OS safeguards. Select an existing standard keyboard again before unregistering the DLL (`regsvr32 /u`). Do not install on a work PC until the manual acceptance tests pass.
 
 1. Launch the control panel, open the test window. Select CybType English / Russian via Win+Space from the installed profiles. If unavailable, stop and investigate registration; do not make a default-profile change.

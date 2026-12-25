@@ -1,8 +1,16 @@
-param([Parameter(Mandatory=$true)][string]$SetupPath)
+param([Parameter(Mandatory=$true)][string]$SetupPath,
+      [Parameter(Mandatory=$true)][string]$BuildId,
+      [Parameter(Mandatory=$true)][string]$NextSetupPath,
+      [Parameter(Mandatory=$true)][string]$NextBuildId)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'CI-only acceptance; not for a normal computer.' }
 $SetupPath = (Resolve-Path -LiteralPath $SetupPath).Path
-$base = Join-Path $env:ProgramFiles 'CybSpark\CybTypePreview'
+if($BuildId -notmatch '^[0-9]+-[0-9]+-[0-9]+$' -or $NextBuildId -notmatch '^[0-9]+-[0-9]+-[0-9]+$' -or $BuildId -eq $NextBuildId){throw 'Distinct numeric build identities required.'}
+$NextSetupPath=(Resolve-Path -LiteralPath $NextSetupPath).Path
+$base = Join-Path $env:ProgramFiles "CybSpark\CybTypePreview-$BuildId"
+$nextBase = Join-Path $env:ProgramFiles "CybSpark\CybTypePreview-$NextBuildId"
+$locks = @()
+$oldBase = $base
 $key = 'SOFTWARE\Classes\CLSID\{8e0358c4-5979-46f1-b021-0e4822151071}'
 $check64 = (Resolve-Path windows/dist/installer_check.exe).Path
 $check32 = (Resolve-Path windows/dist/x86/installer_check.exe).Path
@@ -241,6 +249,34 @@ try {
     New-Item -ItemType Directory -Path (Split-Path $personal) -Force | Out-Null
     [System.IO.File]::WriteAllText($personal,("# Synthetic preservation test only" + [Environment]::NewLine),[System.Text.UTF8Encoding]::new($false))
     $personalHash=(Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash
+    # Hold both exact old DLLs open without delete sharing. This reproduces
+    # the uninstall failure mode of an application retaining its TSF module.
+    foreach($arch in 'x64','x86'){
+        $locks += [System.IO.File]::Open((Join-Path $base "$arch\CybTypeTsf.dll"),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+    }
+    Remove-Preview
+    foreach($arch in 'x64','x86'){
+        $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
+        if(!(Test-Path -LiteralPath $oldDll -PathType Leaf)){throw "Lock fixture did not retain $arch DLL."}
+    }
+    # Reusing the exact same build while old deletion is queued is forbidden.
+    $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'same-build.log') + '"'))
+    if($rc -eq 0 -or (Read-Registration 'Registry64') -or (Read-Registration 'Registry32')){throw 'Same-build reinstall was not refused.'}
+    Write-Host 'PASS: same-build directory is not reused while old files remain.'
+    if(Test-Path -LiteralPath $nextBase){throw 'Unexpected next-build directory.'}
+    $base=$nextBase
+    Require-Exit $NextSetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'next-install.log') + '"'))
+    $installed=$true
+    Test-Registered
+    foreach($arch in 'x64','x86'){
+        $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
+        $newDll=Join-Path $base "$arch\CybTypeTsf.dll"
+        if(!(Test-Path -LiteralPath $oldDll -PathType Leaf) -or !(Test-Path -LiteralPath $newDll -PathType Leaf) -or (Is-ScheduledDelete $newDll)){throw "New $arch path missing or queued for deletion."}
+    }
+    Invoke-InstalledProbe 'x64'
+    Invoke-InstalledProbe 'x86'
+    Write-Host 'PASS: different build registered and actual input tested in both bitnesses, without Windows restart, while old DLLs remain locked.'
+    foreach($lock in $locks){$lock.Dispose()};$locks=@()
     Remove-Preview
     if(!(Test-Path -LiteralPath $personal) -or (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $personalHash){
         throw 'Uninstall did not preserve the synthetic personal dictionary.'
@@ -258,6 +294,7 @@ try {
     if($rc -ne 0){throw "Ordinary typing after uninstall not verified: $rc"}
     Write-Host 'PASS: installer dual-architecture lifecycle and normal Windows typing after uninstall.'
 } finally {
+    foreach($lock in $locks){$lock.Dispose()}
     if($installed){
         try{
             # Never remove an unexpected registration manually.
