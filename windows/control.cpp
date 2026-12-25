@@ -6,11 +6,14 @@
 #include "settings.hpp"
 #include "journal.hpp"
 #include "personal_config.hpp"
+#include "word_diagnostics.hpp"
 namespace {
-constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdWord=111,IdUniversal=112,IdExclusions=113,IdSaveExclusions=203,IdCancelExclusions=204,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202;
+constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdWord=111,IdUniversal=112,IdExclusions=113,IdWordDiag=114,IdWordDiagReset=401,IdWordDiagClose=402,IdSaveExclusions=203,IdCancelExclusions=204,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202;
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
 HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
 cybtype::JournalSession journal;
+cybtype::WordDiagSession wordDiag;
+HWND wordDiagWindow=nullptr,wordDiagText=nullptr;
 HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr,universal_event=nullptr;HWND layout_button=nullptr,word_button=nullptr,universal_button=nullptr,exclusions_window=nullptr,exclusions_edit=nullptr;HFONT font=nullptr,headingFont=nullptr;HBRUSH background=nullptr;
 // Shared DESIGN.md utility palette: matte neutral surfaces, one brass
 // action accent, no glow/gradient. Native controls keep keyboard focus.
@@ -31,7 +34,7 @@ void refresh(){
  SetWindowTextW(mode,cybtype::lite_mode()?L"Экономичный режим: вкл.":L"Умный режим: вкл.");
  if(tray){nid.uFlags=NIF_TIP;wcscpy_s(nid.szTip,on?L"CybType — разрешён":L"CybType — пауза");Shell_NotifyIconW(NIM_MODIFY,&nid);}
 }
-void flip(HWND hwnd){if(!cybtype::set_enabled(permit,!cybtype::enabled()))MessageBoxW(hwnd,L"Не удалось сохранить настройку.",L"CybType",MB_OK|MB_ICONERROR);refresh();}
+void flip(HWND hwnd){if(!cybtype::set_enabled(permit,!cybtype::enabled()))MessageBoxW(hwnd,L"Не удалось сохранить настройку.",L"CybType",MB_OK|MB_ICONERROR);if(!cybtype::enabled()&&wordDiagWindow)DestroyWindow(wordDiagWindow);refresh();}
 HWND add(HWND parent,const wchar_t* cls,const wchar_t* txt,DWORD style,int x,int y,int w,int h,UINT id=0){
  HWND c=CreateWindowExW(0,cls,txt,WS_CHILD|WS_VISIBLE|style,x,y,w,h,parent,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
  SendMessageW(c,WM_SETFONT,(font?reinterpret_cast<WPARAM>(font):reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT))),TRUE);return c;
@@ -207,6 +210,56 @@ void open_journal(HWND owner){
                     CW_USEDEFAULT,CW_USEDEFAULT,665,500,owner,nullptr,cls.hInstance,nullptr);
  if(journalWindow){ShowWindow(journalWindow,SW_SHOW);SetForegroundWindow(journalWindow);}
 }
+void refresh_word_diag(){
+ if(!wordDiagText)return;
+ cybtype::WordDiagSnapshot data{};
+ if(!wordDiag.snapshot(data)){SetWindowTextW(wordDiagText,L"Диагностика недоступна.");return;}
+ std::wstring report=L"Последний этап: ";
+ report+=data.last?cybtype::word_stage_label(static_cast<cybtype::WordStage>(data.last-1)):L"Нет событий Word. После включения режима заново выберите профиль CybType.";
+ report+=L"\r\n\r\nОтмеченные этапы (без текста и счётчиков):\r\n";
+ for(DWORD i=0;i<cybtype::WordStageCount;++i){
+   const auto stage=static_cast<cybtype::WordStage>(i);
+   if(data.flags&cybtype::stage_bit(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
+ }
+ SetWindowTextW(wordDiagText,report.c_str());
+}
+LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
+ switch(msg){
+ case WM_CREATE:{
+   if(!wordDiag.open()){MessageBoxW(hwnd,L"Не удалось открыть сеанс диагностики.",L"CybType",MB_OK|MB_ICONWARNING);return -1;}
+   add(hwnd,L"STATIC",L"Только пустой тестовый документ Word. Заново выберите профиль CybType через Win+Space, наберите ghbdtn и пробел, затем вернитесь сюда. Текст, клавиши и время не записываются.",0,16,12,615,75);
+   wordDiagText=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,16,92,615,265,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+   if(!wordDiagText){wordDiag.close();return -1;}
+   SendMessageW(wordDiagText,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+   add(hwnd,L"BUTTON",L"Сбросить этапы",BS_PUSHBUTTON,16,369,300,35,IdWordDiagReset);
+   add(hwnd,L"BUTTON",L"Закрыть диагностику",BS_PUSHBUTTON,331,369,300,35,IdWordDiagClose);
+   SetTimer(hwnd,1,500,nullptr);refresh_word_diag();return 0;
+ }
+ case WM_TIMER:
+   if(!cybtype::word_preview()||!cybtype::enabled()){DestroyWindow(hwnd);return 0;}
+   refresh_word_diag();return 0;
+ case WM_CTLCOLORSTATIC:
+   SetTextColor(reinterpret_cast<HDC>(wp),Ink);SetBkMode(reinterpret_cast<HDC>(wp),TRANSPARENT);
+   return reinterpret_cast<LRESULT>(background);
+ case WM_COMMAND:
+   if(LOWORD(wp)==IdWordDiagReset){wordDiag.reset();refresh_word_diag();return 0;}
+   if(LOWORD(wp)==IdWordDiagClose){DestroyWindow(hwnd);return 0;}
+   break;
+ case WM_CLOSE:DestroyWindow(hwnd);return 0;
+ case WM_DESTROY:KillTimer(hwnd,1);wordDiag.close();wordDiagWindow=wordDiagText=nullptr;return 0;
+ }
+ return DefWindowProcW(hwnd,msg,wp,lp);
+}
+void open_word_diag(HWND owner){
+ if(wordDiagWindow&&IsWindow(wordDiagWindow)){ShowWindow(wordDiagWindow,SW_SHOW);SetForegroundWindow(wordDiagWindow);return;}
+ if(!cybtype::word_preview()||!cybtype::enabled()){MessageBoxW(owner,L"Сначала разрешите помощник и включите пробный режим Word только для пустого тестового документа.",L"CybType",MB_OK|MB_ICONINFORMATION);return;}
+ if(MessageBoxW(owner,L"Запустить диагностику исключительно на тестовом документе Word? Отмечаются только этапы допуска и обработки, без текста, клавиш, счётчиков, времени и записи на диск. Закрытие окна прекращает диагностику.",L"CybType",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)!=IDYES)return;
+ WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=WordDiagWnd;cls.lpszClassName=L"CybTypeWordDiagnostic";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=background;
+ if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
+ wordDiagWindow=CreateWindowW(cls.lpszClassName,L"CybType — диагностика Word",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
+                    CW_USEDEFAULT,CW_USEDEFAULT,665,465,owner,nullptr,cls.hInstance,nullptr);
+ if(wordDiagWindow){ShowWindow(wordDiagWindow,SW_SHOW);SetForegroundWindow(wordDiagWindow);}
+}
 LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:{
@@ -222,7 +275,8 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    add(hwnd,L"BUTTON",L"Журнал и статистика",BS_OWNERDRAW,18,244,225,36,IdJournal);
    layout_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,252,244,225,36,IdLayout);
    EnableWindow(layout_button,layout_event!=nullptr&&instant_event!=nullptr);
-   word_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,292,459,36,IdWord);
+   word_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,292,225,36,IdWord);
+   add(hwnd,L"BUTTON",L"Диагностика Word",BS_OWNERDRAW,252,292,225,36,IdWordDiag);
    EnableWindow(word_button,word_event!=nullptr);
    universal_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,340,225,36,IdUniversal);
    EnableWindow(universal_button,universal_event!=nullptr);
@@ -253,6 +307,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    case IdMode:if(!cybtype::set_enabled(lite,!cybtype::lite_mode()))MessageBoxW(hwnd,L"Не удалось сменить режим.",L"CybType",MB_OK|MB_ICONERROR);refresh();break;
    case IdDictionary:open_dictionary(hwnd);break;
    case IdJournal:open_journal(hwnd);break;
+   case IdWordDiag:open_word_diag(hwnd);break;
    case IdExclusions:open_exclusions(hwnd);break;
    case IdUniversal:{
      const bool on=!cybtype::universal_mode();
@@ -262,8 +317,9 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    }
    case IdWord:{
      const bool on=!cybtype::word_preview();
-     if(on&&MessageBoxW(hwnd,L"Word ещё не проверен на настоящем редакторе. Только тестовые документы в изолированной среде. Не используйте рабочие документы. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
+     if(on&&MessageBoxW(hwnd,L"Word ещё не проверен на настоящем редакторе. Только тестовые документы в изолированной среде. Не используйте рабочие документы. После включения выберите обычную раскладку, затем профиль CybType заново. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
      if(!cybtype::set_enabled(word_event,on))MessageBoxW(hwnd,L"Настройка недоступна.",L"CybType",MB_OK|MB_ICONWARNING);
+     if(!on&&wordDiagWindow)DestroyWindow(wordDiagWindow);
      refresh();break;
    }
    case IdLayout:{
@@ -278,7 +334,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    case IdProbe:launch(hwnd,beside(L"CybTypeTsfProbe.exe"));break;
    case IdDashboard:launch(hwnd,beside(L"CybType.html"));break;
    case IdOpen:ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);refresh();break;
-   case IdExit:cybtype::set_enabled(permit,false);if(dictWindow)DestroyWindow(dictWindow);if(journalWindow)DestroyWindow(journalWindow);if(exclusions_window)DestroyWindow(exclusions_window);DestroyWindow(hwnd);break;
+   case IdExit:cybtype::set_enabled(permit,false);if(wordDiagWindow)DestroyWindow(wordDiagWindow);if(dictWindow)DestroyWindow(dictWindow);if(journalWindow)DestroyWindow(journalWindow);if(exclusions_window)DestroyWindow(exclusions_window);DestroyWindow(hwnd);break;
    }return 0;
  case TrayMsg:
    if(lp==WM_LBUTTONUP){ShowWindow(hwnd,SW_SHOW);SetForegroundWindow(hwnd);refresh();}
@@ -289,7 +345,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
      AppendMenuW(menu,MF_STRING,IdExit,L"Выход и пауза");SetForegroundWindow(hwnd);
      TrackPopupMenu(menu,TPM_BOTTOMALIGN|TPM_RIGHTBUTTON,pos.x,pos.y,0,hwnd,nullptr);DestroyMenu(menu);
    }return 0;
- case WM_CLOSE:if(tray){ShowWindow(hwnd,SW_HIDE);return 0;}cybtype::set_enabled(permit,false);DestroyWindow(hwnd);return 0;
+ case WM_CLOSE:if(wordDiagWindow)DestroyWindow(wordDiagWindow);if(tray){ShowWindow(hwnd,SW_HIDE);return 0;}cybtype::set_enabled(permit,false);DestroyWindow(hwnd);return 0;
  case WM_DESTROY:cybtype::set_enabled(permit,false);if(tray)Shell_NotifyIconW(NIM_DELETE,&nid);PostQuitMessage(0);return 0;
  }return DefWindowProcW(hwnd,msg,wp,lp);
 }

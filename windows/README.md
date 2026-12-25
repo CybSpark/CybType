@@ -54,10 +54,8 @@ The toggle cycles Off → Space → Enter → Off (session only). Space mode is 
 ## Word developer candidate
 
 The separate Word toggle is disabled by default, with a warning and explicit
-opt-in. A matching x64 desktop Word installation and actual disposable
-interactive acceptance are required; the hosted runner does not install Office.
-See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). Word instant Space switching and
-post-commit undo are not enabled.
+opt-in. The dual-architecture package includes x86 and x64 modules; an actual interactive acceptance test for the matching Word architecture is required. A real Word x86 check loaded the module but did not demonstrate correction. The optional **Диагностика Word** window shows only in-memory stage flags for the blank test document; closing it clears them. There is no text, key logging, counts, timestamp or disk storage. Eligibility gates and unknown/private scope pass-through remain unchanged.
+See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). Word instant Space switching and post-commit undo are not enabled.
 
 ## System-wide developer preview
 

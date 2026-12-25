@@ -7,6 +7,7 @@
 #include <string_view>
 #include "tsf_ids.hpp"
 #include "settings.hpp"
+#include "word_diagnostics.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -61,6 +62,34 @@ int wmain(int argc,wchar_t**argv){
      CloseHandle(lite);
      if(cybtype::lite_mode())rc=23;
    }
+   }
+ }
+ if(!rc){
+   // Test the production stage-only IPC. No typing, no third-party app.
+   HANDLE word=cybtype::create_word_event();
+   if(!word)rc=29;
+   else {
+     cybtype::WordDiagSession diag,duplicate;
+     cybtype::WordDiagSnapshot state{};
+     if(!diag.open()||duplicate.open()||!diag.snapshot(state)||state.flags||state.last)rc=30;
+     cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=31;
+     if(!rc&&!cybtype::set_enabled(word,true))rc=32;
+     cybtype::record_word_stage(cybtype::WordStage::Activation);
+     cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
+     cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
+     cybtype::record_word_stage(cybtype::WordStage::Count);
+     const DWORD expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing);
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::ScopeMissing)+1))rc=33;
+     diag.reset();
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
+     if(!rc&&!cybtype::set_enabled(word,false))rc=35;
+     cybtype::record_word_stage(cybtype::WordStage::Correction);
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=36;
+     diag.close();
+     if(!rc&&(diag.snapshot(state)||!duplicate.open()))rc=37;
+     duplicate.close();CloseHandle(word);
+     if(!rc)std::cout<<"PASS: Word diagnostic IPC is stage-only, opt-in, no counts, rejects duplicate owners, resets and closes.\n";
    }
  }
  // Explicit disposable CI fixture only: never overwrite existing state.

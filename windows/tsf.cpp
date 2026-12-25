@@ -22,6 +22,7 @@
 #include "settings.hpp"
 #include "journal.hpp"
 #include "diagnostics.hpp"
+#include "word_diagnostics.hpp"
 #include "personal_config.hpp"
 #include "suggestion_popup.hpp"
 
@@ -48,6 +49,15 @@ std::wstring process_basename(){
  if(!len||len>=MAX_PATH)return {};
  const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;return name;
 }
+// Stage telemetry is restricted to this process name and an explicitly opened
+// Word diagnostic session. It never grants any editing permission.
+void word_stage(cybtype::WordStage stage) noexcept {
+ try {
+   static const bool word_name=_wcsicmp(process_basename().c_str(),L"winword.exe")==0;
+   if(word_name)cybtype::record_word_stage(stage);
+ }catch(...){/* Diagnostics must never interfere with text service behavior. */}
+}
+using cybtype::WordStage;
 // A basename alone never confers trusted-editor status.
 std::wstring full_module_path(HMODULE handle){
  wchar_t path[MAX_PATH]{};DWORD len=GetModuleFileNameW(handle,path,MAX_PATH);
@@ -174,46 +184,46 @@ bool verified_classic_notepad(ITfContext* context){
 }
 bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::AppExclusionCache& exclusions){
  if(!context||!caret)return false;
- if(!cybtype::enabled()){tick(NoPermission);return false;}
- if(!allowed_process()||!exclusions.permits(process_basename())){tick(NoProcess);return false;}
+ if(!cybtype::enabled()){tick(NoPermission);word_stage(WordStage::PermissionDenied);return false;}
+ if(!allowed_process()||!exclusions.permits(process_basename())){tick(NoProcess);word_stage(WordStage::ProcessDenied);return false;}
  const auto basename=process_basename();
  const bool classic=known_process(basename)&&_wcsicmp(basename.c_str(),L"notepad.exe")==0&&verified_classic_notepad(context);
- if(word_process()){if(!verified_word_surface(context)){tick(NoFocus);return false;}}
+ if(word_process()){if(!verified_word_surface(context)){tick(NoFocus);word_stage(WordStage::SurfaceDenied);return false;}}
  else if(!classic&&!matching_surface(context)){tick(NoFocus);return false;}
- if(protected_window()){tick(NoFocus);return false;}
- if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);return false;}
- TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);return false;}
+ if(protected_window()){tick(NoFocus);word_stage(WordStage::Protected);return false;}
+ if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);word_stage(WordStage::Disabled);return false;}
+ TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);word_stage(WordStage::ReadOnly);return false;}
  // Unknown or absent input scope never enables correction. Only an explicit
  // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
  ComPtr<ITfReadOnlyProperty> property;
  HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
  if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL||propertyHr==E_FAIL||(propertyHr==S_OK&&!property)){tick(NoPropertyApi);
    if(classic){tick(ScopeOk);return true;}
-   tick(NoScope);return false;
+   tick(NoScope);word_stage(WordStage::ScopeMissing);return false;
  }
- if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);return false;}
+ if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);word_stage(WordStage::ScopeMissing);return false;}
  VARIANT value;VariantInit(&value);
  HRESULT hr=property->GetValue(ec,caret,&value);
  if((hr==S_OK||hr==S_FALSE||hr==E_FAIL)&&(value.vt==VT_EMPTY||value.vt==VT_NULL)){tick(PropertyEmpty);
    VariantClear(&value);
    if(classic){tick(ScopeOk);return true;}
-   tick(NoScope);return false;
+   tick(NoScope);word_stage(WordStage::ScopeMissing);return false;
  }
  ComPtr<ITfInputScope> scope;
  if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
  VariantClear(&value);
- if(!scope){tick(PropertyOther);tick(NoScope);return false;}
+ if(!scope){tick(PropertyOther);tick(NoScope);word_stage(WordStage::ScopeMissing);return false;}
  InputScope* scopes=nullptr;UINT count=0;
  hr=scope->GetInputScopes(&scopes,&count);
  const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_TEXT||(classic&&scopes[0]==IS_DEFAULT));
  if(scopes)CoTaskMemFree(scopes);
- if(ok)tick(ScopeOk);else tick(BadScope);return ok;
+ if(ok){tick(ScopeOk);word_stage(WordStage::ScopeAllowed);}else{tick(BadScope);word_stage(WordStage::ScopeOther);}return ok;
 }
 HRESULT get_caret(ITfContext* ctx,TfEditCookie ec,ComPtr<ITfRange>& caret){
  TF_SELECTION s{};ULONG n=0;HRESULT hr=ctx->GetSelection(ec,TF_DEFAULT_SELECTION,1,&s,&n);
- if(FAILED(hr)||n!=1||!s.range){if(s.range)s.range->Release();return E_FAIL;}
+ if(FAILED(hr)||n!=1||!s.range){if(s.range)s.range->Release();word_stage(WordStage::CaretDenied);return E_FAIL;}
  caret.Attach(s.range);BOOL empty=FALSE;
- if(FAILED(caret->IsEmpty(ec,&empty))||!empty)return S_FALSE;
+ if(FAILED(caret->IsEmpty(ec,&empty))||!empty){word_stage(WordStage::CaretDenied);return S_FALSE;}
  return S_OK;
 }
 HRESULT move_to_end(ITfContext* ctx,TfEditCookie ec,ITfRange* range){
@@ -391,7 +401,7 @@ HRESULT sync_session(ITfContext* ctx,TfClientId id,DWORD access,std::function<HR
  if(!ctx||id==TF_CLIENTID_NULL)return E_FAIL;
  auto* session=new(std::nothrow) EditSession(std::move(action));if(!session)return E_OUTOFMEMORY;
  HRESULT result=E_FAIL;HRESULT hr=ctx->RequestEditSession(id,session,TF_ES_SYNC|access,&result);
- session->disarm();session->Release();if(FAILED(hr)||FAILED(result))tick(EditDenied);return FAILED(hr)?hr:result;
+ session->disarm();session->Release();if(FAILED(hr)||FAILED(result)){tick(EditDenied);word_stage(WordStage::EditDenied);}return FAILED(hr)?hr:result;
 }
 class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink {
  std::atomic<ULONG> refs{1};
@@ -515,22 +525,22 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  HRESULT start(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t ch,bool& eaten){
    ComPtr<ITfContextComposition> cc;
-   if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf()))))return S_FALSE;
+   if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf())))){word_stage(WordStage::CompositionDenied);return S_FALSE;}
    ComPtr<ITfComposition> c;
-   if(FAILED(cc->StartComposition(ec,caret,static_cast<ITfCompositionSink*>(this),c.GetAddressOf()))||!c){tick(BeginRejected);return S_FALSE;}
+   if(FAILED(cc->StartComposition(ec,caret,static_cast<ITfCompositionSink*>(this),c.GetAddressOf()))||!c){tick(BeginRejected);word_stage(WordStage::CompositionDenied);return S_FALSE;}
    composition=c;owned_context=ctx;
    ComPtr<ITfRange> range;
    if(FAILED(c->GetRange(range.GetAddressOf()))||!range){finish(ec);return S_FALSE;}
    HRESULT hr=range->SetText(ec,0,&ch,1);
-   if(FAILED(hr)){tick(ChangeRejected);finish(ec);return S_FALSE;}
-   tick(Started);eaten=true;owned.assign(1,ch);undo_before.clear();sealed=false;
+   if(FAILED(hr)){tick(ChangeRejected);word_stage(WordStage::ChangeDenied);finish(ec);return S_FALSE;}
+   tick(Started);word_stage(WordStage::CompositionStarted);eaten=true;owned.assign(1,ch);undo_before.clear();sealed=false;
    ComPtr<ITfRange> updated;
    if(FAILED(c->GetRange(updated.GetAddressOf()))||!updated||FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
  HRESULT change(ITfContext* ctx,TfEditCookie ec,ITfRange* range,std::wstring next,bool& eaten){
    HRESULT hr=range->SetText(ec,0,next.c_str(),static_cast<LONG>(next.size()));
-   if(FAILED(hr)){tick(ChangeRejected);return S_FALSE;}
+   if(FAILED(hr)){tick(ChangeRejected);word_stage(WordStage::ChangeDenied);return S_FALSE;}
    tick(Changed);eaten=true;owned=std::move(next);
    ComPtr<ITfRange> updated;
    if(!composition||FAILED(composition->GetRange(updated.GetAddressOf()))||!updated||
@@ -546,6 +556,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }
    ComPtr<ITfRange> range;
    if(composition&&!check_owned(ctx,ec,caret.Get(),range)){
+     word_stage(WordStage::OwnedRangeDenied);
      if(same_context(ctx))finish(ec);else clear();
      return S_FALSE; // Never replace text after an unexpected edit or cursor move.
    }
@@ -567,7 +578,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }
    if(!undo_key(keyCode))committed.reset();
    const auto* dictionary=personal.refresh();
-   if(!dictionary){if(composition)finish(ec);return S_FALSE;}
+   if(!dictionary){word_stage(WordStage::ConfigDenied);if(composition)finish(ec);return S_FALSE;}
    if(keyCode!=VK_RETURN)pending_language=0;
    if(keyCode==VK_TAB){
      if(!composition||!popup.visible()||candidate.empty())return S_FALSE;
@@ -613,13 +624,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
    auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
-     tick(Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
+     tick(Boundary);word_stage(WordStage::Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
      if(corrected.text!=next){repaired=true;layout=corrected.layout_changed;undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;
    }
    const auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
    if(eaten&&repaired){
+     word_stage(WordStage::Correction);
      cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
      if(layout&&composition&&cybtype::auto_layout()){
        const auto transition=cybtype::layout_transition(undo_before,owned);
@@ -657,15 +669,15 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP_(ULONG) Release()override{auto n=--refs;if(!n)delete this;return n;}
  STDMETHODIMP Activate(ITfThreadMgr* tm,TfClientId id)override{return ActivateEx(tm,id,0);}
  STDMETHODIMP ActivateEx(ITfThreadMgr* tm,TfClientId id,DWORD flags)override{
-   tick(Activated);if(!tm||manager)return E_INVALIDARG;
+   tick(Activated);word_stage(WordStage::Activation);if(!tm||manager)return E_INVALIDARG;
    // Never install a key sink in secure/unknown process contexts.
-   if((flags&TF_TMAE_SECUREMODE)||!allowed_process())return S_OK;
+   if((flags&TF_TMAE_SECUREMODE)||!allowed_process()){word_stage(WordStage::ActivationDenied);return S_OK;}
    ComPtr<ITfKeystrokeMgr> keys;
-   HRESULT hr=tm->QueryInterface(IID_PPV_ARGS(keys.GetAddressOf()));if(FAILED(hr))return hr;
+   HRESULT hr=tm->QueryInterface(IID_PPV_ARGS(keys.GetAddressOf()));if(FAILED(hr)){word_stage(WordStage::SinkDenied);return hr;}
    manager=tm;cid=id;foreground=true;
    hr=keys->AdviseKeyEventSink(cid,static_cast<ITfKeyEventSink*>(this),TRUE);
-   if(FAILED(hr)){manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}else{
-     tick(SinkAdvised);
+   if(FAILED(hr)){word_stage(WordStage::SinkDenied);manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}else{
+     tick(SinkAdvised);word_stage(WordStage::SinkReady);
      if(transfer&&transfer->value.ready()&&GetFocus()==transfer->value.focus&&cybtype::instant_layout()){
        committed=std::move(transfer->value);transfer->adopted=true;tick(TransferAdopted);
      }
@@ -679,7 +691,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
-   tick(TestKey);if(!eaten)return E_POINTER;*eaten=FALSE;
+   tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(queued_key&&w!=queued_key){cancel_queued();if(shift_key(w))committed.reset();}
    if(shift_key(w)){
      const auto scan=shift_scan(l);
@@ -691,7 +703,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    reset_shift();
    if(!cybtype::instant_layout()||!committed.ready()||!ctx||ctx!=committed.ctx.Get()||GetFocus()!=committed.focus||
       (!undo_key(w)&&!(queued_key&&queued_repair&&w==VK_SPACE)&&w!=VK_CONTROL&&w!=VK_LCONTROL&&w!=VK_RCONTROL&&w!=VK_MENU&&w!=VK_LMENU&&w!=VK_RMENU))committed.reset();
-   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){pending_language=0;hide_suggestion();return S_OK;}
+   if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){if(!foreground||!ctx)word_stage(WordStage::SurfaceDenied);else if(!cybtype::enabled())word_stage(WordStage::PermissionDenied);pending_language=0;hide_suggestion();return S_OK;}
    if(w==VK_TAB&&(!popup.visible()||candidate.empty()||!same_context(ctx)||cybtype::lite_mode())){hide_suggestion();return S_OK;}
    const bool canUndoCommitted=undo_key(w)&&committed.ready()&&ctx==committed.ctx.Get();
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted)return S_OK;
@@ -701,7 +713,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    *eaten=hr==S_OK;if(!*eaten){pending_language=0;committed.reset();hide_suggestion();}return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
-   tick(KeyDown);if(!eaten)return E_POINTER;*eaten=FALSE;
+   tick(KeyDown);word_stage(WordStage::EditCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(shift_key(w)){
      const auto scan=shift_scan(l);
      if(!scan||shift_modified(scan)||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
