@@ -17,7 +17,11 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <input id=credential type=password><textarea id=privateNote data-sensitive></textarea>
 <textarea id=readonly readonly></textarea><textarea id=masked style="-webkit-text-security:disc"></textarea>
 <form><input type=password><textarea id=authnote></textarea></form>
-<div contenteditable=true id=rich>Sample</div>"""
+<div contenteditable=true id=rich><b>Sample</b></div>
+<div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
+<div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
+<div contenteditable=plaintext-only id=markedPlain><b>Keep formatting</b></div>
+<form><input type=password><div contenteditable=plaintext-only id=loginPlain style='min-height:40px'></div></form>"""
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
@@ -98,18 +102,52 @@ def main():
                     page.locator("#other").click();type_text("ghbdtn ");expect_value("#other","ghbdtn ")
                     page.locator("#main").click();page.locator("#main").fill("");type_text("ghbdtn ");expect_value("#main","ghbdtn ")
                     # Password, private, login form, readonly, masked and contenteditable rejected.
-                    for selector in ("#credential","#privateNote","#authnote","#readonly","#masked","#rich"):
+                    for selector in ("#credential","#privateNote","#authnote","#readonly","#masked","#rich","#privatePlain","#markedPlain","#loginPlain"):
                         page.locator(selector).click();action("!")
                     page.locator("#credential").fill("");type_text("ghbdtn ");expect_value("#credential","ghbdtn ")
                     # Dynamic sensitivity stops an armed field before any more processing.
                     prime();page.locator("#main").evaluate("(e)=>e.setAttribute('data-sensitive','')")
                     type_text("ghbdtn ");expect_value("#main","ghbdtn ")
                     page.locator("#main").evaluate("(e)=>e.removeAttribute('data-sensitive')")
+                    # Explicit plaintext-only editing host; preserve its text-node identity.
+                    plain=page.locator("#plain")
+                    def plain_value(value):
+                        assert plain.evaluate("(e)=>e.textContent.replace(/\\u00a0/g,' ')")==value
+                        assert plain.evaluate("(e)=>e.childNodes.length===1 && e.firstChild.nodeType===3")
+                    def prime_plain():
+                        plain.evaluate("(e)=>e.replaceChildren()")
+                        plain.click();action("ON")
+                    prime_plain();type_text("hello ghbdtn ")
+                    plain_value("hello привет ")
+                    page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
+                    plain_value("hello ghbdtn ")
+                    off();prime_plain();type_text("руддщ ")
+                    plain_value("hello ")
+                    page.keyboard.press("F8");plain_value("руддщ ")
+                    off();prime_plain();type_text("здра вствуйте ");plain_value("здравствуйте ")
+                    off();prime_plain();type_text("превет ");plain_value("привет ")
+                    off();plain.evaluate("(e)=>{e.textContent='previous ghbdtn';getSelection().collapse(e.firstChild,e.firstChild.length)}");action("ON");type_text(" ");plain_value("previous ghbdtn ")
+                    off();prime_plain();page.keyboard.insert_text("ghbdtn");type_text(" ");plain_value("ghbdtn ")
+                    off();prime_plain();type_text("const x= ghbdtn ");plain_value("const x= ghbdtn ")
+                    off();prime_plain();type_text("ghbdtn ")
+                    page.keyboard.press("ArrowLeft");page.keyboard.press("F8");plain_value("привет ")
+                    off();prime_plain();type_text("ghbdtn ")
+                    # Replacing an owned node with identical text makes undo stale.
+                    plain.evaluate("(e)=>{e.replaceChildren(document.createTextNode(e.textContent));getSelection().collapse(e.firstChild,e.firstChild.length)}")
+                    page.keyboard.press("F8");plain_value("привет ")
+                    off();prime_plain();type_text("ghbdtn ")
+                    # A newly inserted child must not be flattened or changed.
+                    plain.evaluate("(e)=>{const b=document.createElement('b');b.textContent='keep';e.append(b);getSelection().collapse(b.firstChild,4)}")
+                    page.keyboard.press("F8");assert plain.locator("b").inner_text()=="keep"
+                    assert plain.evaluate("(e)=>e.firstChild.data.replace(/\\u00a0/g,' ')")=="привет "
+                    action("!")
+                    assert page.locator("#rich b").inner_text()=="Sample"
+                    assert page.locator("#markedPlain b").inner_text()=="Keep formatting"
                     # After navigation default is off.
                     page.goto(url);page.locator("#main").click();type_text("ghbdtn ");expect_value("#main","ghbdtn ")
                     assert not errors,errors
                     assert all(req.startswith(url) for req in requests),requests
-                    print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, protected fields, navigation and no external page requests.")
+                    print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, plaintext-only editor including undo, protected/marked-up fields, navigation and no external page requests.")
                 finally:context.close()
         finally:server.shutdown();server.server_close()
 if __name__=="__main__":main()
