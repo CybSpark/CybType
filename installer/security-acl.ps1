@@ -18,11 +18,17 @@ try {
     # Windows PowerShell 5.1 / .NET Framework: use typed filesystem APIs,
     # not the provider's PSObject-wrapped ACL value.
     [int]$attributes = [int][System.IO.File]::GetAttributes([string]$path)
-    if(($attributes -band [int][IO.FileAttributes]::Directory) -eq 0 -or ($attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0){
-        Report 14 'not a normal directory'
+    $fileMode = $env:CYBTYPE_VERIFY_ACL_KIND -eq 'file'
+    $isDirectory = ($attributes -band [int][IO.FileAttributes]::Directory) -ne 0
+    if(($attributes -band [int][IO.FileAttributes]::ReparsePoint) -ne 0 -or ($fileMode -eq $isDirectory)){
+        Report 14 'unexpected filesystem object kind or reparse point'
     }
     [System.Security.AccessControl.AccessControlSections]$sections = [System.Security.AccessControl.AccessControlSections]::Owner -bor [System.Security.AccessControl.AccessControlSections]::Access
-    [System.Security.AccessControl.DirectorySecurity]$acl = [System.IO.Directory]::GetAccessControl([string]$path,$sections)
+    [System.Security.AccessControl.FileSystemSecurity]$acl = if($fileMode){
+        [System.IO.File]::GetAccessControl([string]$path,$sections)
+    }else{
+        [System.IO.Directory]::GetAccessControl([string]$path,$sections)
+    }
     # Select the single-string overload explicitly; a byte array passed by
     # PowerShell can be expanded/wrapped during multi-argument overload binding.
     [string]$sddl = $acl.GetSecurityDescriptorSddlForm($sections)

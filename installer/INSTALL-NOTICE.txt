@@ -9,6 +9,19 @@ change of the default input method. Start the control panel explicitly, then
 choose the CybType profile through Windows language settings / Win+Space.
 Enable individual experimental modes only after verifying them on a test PC.
 
+For an update from a distinct supported CI build: exit the control panel,
+switch to a standard keyboard and run the new verified installer. Setup
+recognizes only its exact protected previous installation, checks both registry
+views and the old uninstaller's ACL, then invokes its standard removal and
+waits for confirmation before installing into the new build directory. No
+separate removal or Windows restart is required for a successful update.
+Restart the editor to load the new module. The local personal rules and
+exclusions are preserved. This preview is a full small replacement package,
+not a binary delta or background downloader. If replacement setup fails after
+removal, the previous unsigned preview is not automatically restored;
+keep the verified previous installer available. Never disable UAC or system
+security policies.
+
 For removal: exit the control panel, switch to a standard keyboard, and close
 test editors first. The uninstaller removes only the owned COM registration
 and installed preview files; local personal rules and exclusions are preserved.
@@ -26,4 +39,4 @@ different build directory.
 Microsoft Word is an unverified, separately gated test candidate. Actual
 browser support varies by text field and its input scope.
 
-Security preview: rejects unsafe installation directory ownership/ACLs and existing registrations. Classic Notepad no longer switches profiles on Space; fresh scope is required before RichEdit committed-range access.
+Security preview: rejects unsafe installation directory ownership/ACLs and unverified or conflicting registrations. Classic Notepad no longer switches profiles on Space; fresh scope is required before RichEdit committed-range access.

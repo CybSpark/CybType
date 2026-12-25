@@ -2,7 +2,7 @@ name: Windows dual-architecture installer preview
 on:
   workflow_call:
   push:
-    branches: [main]
+    branches: [main, preview/one-step-update]
     paths:
       - 'windows/**'
       - 'rust-core/**'
@@ -15,7 +15,7 @@ permissions:
 jobs:
   installer:
     runs-on: windows-latest
-    timeout-minutes: 18
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:

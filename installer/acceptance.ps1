@@ -254,25 +254,56 @@ try {
     foreach($arch in 'x64','x86'){
         $locks += [System.IO.File]::Open((Join-Path $base "$arch\CybTypeTsf.dll"),[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
     }
-    Remove-Preview
-    foreach($arch in 'x64','x86'){
-        $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
-        if(!(Test-Path -LiteralPath $oldDll -PathType Leaf)){throw "Lock fixture did not retain $arch DLL."}
-    }
-    # Reusing the exact same build while old deletion is queued is forbidden.
+    Standard-Keyboard
+    # Same-build package must refuse while installed without unregistering.
     $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'same-build.log') + '"'))
-    if($rc -eq 0 -or (Read-Registration 'Registry64') -or (Read-Registration 'Registry32')){throw 'Same-build reinstall was not refused.'}
-    Write-Host 'PASS: same-build directory is not reused while old files remain.'
+    if($rc -eq 0){throw 'Same-build update was not refused.'}
+    Test-Registered
+    Write-Host 'PASS: same-build update refused with current registration intact.'
+    # Foreign x86 registration must not be removed by update.
+    $b=Open-Machine 'Registry32'
+    $k=$b.OpenSubKey("$key\InprocServer32",$true)
+    $prev=$k.GetValue('')
+    try{
+        $k.SetValue('','C:\CYBTYPE_SYNTHETIC_FOREIGN.dll')
+        $rc=Run-Process $NextSetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'foreign-upgrade.log') + '"'))
+        if($rc -eq 0 -or $k.GetValue('') -ne 'C:\CYBTYPE_SYNTHETIC_FOREIGN.dll' -or (Test-Path -LiteralPath $nextBase)){throw 'Foreign update fixture was not preserved.'}
+    }finally{$k.SetValue('',$prev);$k.Dispose();$b.Dispose()}
+    Test-Registered
+    Write-Host 'PASS: foreign registration blocks update without changing current installation.'
+    # Untrusted uninstaller ACL must fail closed even inside protected directory.
+    $uninstaller=Join-Path $oldBase 'unins000.exe'
+    $originalUninstallAcl=Get-Acl -LiteralPath $uninstaller
+    try{
+        $weak=Get-Acl -LiteralPath $uninstaller
+        $sid=[System.Security.Principal.SecurityIdentifier]::new('S-1-5-11')
+        $weak.AddAccessRule([System.Security.AccessControl.FileSystemAccessRule]::new($sid,'Modify','Allow'))
+        Set-Acl -LiteralPath $uninstaller -AclObject $weak
+        $rc=Run-Process $NextSetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'weak-upgrade.log') + '"'))
+        if($rc -eq 0 -or (Test-Path -LiteralPath $nextBase)){throw 'Weak uninstaller ACL did not stop upgrade.'}
+        if(!(Select-String -Quiet -SimpleMatch 'ACL verifier exit code: 12' (Join-Path $logs 'weak-upgrade.log'))){throw 'Updater did not reject synthetic untrusted-write uninstaller.'}
+    }finally{Set-Acl -LiteralPath $uninstaller -AclObject $originalUninstallAcl}
+    Test-Registered
+    Write-Host 'PASS: writable old uninstaller refused without removing current version.'
     if(Test-Path -LiteralPath $nextBase){throw 'Unexpected next-build directory.'}
     $base=$nextBase
-    Require-Exit $NextSetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'next-install.log') + '"'))
+    # In the real user flow run only the new installer, never a separate
+    # uninstaller. Both old modules remain locked throughout.
+    Require-Exit $NextSetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'next-install.log') + '"')) 180000
     $installed=$true
+    if(!(Select-String -Quiet -SimpleMatch 'Verified previous build removal completed.' (Join-Path $logs 'next-install.log'))){throw 'New installer did not verify prior removal.'}
     Test-Registered
     foreach($arch in 'x64','x86'){
         $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
         $newDll=Join-Path $base "$arch\CybTypeTsf.dll"
         if(!(Test-Path -LiteralPath $oldDll -PathType Leaf) -or !(Test-Path -LiteralPath $newDll -PathType Leaf) -or (Is-ScheduledDelete $newDll)){throw "New $arch path missing or queued for deletion."}
     }
+    # Reusing the exact old build while its files remain must refuse without
+    # replacing the new installation (preflight before removal).
+    $rc=Run-Process $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'locked-old-build.log') + '"'))
+    if($rc -eq 0){throw 'Locked old build directory was reused.'}
+    Test-Registered
+    Write-Host 'PASS: new installer automatically replaced old version without restart; locked old build cannot replace it.'
     # Verify the same exact user fixture survived both uninstallation and the
     # next installation, then remove only our synthetic bytes so the isolated
     # input probe can run (it intentionally requires empty personal settings).
