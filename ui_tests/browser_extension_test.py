@@ -226,9 +226,9 @@ def main():
                         assert page.evaluate("editor.getContents().ops.slice(0,2)")==[
                             {"attributes":{"bold":True},"insert":"Bold"},
                             {"attributes":{"italic":True},"insert":" Italic"}]
-                        assert page.locator(".ql-editor strong").inner_text()=="Bold"
-                        assert page.locator(".ql-editor em").inner_text().strip()=="Italic"
-                        print("QUILL 2.0.3: bounded new plain paragraph correction and F8/double Shift undo; document model and existing formatted runs preserved.")
+                        assert page.locator(".ql-editor > p:first-child strong").inner_text()=="Bold"
+                        assert page.locator(".ql-editor > p:first-child em").inner_text().strip()=="Italic"
+                        print("QUILL 2.0.3: RU/EN, typo, split-word, F8/double Shift and Ctrl+Z; document model and existing formatted runs preserved.")
                     else:
                         print("QUILL: SKIPPED (provide pinned CYBTYPE_QUILL_DIST)")
                     # Trix owns its own immutable document model and is deliberately passive.
