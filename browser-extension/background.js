@@ -2,8 +2,8 @@
 // No persistent host or tabs permission, storage, network, or text messages.
 const labels = {
   on: ['ON', 'CybType: active in the selected field only. Click to stop.'],
-  off: ['', 'CybType: select a plain-text editor, then click to enable'],
-  denied: ['!', 'CybType: only eligible plain-text editors can be enabled']
+  off: ['', 'CybType: select an eligible editor, then click to enable'],
+  denied: ['!', 'CybType: only eligible text fields and fresh Quill paragraphs can be enabled']
 };
 async function badge(tabId, state) {
   const [text,title] = labels[state] || labels.denied;

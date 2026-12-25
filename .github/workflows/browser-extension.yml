@@ -41,7 +41,23 @@ jobs:
                   assert member.isfile() and member.size<3_000_000
                   (out/name).write_bytes(archive.extractfile(member).read())
           PY
-      - run: CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" python ui_tests/browser_extension_test.py
+      - name: Fetch pinned Trix test fixture (no npm install or scripts)
+        run: |
+          curl --fail --silent --show-error --location --max-time 60 https://registry.npmjs.org/trix/-/trix-2.1.21.tgz -o "$RUNNER_TEMP/trix.tgz"
+          echo "a3a1e5710875c5927f2d1839f9a7cfbcd6c895e5a12c0e745c1f95a670fd21a04b1cb001780e3cf342147b3c5ee18645e3b570e767960d2fdf2cfd0c00c67564  $RUNNER_TEMP/trix.tgz" | sha512sum -c
+          python - <<'PY'
+          import os, tarfile
+          from pathlib import Path
+          root=Path(os.environ["RUNNER_TEMP"])
+          out=root/"trix-fixture"
+          out.mkdir()
+          with tarfile.open(root/"trix.tgz") as archive:
+              for name,path in {"trix.umd.min.js":"package/dist/trix.umd.min.js","trix.css":"package/dist/trix.css","LICENSE":"package/LICENSE"}.items():
+                  member=archive.getmember(path)
+                  assert member.isfile() and member.size<3_000_000
+                  (out/name).write_bytes(archive.extractfile(member).read())
+          PY
+      - run: CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
       - name: Package exact verified extension
         run: |
           mkdir -p package

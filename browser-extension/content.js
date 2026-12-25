@@ -100,7 +100,8 @@
       if(s.el instanceof HTMLTextAreaElement)s.el.setRangeText(after,start,start+before.length,'end');
       else{
         if(!v.node)return false;
-        const output=rawAfter??after.replace(/ $/,'\u00a0');
+        // Quill uses pre-wrap and its Delta retains NBSP as a different character.
+        const output=s.block?after:(rawAfter??after.replace(/ $/,'\u00a0'));
         if(output.length!==after.length||output.replace(/\u00a0/g,' ')!==after)return false;
         // Edit only the owned text node; Quill's mutation observer updates its
         // document model. Never touch markup, other blocks or formatted runs.

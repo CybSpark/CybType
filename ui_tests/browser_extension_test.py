@@ -31,12 +31,17 @@ window.editor=new Quill('#editor',{theme:'snow',modules:{toolbar:[['bold','itali
 window.editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);
 window.editor.history.clear();
 </script>"""
+TRIX_HTML=b"""<!doctype html><meta charset=utf-8><title>Trix synthetic document</title>
+<link rel=stylesheet href=/trix.css><script src=/trix.js></script>
+<input id=content type=hidden value="&lt;div&gt;&lt;strong&gt;Bold&lt;/strong&gt; &lt;em&gt;Italic&lt;/em&gt;&lt;/div&gt;">
+<trix-editor id=trix input=content></trix-editor>"""
 class Handler(BaseHTTPRequestHandler):
     assets={}
 
     def do_GET(self):
         if self.path=="/":data,mime=HTML,"text/html; charset=utf-8"
-        elif self.path=="/quill" and self.assets:data,mime=QUILL_HTML,"text/html; charset=utf-8"
+        elif self.path=="/quill" and "/quill.js" in self.assets:data,mime=QUILL_HTML,"text/html; charset=utf-8"
+        elif self.path=="/trix" and "/trix.js" in self.assets:data,mime=TRIX_HTML,"text/html; charset=utf-8"
         elif self.path in self.assets:data,mime=self.assets[self.path]
         elif self.path=="/favicon.ico":self.send_response(204);self.end_headers();return
         else:self.send_error(404);return
@@ -56,6 +61,14 @@ def main():
                 ("quill.js","/quill.js","text/javascript","f6157c72ac9b3f51cdead426335688a027b12405d9d6a4daadd38a676b2d7ff2"),
                 ("quill.snow.css","/quill.css","text/css","1c7948cd13aa92fac6390319bc1e5e461823da171519d3a768db56164f871636")]:
                 data=(Path(quill_dir)/name).read_bytes()
+                assert hashlib.sha256(data).hexdigest()==sha,name
+                Handler.assets[url]=(data,mime)
+        trix_dir=os.environ.get("CYBTYPE_TRIX_DIST")
+        if trix_dir:
+            for name,url,mime,sha in [
+                ("trix.umd.min.js","/trix.js","text/javascript","f434532bdda32122aa27c120ac5ca288d34795b6ae83b868e9babef5e6e14230"),
+                ("trix.css","/trix.css","text/css","7a35d25d0204a594f9f89a6fef18f74321ee2dae3970da3ac11e22c4305536ac")]:
+                data=(Path(trix_dir)/name).read_bytes()
                 assert hashlib.sha256(data).hexdigest()==sha,name
                 Handler.assets[url]=(data,mime)
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
@@ -174,12 +187,9 @@ def main():
                         page.goto(url+"quill");page.wait_for_function("window.editor?.root?.isContentEditable")
                         page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
                         page.wait_for_function("document.activeElement===editor.root")
-                        page.evaluate("""() => {window.trace=[];for(const k of ['beforeinput','input'])editor.root.addEventListener(k,e=>{const sel=getSelection();trace.push([k,e.inputType,e.data,sel.anchorNode?.nodeName,sel.anchorOffset,editor.root.lastElementChild.outerHTML]);},true)}""")
                         action("ON")
                         type_text("ghbdtn ")
-                        page.wait_for_timeout(250)
-                        print("SYNTHETIC QUILL TRACE:", page.evaluate("({trace, model:editor.getText(), html:editor.root.innerHTML, selection:[getSelection().anchorNode?.nodeName,getSelection().anchorOffset]})"),"badge",badge())
-                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'",timeout=3500)
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'")
                         page.keyboard.press("F8")
                         page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
                         assert page.evaluate("editor.getText()")=="Bold Italic\nghbdtn \n"
@@ -194,6 +204,15 @@ def main():
                         page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
                         page.wait_for_function("editor.getText()==='Bold Italic\\nздра вствуйте \\n'")
                         off()
+                        # Reverse layout and typo in another blank paragraph; Quill Delta
+                        # must contain ordinary spaces, not a visual NBSP substitute.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user');editor.history.clear()")
+                        action("ON");type_text("руддщ превет ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nhello привет \\n'")
+                        page.keyboard.press("Control+z")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\n\\n'")
+                        if badge()=="ON":off()
+                        else:assert badge()==""
                         # A fresh paragraph with formatting enabled must stay passive.
                         page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
                         action("ON")
@@ -202,6 +221,7 @@ def main():
                         assert page.evaluate("editor.getContents().ops.some(o=>o.insert==='ghbdtn ' && o.attributes?.bold===true)")
                         # Refuse populated plain paragraph and keep existing text.
                         page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
+                        if badge()=="ON":off()
                         action("!")
                         assert page.evaluate("editor.getContents().ops.slice(0,2)")==[
                             {"attributes":{"bold":True},"insert":"Bold"},
@@ -211,6 +231,26 @@ def main():
                         print("QUILL 2.0.3: bounded new plain paragraph correction and F8/double Shift undo; document model and existing formatted runs preserved.")
                     else:
                         print("QUILL: SKIPPED (provide pinned CYBTYPE_QUILL_DIST)")
+                    # Trix owns its own immutable document model and is deliberately passive.
+                    if trix_dir:
+                        page.goto(url+"trix")
+                        page.wait_for_function("document.querySelector('trix-editor')?.editor")
+                        editor=page.locator("trix-editor");editor.click()
+                        editor.evaluate("(e)=>{const end=e.editor.getDocument().getLength()-1;e.editor.setSelectedRange([end,end])}")
+                        page.keyboard.press("Enter")
+                        page.wait_for_function("document.activeElement===document.querySelector('trix-editor')")
+                        action("!")
+                        type_text("ghbdtn ")
+                        page.wait_for_function("document.querySelector('trix-editor').editor.getDocument().toString().includes('ghbdtn')")
+                        model=editor.evaluate("(e)=>e.editor.getDocument().toString().replace(/\\u00a0/g,' ')")
+                        assert model=="Bold Italic\nghbdtn \n",repr(model)
+                        page.keyboard.press("F8")
+                        assert editor.evaluate("(e)=>e.editor.getDocument().toString().replace(/\\u00a0/g,' ')")==model
+                        assert editor.locator("strong").first.inner_text().strip()=="Bold"
+                        assert editor.locator("em").first.inner_text().strip()=="Italic"
+                        print("TRIX 2.1.21: PASS_THROUGH_ONLY; document model and original formatting preserved.")
+                    else:
+                        print("TRIX: SKIPPED (provide pinned CYBTYPE_TRIX_DIST)")
                     assert not errors,errors
                     assert all(req.startswith(url) for req in requests),requests
                     print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, plaintext-only editor including undo, protected/marked-up fields, navigation and no external page requests.")

@@ -103,4 +103,4 @@ Actual v0.2.2 browser editor and isolated Windows control-panel captures from CI
 
 ## Separate browser extension candidate
 
-The optional [browser preview](browser-extension/README.md) is deliberately separate from native TSF. It uses temporary active-tab permission, a single explicitly selected ordinary textarea or simple plaintext-only editing host and the existing offline language engine. It does not change the OS input language or claim full Chrome/Edge/Word support. See its acceptance workflow and limitations before testing.
+The optional [browser preview](browser-extension/README.md) is deliberately separate from native TSF. It uses temporary active-tab permission, a single explicitly selected ordinary textarea or simple plaintext-only editing host or an initially blank ordinary paragraph in experimental Quill mode and the existing offline language engine. It does not change the OS input language or claim full Chrome/Edge/Word support. See its acceptance workflow and limitations before testing.
