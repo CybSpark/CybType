@@ -27,9 +27,10 @@ jobs:
         run: |
           $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
           if (!(Test-Path -LiteralPath $csc -PathType Leaf)) { throw 'Framework C# compiler not available' }
+          $source = (Resolve-Path -LiteralPath 'windows\WordCaretAcceptance.cs').Path
           foreach ($arch in @('x86', 'x64')) {
             $out = Join-Path $env:RUNNER_TEMP "WordCaretAcceptance-$arch.exe"
-            & $csc /nologo "/platform:$arch" "/out:$out" windows/WordCaretAcceptance.cs
+            & $csc /nologo "/platform:$arch" "/out:$out" "$source"
             if ($LASTEXITCODE -ne 0) { throw "fixture compile failed: $arch" }
             & $out
             if ($LASTEXITCODE -ne 3) { throw "isolation-consent refusal failed: $arch" }
