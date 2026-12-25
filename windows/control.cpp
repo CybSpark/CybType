@@ -317,7 +317,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    }
    case IdWord:{
      const bool on=!cybtype::word_preview();
-     if(on&&MessageBoxW(hwnd,L"Word ещё не проверен на настоящем редакторе. Только тестовые документы в изолированной среде. Не используйте рабочие документы. После включения выберите обычную раскладку, затем профиль CybType заново. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
+     if(on&&MessageBoxW(hwnd,L"Работа исправлений в Word ещё не подтверждена. Проверяются только обычные редактируемые области; остальные пропускаются. Только тестовые документы в изолированной среде. Не используйте рабочие документы. После включения выберите обычную раскладку, затем профиль CybType заново. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
      if(!cybtype::set_enabled(word_event,on))MessageBoxW(hwnd,L"Настройка недоступна.",L"CybType",MB_OK|MB_ICONWARNING);
      if(!on&&wordDiagWindow)DestroyWindow(wordDiagWindow);
      refresh();break;

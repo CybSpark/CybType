@@ -10,7 +10,7 @@ enum class WordStage : DWORD {
  EditCallback, PermissionDenied, ProcessDenied, SurfaceDenied, Protected,
  Disabled, ReadOnly, ScopeMissing, ScopeOther, ScopeAllowed,
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
- Correction, Boundary, Count
+ Correction, Boundary, WordMetadataAllowed, WordMetadataDenied, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount<31);
@@ -102,6 +102,8 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::CompositionStarted:return L"Композиция начата";
  case WordStage::Correction:return L"Исправление собственной композиции выполнено";
  case WordStage::Boundary:return L"Граница слова обработана";
+ case WordStage::WordMetadataAllowed:return L"Word подтвердил обычную редактируемую область документа";
+ case WordStage::WordMetadataDenied:return L"Модель документа Word не подтвердила безопасную область";
  default:return L"Нет наблюдения";
  }
 }

@@ -34,10 +34,10 @@ rem All C++ object and linker output paths remain isolated from the x64 build.
 pushd dist\x86 || exit /b 1
 cl %FLAGS% ..\..\rules.cpp ..\..\rules_test.cpp /Fe:rules_test.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% || goto :failed
 rules_test.exe || goto :failed
-cl %FLAGS% /LD ..\..\tsf.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeTsf.dll /link /MACHINE:X86 /DEF:..\..\tsf-x86.def "%RUSTLIB%" %RUST_SYSTEM% ole32.lib oleaut32.lib advapi32.lib user32.lib gdi32.lib shell32.lib uuid.lib || goto :failed
+cl %FLAGS% /LD ..\..\tsf.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeTsf.dll /link /MACHINE:X86 /DEF:..\..\tsf-x86.def "%RUSTLIB%" %RUST_SYSTEM% ole32.lib oleaut32.lib oleacc.lib advapi32.lib user32.lib gdi32.lib shell32.lib uuid.lib || goto :failed
 cl %FLAGS% ..\..\control.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeControl.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib /SUBSYSTEM:WINDOWS || goto :failed
 cl %FLAGS% ..\..\probe.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeTsfProbe.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% user32.lib shell32.lib ole32.lib uuid.lib advapi32.lib /SUBSYSTEM:WINDOWS || goto :failed
-cl %FLAGS% ..\..\com_smoke.cpp /Fe:com_smoke.exe /link /MACHINE:X86 ole32.lib uuid.lib advapi32.lib || goto :failed
+cl %FLAGS% ..\..\com_smoke.cpp /Fe:com_smoke.exe /link /MACHINE:X86 ole32.lib oleaut32.lib oleacc.lib uuid.lib advapi32.lib || goto :failed
 com_smoke.exe "%CD%\CybTypeTsf.dll" || goto :failed
 cl %FLAGS% ..\..\installer_check.cpp /Fe:installer_check.exe /link /MACHINE:X86 ole32.lib oleaut32.lib uuid.lib user32.lib || goto :failed
 popd

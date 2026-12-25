@@ -8,6 +8,7 @@
 #include "tsf_ids.hpp"
 #include "settings.hpp"
 #include "word_diagnostics.hpp"
+#include "word_scope_test.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -91,6 +92,34 @@ int wmain(int argc,wchar_t**argv){
      duplicate.close();CloseHandle(word);
      if(!rc)std::cout<<"PASS: Word diagnostic IPC is stage-only, opt-in, no counts, rejects duplicate owners, resets and closes.\n";
    }
+ }
+ if(!rc&&!cybtype::test::test_word_native_model())rc=44;
+ if(!rc){
+   std::cout<<"PASS: native metadata adapter property types, document identity and protected/unknown contexts verified with synthetic IDispatch.\n";
+   using cybtype::WordEvidence;using cybtype::word_evidence_allowed;
+   WordEvidence ok{};
+   if(word_evidence_allowed(ok))rc=38;
+   ok={true,true,true,true,true,true,true,true,true,true,true,true,true,0,0,0};
+   if(!word_evidence_allowed(ok))rc=39;
+   // Negate each positive proof; unknown or restrictive evidence must fail.
+   const std::initializer_list<bool WordEvidence::*> flags={
+     &WordEvidence::exact_window,&WordEvidence::same_document,&WordEvidence::writable,
+     &WordEvidence::ordinary_story,&WordEvidence::insertion_point,&WordEvidence::collapsed,
+     &WordEvidence::no_field_code,&WordEvidence::no_field_result,&WordEvidence::no_content_control,
+     &WordEvidence::no_protection,&WordEvidence::no_protected_view,&WordEvidence::not_final,
+     &WordEvidence::no_restricted_permission};
+   for(auto flag:flags){auto denied=ok;denied.*flag=false;if(word_evidence_allowed(denied))rc=40;}
+   for(auto count:{&WordEvidence::fields,&WordEvidence::form_fields,&WordEvidence::controls}){
+     auto denied=ok;denied.*count=1;if(word_evidence_allowed(denied))rc=41;
+     denied.*count=-1;if(word_evidence_allowed(denied))rc=42;
+   }
+   cybtype::WordProof empty,proof{reinterpret_cast<HWND>(static_cast<ULONG_PTR>(1)),reinterpret_cast<HWND>(static_cast<ULONG_PTR>(2)),&ok,GetTickCount64()};
+   if(empty.matches(proof.focused,proof.root,&ok)||!proof.matches(proof.focused,proof.root,&ok)||
+      proof.matches(nullptr,proof.root,&ok)||proof.matches(proof.focused,nullptr,&ok)||
+      proof.matches(proof.focused,proof.root,nullptr))rc=43;
+   auto expired=proof;expired.observed=GetTickCount64()+10000;
+   if(expired.matches(proof.focused,proof.root,&ok))rc=45;
+   if(!rc)std::cout<<"PASS: Word alternate scope policy rejects every missing/protected flag, form/field/control, and stale focus/context.\n";
  }
  // Explicit disposable CI fixture only: never overwrite existing state.
  if(!rc&&argc==3&&std::wstring_view(argv[2])==L"--conflict"){

@@ -13,9 +13,16 @@ explicit opt-in each session. If the CybType profile was already active in Word
 while disabled, select a standard profile and reselect CybType after enabling.
 The candidate permits only the known Word executable, the visible focused
 same-thread _WwG document surface of an OpusApp window, and an exact TSF
-document view HWND with explicit ordinary input scope. Unknown/absent scope,
-other windows, read-only/disabled/secure fields and changed caret are rejected.
-No special Word object-model edits or surrounding-text extraction are used;
+document view HWND. Explicit nonordinary or malformed scope is always rejected.
+The alternate Word adapter is attempted only when the TSF precheck confirms
+the other gates and an ordinary or recognized missing InputScope. A fixed
+read-only NativeOM property query must independently prove a matching main
+story insertion point in a writable, non-final, unrestricted, unprotected
+document with no fields, form fields or content controls, and no Protected
+View windows. Unknown, contradictory, slow or missing evidence fails closed.
+The query runs outside the TSF edit lock, is not cached between callbacks,
+and must match the same focus, root, and context at the subsequent edit lock.
+No Word object-model edits, document enumeration, filenames, or text extraction are used;
 only own composition. Enter commits the composition and may switch the profile.
 Immediate post-commit Space/F8 is not implemented for Word.
 
@@ -27,14 +34,18 @@ then reselect a regular keyboard followed by a CybType profile in Word.
 Type `ghbdtn ` physically and return to the diagnostic window. The panel
 shows a fixed set of reached stages and the latest stage, not counts. It
 does not retain characters, key codes, window names, document paths, time,
-or files, and does not change any eligibility rule. Unknown/absent scope
-continues to fail closed. Closing the window, pausing the assistant or
+or files, and does not change any eligibility rule. Absent scope without independent
+positive evidence continues to fail closed. Closing the window, pausing the assistant or
 turning off Word preview ends the diagnostic. No external service is used.
 
 A real Windows 10 / Word 16.0.5569.1000 x86 manual check confirmed installation
 and x86 module loading but **no correction** for synthetic text. The exact TSF
-rejection was not observed. Diagnostic output is needed before proposing a
-narrow compatibility fix; do not broaden unknown or protected fields.
+rejection was confirmed as missing InputScope in a later isolated test.
+A read-only NativeOM probe distinguished the ordinary blank document from
+synthetic protected documents, form field codes/results and content controls.
+This does not demonstrate editing through the new adapter. Synthetic IDispatch
+and policy tests validate the fixed metadata query; actual Word input latency,
+composition and all negative cases still require interactive acceptance.
 
 ## Manual acceptance (synthetic text only)
 
@@ -57,7 +68,9 @@ narrow compatibility fix; do not broaden unknown or protected fields.
    undo/redo and normal typing when paused.
 4. Test synthetic protected/read-only document and unrelated dialog/search/
    password fields (no real secrets). Ensure they pass through; no correction,
-   no profile switch and no journal event. Unknown scope must also pass through.
+   no profile switch and no journal event. Also test synthetic content controls,
+   field code/result, non-main story and missing/contradictory NativeOM values.
+   Unknown scope without positive Word-document evidence must pass through.
 5. Exit/pause the panel, choose standard keyboard, unregister preview and
    confirm normal input. Delete only the temporary synthetic document.
    Record Word/Windows versions, bitness, field/scope behavior and exact

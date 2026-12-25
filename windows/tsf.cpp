@@ -23,6 +23,7 @@
 #include "journal.hpp"
 #include "diagnostics.hpp"
 #include "word_diagnostics.hpp"
+#include "word_scope.hpp"
 #include "personal_config.hpp"
 #include "suggestion_popup.hpp"
 
@@ -107,9 +108,9 @@ bool matching_surface(ITfContext* context){
  const bool standard=GetClassNameW(focus,cls,64)&&(_wcsicmp(cls,L"Edit")==0||_wcsnicmp(cls,L"RichEdit",8)==0);
  return standard&&IsChild(document,focus)&&GetAncestor(document,GA_ROOT)==root;
 }
-// Unverified desktop Word candidate: precise document surface only.
-// Never treat absent InputScope as ordinary Word text. No object model,
-// document enumeration, global hooks or Word-specific text extraction.
+// Precise desktop Word candidate surface only. Missing InputScope alone
+// never grants access; only an independently verified, current document
+// insertion point may supply alternate positive evidence.
 bool verified_word_surface(ITfContext* context){
  if(!context||!cybtype::word_preview()||!word_process())return false;
  HWND focus=GetFocus(),root=GetForegroundWindow();wchar_t fc[64]{},rc[64]{};
@@ -182,8 +183,10 @@ bool verified_classic_notepad(ITfContext* context){
  if(FAILED(context->GetActiveView(view.GetAddressOf()))||!view||FAILED(view->GetWnd(&document))){tick(ClassicView);return false;}
  if(document==focus||document==root){tick(ClassicOk);return true;}tick(ClassicView);return false;
 }
-bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::AppExclusionCache& exclusions){
- if(!context||!caret)return false;
+bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::AppExclusionCache& exclusions,
+                   const cybtype::WordProof* proof=nullptr,bool* needs_word_proof=nullptr){
+ if(needs_word_proof)*needs_word_proof=false;
+ if(!context||!caret||cybtype::word_metadata_busy)return false;
  if(!cybtype::enabled()){tick(NoPermission);word_stage(WordStage::PermissionDenied);return false;}
  if(!allowed_process()||!exclusions.permits(process_basename())){tick(NoProcess);word_stage(WordStage::ProcessDenied);return false;}
  const auto basename=process_basename();
@@ -193,13 +196,25 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  if(protected_window()){tick(NoFocus);word_stage(WordStage::Protected);return false;}
  if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);word_stage(WordStage::Disabled);return false;}
  TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);word_stage(WordStage::ReadOnly);return false;}
- // Unknown or absent input scope never enables correction. Only an explicit
- // ordinary-text scope is accepted; passwords, PIN, URL, email etc pass through.
+ // Word requires native ordinary-document evidence even with IS_TEXT.
+ // Missing InputScope alone never grants access; the native object model
+ // may supply positive evidence from this very callback and focus/context.
+ // Explicit private, other, malformed, or unrecognized scopes never fall back.
+ const auto word_document_scope=[&](bool missing){
+   if(word_process()){
+     if(proof&&proof->matches(GetFocus(),GetForegroundWindow(),context)){
+       tick(ScopeOk);word_stage(WordStage::WordMetadataAllowed);return true;
+     }
+     if(needs_word_proof)*needs_word_proof=true;
+   }
+   tick(NoScope);if(missing)word_stage(WordStage::ScopeMissing);return false;
+ };
  ComPtr<ITfReadOnlyProperty> property;
  HRESULT propertyHr=context->GetAppProperty(GUID_PROP_INPUTSCOPE,property.GetAddressOf());
  if(propertyHr==S_FALSE||propertyHr==E_NOTIMPL||propertyHr==E_FAIL||(propertyHr==S_OK&&!property)){tick(NoPropertyApi);
    if(classic){tick(ScopeOk);return true;}
-   tick(NoScope);word_stage(WordStage::ScopeMissing);return false;
+   if(word_process()&&property){tick(PropertyOther);word_stage(WordStage::ScopeOther);return false;}
+   return word_document_scope(true);
  }
  if(propertyHr!=S_OK||!property){tick(PropertyOther);tick(NoScope);word_stage(WordStage::ScopeMissing);return false;}
  VARIANT value;VariantInit(&value);
@@ -207,7 +222,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  if((hr==S_OK||hr==S_FALSE||hr==E_FAIL)&&(value.vt==VT_EMPTY||value.vt==VT_NULL)){tick(PropertyEmpty);
    VariantClear(&value);
    if(classic){tick(ScopeOk);return true;}
-   tick(NoScope);word_stage(WordStage::ScopeMissing);return false;
+   return word_document_scope(true);
  }
  ComPtr<ITfInputScope> scope;
  if(SUCCEEDED(hr)&&value.vt==VT_UNKNOWN&&value.punkVal)value.punkVal->QueryInterface(IID_PPV_ARGS(scope.GetAddressOf()));
@@ -217,6 +232,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  hr=scope->GetInputScopes(&scopes,&count);
  const bool ok=SUCCEEDED(hr)&&scopes&&count==1&&(scopes[0]==IS_TEXT||(classic&&scopes[0]==IS_DEFAULT));
  if(scopes)CoTaskMemFree(scopes);
+ if(ok&&word_process())return word_document_scope(false);
  if(ok){tick(ScopeOk);word_stage(WordStage::ScopeAllowed);}else{tick(BadScope);word_stage(WordStage::ScopeOther);}return ok;
 }
 HRESULT get_caret(ITfContext* ctx,TfEditCookie ec,ComPtr<ITfRange>& caret){
@@ -419,10 +435,36 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      ((composition&&same_context(ctx)&&!undo_before.empty())||
       (cybtype::instant_layout()&&committed.ready()&&ctx==committed.ctx.Get()&&GetFocus()==committed.focus));
  }
+ HRESULT read_scope(ITfContext* ctx,const cybtype::WordProof* proof=nullptr,bool* missing=nullptr){
+   return sync_session(ctx,cid,TF_ES_READ,[this,ctx,proof,missing](TfEditCookie ec){
+     ComPtr<ITfRange> caret;
+     return get_caret(ctx,ec,caret)==S_OK&&scope_allowed(ctx,ec,caret.Get(),exclusions,proof,missing)?S_OK:S_FALSE;
+   });
+ }
+ cybtype::WordProof fresh_word_proof(ITfContext* ctx){
+   // No Word automation unless a prior TSF read confirmed all ordinary
+   // permission/surface/caret conditions and a recognized ordinary/missing scope.
+   if(!word_process()||!ctx||!foreground||!cybtype::enabled()||
+      !verified_word_surface(ctx)||!exclusions.permits(process_basename()))return {};
+   auto proof=cybtype::word_probe(GetFocus(),GetForegroundWindow(),ctx);
+   if(!proof.focused)word_stage(WordStage::WordMetadataDenied);
+   return proof;
+ }
+ bool read_scope_allowed(ITfContext* ctx){
+   bool missing=false;const auto first=read_scope(ctx,nullptr,&missing);
+   if(first==S_OK)return true;
+   if(first!=S_FALSE||!missing)return false;
+   const auto proof=fresh_word_proof(ctx);
+   return proof.focused&&read_scope(ctx,&proof)==S_OK;
+ }
+ cybtype::WordProof proof_before_edit(ITfContext* ctx){
+   if(!word_process())return {};
+   bool missing=false;
+   if(read_scope(ctx,nullptr,&missing)!=S_FALSE||!missing)return {};
+   return fresh_word_proof(ctx);
+ }
  bool shift_scope(ITfContext* ctx){
-   return shift_undo_available(ctx)&&sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){
-     ComPtr<ITfRange> caret;return get_caret(ctx,ec,caret)==S_OK&&scope_allowed(ctx,ec,caret.Get(),exclusions)?S_OK:S_FALSE;
-   })==S_OK;
+   return shift_undo_available(ctx)&&read_scope_allowed(ctx);
  }
  // The corresponding release event is observed only for a Space/F8
  // that CybType already handled. This avoids changing the layout while
@@ -547,9 +589,9 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
       FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
- HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff,CommittedUndo& native_undo){
+ HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff,CommittedUndo& native_undo,const cybtype::WordProof* proof){
    ComPtr<ITfRange> caret;
-   if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions)){
+   if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof)){
      committed.reset();
      if(same_context(ctx)&&composition)finish(ec);
      return S_FALSE;
@@ -692,6 +734,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(cybtype::word_metadata_busy)return S_OK;
    if(queued_key&&w!=queued_key){cancel_queued();if(shift_key(w))committed.reset();}
    if(shift_key(w)){
      const auto scan=shift_scan(l);
@@ -709,11 +752,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted)return S_OK;
    if(undo_key(w)&&undo_before.empty()&&!canUndoCommitted)return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
-   auto hr=sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get(),exclusions)?S_OK:S_FALSE;});
-   *eaten=hr==S_OK;if(!*eaten){pending_language=0;committed.reset();hide_suggestion();}return S_OK;
+   *eaten=read_scope_allowed(ctx)?TRUE:FALSE;if(!*eaten){pending_language=0;committed.reset();hide_suggestion();}return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);word_stage(WordStage::EditCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(cybtype::word_metadata_busy)return S_OK;
    if(shift_key(w)){
      const auto scan=shift_scan(l);
      if(!scan||shift_modified(scan)||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
@@ -725,8 +768,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!foreground||!ctx||!eligible_key(w))return S_OK;
    cancel_queued();
    bool handled=false;LANGID switch_after=0;HWND original_focus=GetFocus();CommittedUndo handoff,native_undo;
+   // Any Word native-model query occurs before (not during) the TSF edit lock.
+   const auto proof=proof_before_edit(ctx);
    // A synchronous edit session is required: refuse locks we cannot obtain now.
-   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff,&native_undo](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff,native_undo);});
+   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff,&native_undo,&proof](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff,native_undo,&proof);});
    // The fallback is outside the TSF lock, after the current normal scope
    // was positively verified in the edit callback. It only uses the
    // same control, recorded absolute caret and exact original word.
@@ -741,13 +786,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    }else if(switch_after&&undo_key(w)&&foreground&&original_focus==GetFocus()&&manager){
      queue_transition(ctx,switch_after,original_focus,w,false);
    }else if(switch_after&&w==VK_RETURN&&foreground&&original_focus==GetFocus()&&manager&&
-     sync_session(ctx,cid,TF_ES_READ,[this,ctx](TfEditCookie ec){ComPtr<ITfRange> c;return get_caret(ctx,ec,c)==S_OK&&scope_allowed(ctx,ec,c.Get(),exclusions)?S_OK:S_FALSE;})==S_OK){
+     read_scope_allowed(ctx)){
        AddRef();switch_on_commit(switch_after,original_focus);Release();
    }
    return S_OK;
  }
  STDMETHODIMP OnTestKeyUp(ITfContext* ctx,WPARAM w,LPARAM,BOOL* e)override{
    if(!e)return E_POINTER;*e=FALSE;
+   if(cybtype::word_metadata_busy)return S_OK;
    if(shift_key(w)){
      if(shift_context.Get()==ctx&&shift_focus==GetFocus()&&shift_taps.pressed()&&shift_undo_available(ctx))*e=TRUE;
      else reset_shift();
@@ -757,6 +803,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnKeyUp(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* e)override{
    if(!e)return E_POINTER;*e=FALSE;
+   if(cybtype::word_metadata_busy)return S_OK;
    if(shift_key(w)){
      if(shift_context.Get()!=ctx||shift_focus!=GetFocus()||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
      const auto scan=shift_scan(l);
