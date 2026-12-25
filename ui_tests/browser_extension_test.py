@@ -239,6 +239,10 @@ def main():
                         editor.evaluate("(e)=>{const end=e.editor.getDocument().getLength()-1;e.editor.setSelectedRange([end,end])}")
                         page.keyboard.press("Enter")
                         page.wait_for_function("document.activeElement===document.querySelector('trix-editor')")
+                        # Trix may keep italic active across Enter. Preserve its own
+                        # immutable document slice rather than assume a DOM run ends there.
+                        prefix=editor.evaluate("(e)=>JSON.stringify(e.editor.getDocument().getDocumentAtRange([0,11]))")
+                        assert editor.evaluate("(e)=>e.editor.getDocument().getBlocks()[0].text.getAttributesAtPosition(1).bold===true && e.editor.getDocument().getBlocks()[0].text.getAttributesAtPosition(8).italic===true")
                         action("!")
                         type_text("ghbdtn ")
                         page.wait_for_function("document.querySelector('trix-editor').editor.getDocument().toString().includes('ghbdtn')")
@@ -246,8 +250,10 @@ def main():
                         assert model=="Bold Italic\nghbdtn \n",repr(model)
                         page.keyboard.press("F8")
                         assert editor.evaluate("(e)=>e.editor.getDocument().toString().replace(/\\u00a0/g,' ')")==model
-                        assert editor.locator("strong").first.inner_text().strip()=="Bold"
-                        assert editor.locator("em").first.inner_text().strip()=="Italic"
+                        assert editor.evaluate("(e)=>JSON.stringify(e.editor.getDocument().getDocumentAtRange([0,11]))")==prefix
+                        assert editor.evaluate("(e)=>e.editor.getDocument().getBlocks()[0].text.getAttributesAtPosition(1).bold===true && e.editor.getDocument().getBlocks()[0].text.getAttributesAtPosition(8).italic===true")
+                        assert editor.locator("strong").first.inner_text().strip().startswith("Bold")
+                        assert editor.locator("em").first.inner_text().strip().startswith("Italic")
                         print("TRIX 2.1.21: PASS_THROUGH_ONLY; document model and original formatting preserved.")
                     else:
                         print("TRIX: SKIPPED (provide pinned CYBTYPE_TRIX_DIST)")
