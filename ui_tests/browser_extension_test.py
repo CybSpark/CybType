@@ -6,6 +6,8 @@ import tempfile
 import threading
 import json
 import importlib.util
+import os
+import hashlib
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright,expect
 
@@ -22,10 +24,24 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
 <div contenteditable=plaintext-only id=markedPlain><b>Keep formatting</b></div>
 <form><input type=password><div contenteditable=plaintext-only id=loginPlain style='min-height:40px'></div></form>"""
+QUILL_HTML=b"""<!doctype html><meta charset=utf-8><title>Quill synthetic document</title>
+<link rel=stylesheet href=/quill.css><div id=editor></div>
+<script src=/quill.js></script><script>
+window.editor=new Quill('#editor',{theme:'snow',modules:{toolbar:[['bold','italic']]}});
+window.editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);
+window.editor.history.clear();
+</script>"""
 class Handler(BaseHTTPRequestHandler):
+    assets={}
+
     def do_GET(self):
-        self.send_response(200);self.send_header("Content-Type","text/html; charset=utf-8")
-        self.send_header("Content-Length",str(len(HTML)));self.end_headers();self.wfile.write(HTML)
+        if self.path=="/":data,mime=HTML,"text/html; charset=utf-8"
+        elif self.path=="/quill" and self.assets:data,mime=QUILL_HTML,"text/html; charset=utf-8"
+        elif self.path in self.assets:data,mime=self.assets[self.path]
+        elif self.path=="/favicon.ico":self.send_response(204);self.end_headers();return
+        else:self.send_error(404);return
+        self.send_response(200);self.send_header("Content-Type",mime)
+        self.send_header("Content-Length",str(len(data)));self.end_headers();self.wfile.write(data)
     def log_message(self,*a):pass
 
 def main():
@@ -34,6 +50,14 @@ def main():
         manifest=json.loads((ext/"manifest.json").read_text())
         assert set(manifest["permissions"])=={"activeTab","scripting"}
         assert "host_permissions" not in manifest and "content_scripts" not in manifest
+        quill_dir=os.environ.get("CYBTYPE_QUILL_DIST")
+        if quill_dir:
+            for name,url,mime,sha in [
+                ("quill.js","/quill.js","text/javascript","f6157c72ac9b3f51cdead426335688a027b12405d9d6a4daadd38a676b2d7ff2"),
+                ("quill.snow.css","/quill.css","text/css","1c7948cd13aa92fac6390319bc1e5e461823da171519d3a768db56164f871636")]:
+                data=(Path(quill_dir)/name).read_bytes()
+                assert hashlib.sha256(data).hexdigest()==sha,name
+                Handler.assets[url]=(data,mime)
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         url=f"http://127.0.0.1:{server.server_port}/"
@@ -145,6 +169,24 @@ def main():
                     assert page.locator("#markedPlain b").inner_text()=="Keep formatting"
                     # After navigation default is off.
                     page.goto(url);page.locator("#main").click();type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    # A real model-based rich text editor, loaded from pinned loopback assets.
+                    if quill_dir:
+                        page.goto(url+"quill");page.wait_for_function("window.editor?.root?.isContentEditable")
+                        page.evaluate("editor.setSelection(editor.getLength()-1,0,'user')")
+                        page.wait_for_function("document.activeElement===editor.root")
+                        action("!")
+                        type_text("ghbdtn ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
+                        page.keyboard.press("F8")
+                        assert page.evaluate("editor.getText()")=="Bold Italic\nghbdtn \n"
+                        assert page.evaluate("editor.getContents().ops.slice(0,2)")==[
+                            {"attributes":{"bold":True},"insert":"Bold"},
+                            {"attributes":{"italic":True},"insert":" Italic"}]
+                        assert page.locator(".ql-editor strong").inner_text()=="Bold"
+                        assert page.locator(".ql-editor em").inner_text().strip()=="Italic"
+                        print("QUILL 2.0.3: PASS_THROUGH_ONLY; text model and formatted runs preserved, no auto-correction.")
+                    else:
+                        print("QUILL: SKIPPED (provide pinned CYBTYPE_QUILL_DIST)")
                     assert not errors,errors
                     assert all(req.startswith(url) for req in requests),requests
                     print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, plaintext-only editor including undo, protected/marked-up fields, navigation and no external page requests.")
