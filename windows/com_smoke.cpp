@@ -9,6 +9,7 @@
 #include "settings.hpp"
 #include "word_diagnostics.hpp"
 #include "word_scope_test.hpp"
+#include "word_idle_task.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -80,9 +81,10 @@ int wmain(int argc,wchar_t**argv){
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::EditLockDenied);
+     cybtype::record_word_stage(cybtype::WordStage::WordIdleProbeAllowed);
      cybtype::record_word_stage(cybtype::WordStage::Count);
-     const DWORD expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied);
-     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::EditLockDenied)+1))rc=33;
+     const ULONGLONG expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied)|cybtype::stage_bit(cybtype::WordStage::WordIdleProbeAllowed);
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::WordIdleProbeAllowed)+1))rc=33;
      diag.reset();
      if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
      if(!rc&&!cybtype::set_enabled(word,false))rc=35;
@@ -93,6 +95,21 @@ int wmain(int argc,wchar_t**argv){
      duplicate.close();CloseHandle(word);
      if(!rc)std::cout<<"PASS: Word diagnostic IPC is stage-only, opt-in, no counts, rejects duplicate owners, resets and closes.\n";
    }
+ }
+ if(!rc){
+   cybtype::WordIdleTask idle;
+   unsigned calls=0;
+   auto pump=[](){MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}};
+   auto* owner=GetModuleHandleW(nullptr);
+   unsigned cancelled=0;
+   if(!idle.post(owner,[&](){++cancelled;})||calls||cancelled||idle.post(owner,[&](){++calls;}))rc=50;
+   idle.cancel();
+   if(!rc&&(!idle.post(owner,[&](){++calls;})||calls))rc=51;
+   // Old posted message is still queued; it cannot dispatch the new task.
+   pump();if(!rc&&(calls!=1||cancelled))rc=52;
+   if(!rc&&!idle.post(owner,[&](){++cancelled;}))rc=53;
+   idle.destroy();pump();if(!rc&&(calls!=1||cancelled))rc=54;
+   if(!rc)std::cout<<"PASS: one-shot Word UI-thread warmup defers work, refuses duplicate, cancels cleanly.\n";
  }
  if(!rc&&!cybtype::test::test_word_native_model())rc=44;
  if(!rc){

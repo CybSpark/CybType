@@ -94,3 +94,21 @@ unavailable NativeOM interface, inconsistent window/document identity,
 unsupported or restrictive metadata, and stale focus/elapsed proof. These
 are ephemeral flags, not text, raw error messages, document names, or timings.
 They do not change the protected-document policy or claim Word compatibility.
+
+## Cold NativeOM initialization
+
+On the isolated Word x86 test PC, three read-only cross-process full
+metadata probes took 123–157 ms on their first run (over the 100 ms policy
+budget), followed by fifteen 30–51 ms warm runs. These are external
+measurements in background synthetic documents, not in-process TSF timings.
+The window/document identities and property types were valid. This suggests
+cold initialization is a possible contributor, not the established cause.
+
+After a stale/native-object failure, a single nonactivating message-only
+window task may retry metadata on Word's UI thread outside the keystroke
+callback. It first rechecks exact focus, active TSF context, preview consent,
+exclusions and all ordinary TSF gates; its result is discarded and the
+next key still requires a completely fresh proof. No document text, keys,
+or previous proof is cached, and no document action is performed by this
+task. It is cancelled on context/focus change or deactivation. Diagnostics
+can distinguish whether native metadata was accessible outside key handling.

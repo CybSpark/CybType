@@ -24,6 +24,7 @@
 #include "diagnostics.hpp"
 #include "word_diagnostics.hpp"
 #include "word_scope.hpp"
+#include "word_idle_task.hpp"
 #include "personal_config.hpp"
 #include "suggestion_popup.hpp"
 
@@ -447,6 +448,44 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      return get_caret(ctx,ec,caret)==S_OK&&scope_allowed(ctx,ec,caret.Get(),exclusions,proof,missing)?S_OK:S_FALSE;
    });
  }
+ // A one-shot warm-up after a cold/failed native query. Its result is
+ // deliberately discarded: no cached policy evidence can permit an edit.
+ cybtype::WordIdleTask word_idle;
+ ComPtr<ITfContext> word_idle_context;
+ HWND word_idle_focus=nullptr;
+ void reset_word_idle(){word_idle.cancel();word_idle_context.Reset();word_idle_focus=nullptr;}
+ void request_word_idle(ITfContext* ctx){
+   if(!ctx||!foreground||!cybtype::enabled()||!verified_word_surface(ctx)||
+      !exclusions.permits(process_basename()))return;
+   const HWND focus=GetFocus();
+   if(word_idle_context.Get()==ctx&&word_idle_focus==focus)return;
+   reset_word_idle();
+   word_idle_context=ctx;word_idle_focus=focus;
+   // All work stays on the owning Word/TSF thread. No key interception, text
+   // reads, document mutation, or stored proof in the message handler.
+   try {
+     if(!word_idle.post(module,[this](){
+       AddRef();
+       try{
+         auto context=word_idle_context;
+         const HWND active=word_idle_focus;
+         ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> top;
+         if(context&&manager&&foreground&&cybtype::enabled()&&GetFocus()==active&&
+            manager->GetFocus(doc.GetAddressOf())==S_OK&&doc&&doc->GetTop(top.GetAddressOf())==S_OK&&
+            top.Get()==context.Get()&&verified_word_surface(context.Get())&&exclusions.permits(process_basename())){
+           bool missing=false;
+           if(read_scope(context.Get(),nullptr,&missing)==S_FALSE&&missing&&GetFocus()==active&&
+              foreground&&cybtype::enabled()&&verified_word_surface(context.Get())){
+             word_stage(WordStage::WordIdleProbeStarted);
+             auto result=cybtype::word_probe(active,GetForegroundWindow(),context.Get());
+             word_stage(result.proof.focused?WordStage::WordIdleProbeAllowed:WordStage::WordIdleProbeDenied);
+           }
+         }
+       }catch(...){ word_stage(WordStage::WordIdleProbeDenied); }
+       Release();
+     }))reset_word_idle();
+   }catch(...){reset_word_idle();}
+ }
  cybtype::WordProof fresh_word_proof(ITfContext* ctx){
    // No Word automation unless a prior TSF read confirmed all ordinary
    // permission/surface/caret conditions and a recognized ordinary/missing scope.
@@ -455,6 +494,8 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    auto probe=cybtype::word_probe(GetFocus(),GetForegroundWindow(),ctx);
    if(!probe.proof.focused){
      word_stage(WordStage::WordMetadataDenied);
+     if(probe.failure==cybtype::WordProbeFailure::Stale||probe.failure==cybtype::WordProbeFailure::NativeObject)
+       request_word_idle(ctx);
      switch(probe.failure){
      case cybtype::WordProbeFailure::NativeObject:word_stage(WordStage::WordNativeObjectUnavailable);break;
      case cybtype::WordProbeFailure::Identity:word_stage(WordStage::WordIdentityDenied);break;
@@ -712,7 +753,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  public:
  Service(){++objects;}
- ~Service(){clear();--objects;}
+ ~Service(){word_idle.destroy();clear();--objects;}
  STDMETHODIMP QueryInterface(REFIID iid,void**p)override{
    if(!p)return E_POINTER;*p=nullptr;
    if(iid==IID_IUnknown||iid==IID_ITfTextInputProcessor)*p=static_cast<ITfTextInputProcessor*>(this);
@@ -742,14 +783,17 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return hr;
  }
  STDMETHODIMP Deactivate()override{
+   reset_word_idle();word_idle.destroy();
    finish_old();
    if(manager){ComPtr<ITfKeystrokeMgr> keys;if(SUCCEEDED(manager.As(&keys)))keys->UnadviseKeyEventSink(cid);}
    manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
  }
- STDMETHODIMP OnSetFocus(BOOL f)override{if(!f)finish_old();foreground=f!=FALSE;return S_OK;}
+ STDMETHODIMP OnSetFocus(BOOL f)override{if(!f){reset_word_idle();finish_old();}foreground=f!=FALSE;return S_OK;}
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(cybtype::word_metadata_busy)return S_OK;
+   if(word_idle_context&&(word_idle_context.Get()!=ctx||word_idle_focus!=GetFocus()||
+      !foreground||!cybtype::enabled()))reset_word_idle();
    if(queued_key&&w!=queued_key){cancel_queued();if(shift_key(w))committed.reset();}
    if(shift_key(w)){
      const auto scan=shift_scan(l);
