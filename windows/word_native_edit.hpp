@@ -73,20 +73,21 @@ inline bool word_uniform_font(IDispatch* range) noexcept {
    size.value.fltVal>0&&size.value.fltVal<1000;
 }
 template<class StillCurrent>
-bool word_native_replace(HWND focus,HWND root,std::wstring_view before,std::wstring_view after,StillCurrent still_current) {
- if(!word_native_pair(before,after)||word_metadata_busy||!focus||!root||
+bool word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc,long expectedPos,std::wstring_view before,std::wstring_view after,StillCurrent still_current) {
+ if(!expectedDoc||expectedPos<0||!word_native_pair(before,after)||word_metadata_busy||!focus||!root||
     GetFocus()!=focus||GetForegroundWindow()!=root||!still_current())return false;
  const ULONGLONG started=GetTickCount64();
  WordProbeGuard guard;
  WordDispatch window,doc,selection,caret,range,rangeDoc,checkSelection,checkRange,checkDoc;
- WordEvidence evidence;
+ WordEvidence evidence;WordDispatch verifiedDoc;long verifiedPos=-1;
  if(AccessibleObjectFromWindow(focus,OBJID_NATIVEOM,IID_IDispatch,
            reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window||
-    !word_document_metadata(window.Get(),root,evidence))return false;
+    !word_document_metadata(window.Get(),root,evidence,&verifiedDoc,&verifiedPos)||
+    !word_same_identity(expectedDoc,verifiedDoc.Get())||verifiedPos!=expectedPos)return false;
  long pos=-1,end=-2;
- if(!word_object(window.Get(),L"Document",doc)||!word_object(window.Get(),L"Selection",selection)||
+ if(!word_object(window.Get(),L"Document",doc)||!word_same_identity(doc.Get(),expectedDoc)||!word_object(window.Get(),L"Selection",selection)||
     !word_object(selection.Get(),L"Range",caret)||!word_long(caret.Get(),L"Start",pos)||
-    !word_long(caret.Get(),L"End",end)||pos!=end||pos<static_cast<long>(before.size())||
+    !word_long(caret.Get(),L"End",end)||pos!=end||pos!=expectedPos||pos<static_cast<long>(before.size())||
     !word_object(caret.Get(),L"Duplicate",range)||!word_object(range.Get(),L"Document",rangeDoc)||
     !word_same_identity(doc.Get(),rangeDoc.Get()))return false;
  const long start=pos-static_cast<long>(before.size());
@@ -95,7 +96,8 @@ bool word_native_replace(HWND focus,HWND root,std::wstring_view before,std::wstr
  // Reconfirm identical document, collapsed caret and every restriction after
  // inspecting the exact target. No stale focus, policy or candidate allowed.
  long checkStart=-1,checkEnd=-2,targetStart=-1,targetEnd=-2;
- if(!word_document_metadata(window.Get(),root,evidence)||
+ if(!word_document_metadata(window.Get(),root,evidence,&verifiedDoc,&verifiedPos)||
+    !word_same_identity(expectedDoc,verifiedDoc.Get())||verifiedPos!=expectedPos||
     !word_object(window.Get(),L"Selection",checkSelection)||!word_object(checkSelection.Get(),L"Range",checkRange)||
     !word_object(checkRange.Get(),L"Document",checkDoc)||!word_same_identity(doc.Get(),checkDoc.Get())||
     !word_long(checkRange.Get(),L"Start",checkStart)||!word_long(checkRange.Get(),L"End",checkEnd)||

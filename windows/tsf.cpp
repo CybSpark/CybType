@@ -26,6 +26,8 @@
 #include "word_scope.hpp"
 #include "word_idle_task.hpp"
 #include "word_native_edit.hpp"
+#include "word_caret_chain.hpp"
+#include "word_caret_events.hpp"
 #include "personal_config.hpp"
 #include "suggestion_popup.hpp"
 
@@ -443,7 +445,7 @@ class AsyncWordRead final:public ITfEditSession {
    try{return fn(ec);}catch(...){return E_FAIL;}
  }
 };
-class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink,public ITfTextEditSink {
+class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public ITfCompositionSink {
  std::atomic<ULONG> refs{1};
  ComPtr<ITfThreadMgr> manager;
  TfClientId cid=TF_CLIENTID_NULL;
@@ -465,26 +467,24 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      return get_caret(ctx,ec,caret)==S_OK&&scope_allowed(ctx,ec,caret.Get(),exclusions,proof,missing)?S_OK:S_FALSE;
    });
  }
- // Word did not grant synchronous TSF sessions in real testing. Observe
- // only exact, recent host edits on the opted-in Word document; ordinary
- // input always passes through. No raw key stream or text is retained.
- enum class WordIntent{None,Letter,Space};
- WordIntent word_intent=WordIntent::None;
+ // Word provides incomplete TSF text-change notifications. Observe
+ // only key categories and native collapsed position deltas after the
+ // host processes its input. ApplicationEvents4 invalidates the chain on
+ // caret movement or other document/window events; it is not a typing sink.
+ enum class WordIntent{Letter,Space};
  ComPtr<ITfContext> word_edit_context;
- ComPtr<ITfSource> word_edit_source;
- DWORD word_edit_cookie=TF_INVALID_COOKIE;
  HWND word_edit_focus=nullptr;
- ComPtr<ITfRange> word_chain_start,word_chain_end;
- unsigned word_chain_count=0;
- ULONGLONG word_generation=0,word_key_deadline=0;
+ cybtype::WordCaretChain word_chain;
+ cybtype::WordCaretEvents word_events;
+ cybtype::WordDispatch word_event_app,word_chain_doc;
+ ULONGLONG word_generation=0,word_chain_deadline=0;
+ bool word_sample_pending=false;
  cybtype::WordIdleTask word_commit_idle;
- void word_clear_chain(){word_chain_start.Reset();word_chain_end.Reset();word_chain_count=0;}
- void word_cancel_pending(){++word_generation;word_commit_idle.cancel();word_intent=WordIntent::None;word_key_deadline=0;}
+ void word_clear_chain(){word_chain.reset();word_chain_doc.Reset();word_chain_deadline=0;}
+ void word_cancel_pending(){++word_generation;word_commit_idle.cancel();word_sample_pending=false;}
  void word_cancel_all(){word_cancel_pending();word_clear_chain();}
  void word_detach(){
-   word_cancel_all();
-   if(word_edit_source&&word_edit_cookie!=TF_INVALID_COOKIE)word_edit_source->UnadviseSink(word_edit_cookie);
-   word_edit_cookie=TF_INVALID_COOKIE;word_edit_source.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
+   word_cancel_all();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
  }
  bool word_current(ITfContext* ctx,HWND focus) {
    ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> top;
@@ -493,156 +493,110 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      exclusions.permits(process_basename())&&!protected_window()&&
      manager->GetFocus(doc.GetAddressOf())==S_OK&&doc&&doc->GetTop(top.GetAddressOf())==S_OK&&top.Get()==ctx;
  }
- bool word_subscribe(ITfContext* ctx){
-   if(!ctx||!foreground||!cybtype::enabled()||!verified_word_surface(ctx)||
-      !exclusions.permits(process_basename())||protected_window())return false;
-   if(word_edit_context.Get()==ctx&&word_edit_focus==GetFocus()&&word_edit_cookie!=TF_INVALID_COOKIE)return true;
-   word_detach();
-   ComPtr<ITfSource> source;DWORD cookie=TF_INVALID_COOKIE;
-   if(ctx->QueryInterface(IID_PPV_ARGS(source.GetAddressOf()))!=S_OK||!source||
-      source->AdviseSink(IID_ITfTextEditSink,static_cast<ITfTextEditSink*>(this),&cookie)!=S_OK||
-      cookie==TF_INVALID_COOKIE){word_stage(WordStage::WordEditSinkDenied);return false;}
-   word_edit_source=source;word_edit_context=ctx;word_edit_cookie=cookie;word_edit_focus=GetFocus();
-   word_stage(WordStage::WordEditSinkReady);return true;
+ bool word_connect_events(IDispatch* app){
+   if(word_events.active()&&cybtype::word_same_identity(word_event_app.Get(),app))return true;
+   word_events.close();word_event_app.Reset();word_clear_chain();
+   if(!word_events.open(app,[this](){word_stage(WordStage::WordSelectionInvalidated);word_cancel_all();})){
+     word_stage(WordStage::WordEditSinkDenied);return false;
+   }
+   word_event_app=app;word_stage(WordStage::WordEditSinkReady);return true;
+ }
+ void word_schedule_boundary(ITfContext* ctx,cybtype::WordDispatch expectedDoc,long expectedPos,
+                             unsigned count,cybtype::WordProof proof,ULONGLONG seq,HWND focus,HWND root,ULONGLONG deadline){
+   ComPtr<ITfContext> context=ctx;
+   if(!word_current(ctx,focus)||word_generation!=seq||!proof.focused||!expectedDoc||count<2||count>40)return;
+   ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
+   auto* session=new(std::nothrow) AsyncWordRead([this,hold,seq,focus,root,deadline,context,expectedDoc,expectedPos,count,proof](TfEditCookie ec){
+     word_stage(WordStage::WordAsyncReadEntered);
+     if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus))return S_FALSE;
+     ComPtr<ITfRange> caret,span;
+     if(get_caret(context.Get(),ec,caret)!=S_OK||!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof)||
+        caret->Clone(span.GetAddressOf())!=S_OK||!span)return S_FALSE;
+     LONG moved=0; const LONG length=static_cast<LONG>(count+1);
+     if(span->ShiftStart(ec,-length,&moved,nullptr)!=S_OK||moved!=-length)return S_FALSE;
+     wchar_t buf[42]{};ULONG n=0;
+     if(span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' ')return S_FALSE;
+     std::wstring before(buf,n);
+     if(!cybtype::plain_word(std::wstring_view(before).substr(0,count)))return S_FALSE;
+     ComPtr<ITfRange> prior;
+     LONG shifted=0;wchar_t prev[2]{};ULONG plen=0;
+     if(span->Clone(prior.GetAddressOf())!=S_OK||!prior||prior->Collapse(ec,TF_ANCHOR_START)!=S_OK||
+        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK)return S_FALSE;
+     if(shifted==-1){
+       if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1||
+          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'))return S_FALSE;
+     }else if(shifted!=0)return S_FALSE;
+     auto* dictionary=personal.refresh();
+     if(!dictionary)return S_FALSE;
+     const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
+     if(!corrected.layout_changed||!cybtype::word_native_pair(before,corrected.text)||
+        !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count)))return S_FALSE;
+     word_stage(WordStage::WordAsyncCandidate);
+     if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
+       ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
+       const auto current=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&
+          word_events.active()&&word_current(context.Get(),focus);};
+       if(current()&&cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current)){
+         word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Layout);
+       }else word_stage(WordStage::WordNativeEditDenied);
+     }))return S_FALSE;
+     return S_OK;
+   });
+   if(session){
+     HRESULT result=E_FAIL;
+     const HRESULT hr=context->RequestEditSession(cid,session,TF_ES_ASYNC|TF_ES_READ,&result);
+     session->Release();
+     if(FAILED(hr)||FAILED(result))word_stage(WordStage::WordAsyncReadDenied);
+     else word_stage(WordStage::WordAsyncReadRequested);
+   }
  }
  void word_note_key(ITfContext* ctx,WPARAM key,LPARAM data){
-   if(word_intent!=WordIntent::None)word_clear_chain(); // missing prior edit
+   if(word_sample_pending)word_clear_chain();
    word_cancel_pending();
-   if(!cybtype::enabled()||!verified_word_surface(ctx)){word_detach();return;}
-   if(cybtype::word_metadata_busy||!word_subscribe(ctx)||
-      mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||
+   if(!ctx||!foreground||!cybtype::enabled()||!verified_word_surface(ctx)||
+      !exclusions.permits(process_basename())||protected_window()){word_detach();return;}
+   const HWND focus=GetFocus(),root=GetForegroundWindow();
+   if(word_edit_context.Get()!=ctx||word_edit_focus!=focus){
+     word_detach();word_edit_context=ctx;word_edit_focus=focus;
+   }
+   if(cybtype::word_metadata_busy||mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||
       (static_cast<ULONG_PTR>(data)&(1ull<<30))){word_clear_chain();return;}
-   if(key==VK_SPACE&&!mod(VK_SHIFT))word_intent=WordIntent::Space;
+   WordIntent intent;
+   if(key==VK_SPACE&&!mod(VK_SHIFT))intent=WordIntent::Space;
    else if((key>='A'&&key<='Z')||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
            key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||
-           key==VK_OEM_COMMA||key==VK_OEM_PERIOD)word_intent=WordIntent::Letter;
+           key==VK_OEM_COMMA||key==VK_OEM_PERIOD)intent=WordIntent::Letter;
    else {word_clear_chain();return;}
-   word_key_deadline=GetTickCount64()+300;
- }
- bool word_same_anchor(ITfRange* a,ITfRange* b,TfEditCookie ec,TfAnchor anchor){
-   LONG compare=1;return a&&b&&a->CompareStart(ec,b,anchor,&compare)==S_OK&&compare==0;
- }
- bool word_single_change(ITfEditRecord* record,TfEditCookie ec,ITfRange* caret,ComPtr<ITfRange>& change){
-   if(!record||!caret)return false;
-   ComPtr<IEnumTfRanges> ranges;
-   if(record->GetTextAndPropertyUpdates(TF_GTP_INCL_TEXT,nullptr,0,ranges.GetAddressOf())!=S_OK||!ranges)return false;
-   ULONG n=0;ComPtr<ITfRange> other;
-   if(ranges->Next(1,change.GetAddressOf(),&n)!=S_OK||n!=1||!change)return false;
-   n=0;
-   if(ranges->Next(1,other.GetAddressOf(),&n)!=S_FALSE||n!=0||other)return false;
-   if(!word_same_anchor(caret,change.Get(),ec,TF_ANCHOR_END))return false;
-   ComPtr<ITfRange> one;
-   BOOL empty=TRUE;LONG shifted=0;
-   return change->Clone(one.GetAddressOf())==S_OK&&one&&one->IsEmpty(ec,&empty)==S_OK&&!empty&&
-     one->ShiftStart(ec,1,&shifted,nullptr)==S_OK&&shifted==1&&one->IsEmpty(ec,&empty)==S_OK&&empty;
- }
- bool word_anchor(ITfRange* range,TfEditCookie ec,TfAnchor where,ComPtr<ITfRange>& result){
-   result.Reset();
-   return range&&range->Clone(result.GetAddressOf())==S_OK&&result&&
-     result->Collapse(ec,where)==S_OK&&result->SetGravity(ec,TF_GRAVITY_BACKWARD,TF_GRAVITY_BACKWARD)==S_OK;
- }
- void word_schedule_boundary(ITfContext* ctx,ComPtr<ITfRange> span,unsigned count){
-   const auto seq=word_generation;const HWND focus=GetFocus();const HWND root=GetForegroundWindow();
-   const ULONGLONG deadline=GetTickCount64()+600;
+   const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
    ComPtr<ITfContext> context=ctx;
+   word_sample_pending=true;
    try{
-     if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,span,count](){
-       AddRef();
-       try{
-         if(word_generation==seq&&GetTickCount64()<=deadline&&word_current(context.Get(),focus)){
-           const auto probe=cybtype::word_probe(focus,root,context.Get());
-           if(!probe.proof.focused){
-             word_stage(WordStage::WordMetadataDenied);
-             switch(probe.failure){
-             case cybtype::WordProbeFailure::NativeObject:word_stage(WordStage::WordNativeObjectUnavailable);break;
-             case cybtype::WordProbeFailure::Identity:word_stage(WordStage::WordIdentityDenied);break;
-             case cybtype::WordProbeFailure::Policy:word_stage(WordStage::WordPolicyDenied);break;
-             case cybtype::WordProbeFailure::Stale:word_stage(WordStage::WordProofStale);break;
-             default:break;
-             }
-           }
-           else {
-             word_stage(WordStage::WordIdleProbeAllowed);
-             ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
-             auto* session=new(std::nothrow) AsyncWordRead([this,hold,seq,focus,root,deadline,context,span,count,proof=probe.proof](TfEditCookie ec){
-               word_stage(WordStage::WordAsyncReadEntered);
-               if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus))return S_FALSE;
-               ComPtr<ITfRange> caret;
-               if(get_caret(context.Get(),ec,caret)!=S_OK||!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof)||
-                  !word_same_anchor(caret.Get(),span.Get(),ec,TF_ANCHOR_END))return S_FALSE;
-               // Read exclusively the observed fresh input span and one preceding separator.
-               // There is no TSF write here: Word owns the committed document.
-               wchar_t buf[42]{};ULONG n=0;
-               if(count<2||count>40||span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' ')return S_FALSE;
-               std::wstring before(buf,n);
-               if(!cybtype::plain_word(std::wstring_view(before).substr(0,count)))return S_FALSE;
-               ComPtr<ITfRange> prior;
-               LONG shifted=0;wchar_t prev[2]{};ULONG plen=0;
-               if(span->Clone(prior.GetAddressOf())!=S_OK||!prior||prior->Collapse(ec,TF_ANCHOR_START)!=S_OK||
-                  prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK)return S_FALSE;
-               if(shifted==-1){
-                 if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1||
-                    (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'))return S_FALSE;
-               }else if(shifted!=0)return S_FALSE;
-               auto* dictionary=personal.refresh();
-               if(!dictionary)return S_FALSE;
-               const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
-               if(!corrected.layout_changed||!cybtype::word_native_pair(before,corrected.text)||
-                  !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count)))return S_FALSE;
-               word_stage(WordStage::WordAsyncCandidate);
-               // Do not write to Word while a TSF read lock is held. Defer
-               // a native Range edit, rechecking exact text and all policy.
-               if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,before,after=corrected.text](){
-                 ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
-                 const auto current=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&word_current(context.Get(),focus);};
-                 if(current()&&cybtype::word_native_replace(focus,root,before,after,current)){
-                   word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Layout);
-                 }else word_stage(WordStage::WordNativeEditDenied);
-               }))return S_FALSE;
-               return S_OK;
-             });
-             if(session){
-               HRESULT result=E_FAIL;
-               const HRESULT hr=context->RequestEditSession(cid,session,TF_ES_ASYNC|TF_ES_READ,&result);
-               session->Release();
-               if(FAILED(hr)||FAILED(result))word_stage(WordStage::WordAsyncReadDenied);
-               else word_stage(WordStage::WordAsyncReadRequested);
-             }
-           }
-         }
-       }catch(...){word_stage(WordStage::WordAsyncReadDenied);}
-       Release();
-     }))word_cancel_pending();
-   }catch(...){word_cancel_pending();}
+     if(!word_commit_idle.post(module,[this,seq,deadline,focus,root,context,intent](){
+       ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
+       if(word_generation!=seq)return;
+       word_sample_pending=false;
+       if(GetTickCount64()>deadline||!word_current(context.Get(),focus)){word_cancel_all();return;}
+       if(word_chain_deadline&&GetTickCount64()>word_chain_deadline)word_clear_chain();
+       const bool full=!word_chain.established()||intent==WordIntent::Space||!word_events.active();
+       cybtype::WordCaretSnapshot sample;
+       if(!cybtype::word_caret_snapshot(focus,root,sample,full)||word_generation!=seq||
+          !word_current(context.Get(),focus)){word_stage(WordStage::WordCaretSnapshotDenied);word_cancel_all();return;}
+       if(!word_connect_events(sample.app.Get())||word_generation!=seq){word_cancel_all();return;}
+       if(word_chain_doc&&!cybtype::word_same_identity(word_chain_doc.Get(),sample.doc.Get()))word_clear_chain();
+       word_chain_doc=sample.doc;word_chain_deadline=GetTickCount64()+1500;
+       word_stage(WordStage::WordEditObserved);
+       if(intent==WordIntent::Letter){word_chain.letter(sample.pos);return;}
+       const unsigned count=word_chain.space(sample.pos);
+       if(!count){word_stage(WordStage::WordRangeRejected);return;}
+       // The full Word proof was freshly obtained by the Space snapshot.
+       // Obtain an independent async read lock and explicit scope check
+       // before touching even the exact bounded input span.
+       word_stage(WordStage::WordBoundaryReady);
+       cybtype::WordProof proof{focus,root,context.Get(),GetTickCount64()};
+       word_schedule_boundary(context.Get(),sample.doc,sample.pos,count,proof,seq,focus,root,GetTickCount64()+600);
+     }))word_cancel_all();
+   }catch(...){word_cancel_all();}
  }
- HRESULT word_end_edit(ITfContext* ctx,TfEditCookie ec,ITfEditRecord* record){
-   if(word_metadata_busy_for_edit()) {word_cancel_all();return S_OK;}
-   const auto intent=word_intent;word_intent=WordIntent::None;
-   if(intent==WordIntent::None||GetTickCount64()>word_key_deadline||
-      !word_current(ctx,word_edit_focus)){word_cancel_all();return S_OK;}
-   word_stage(WordStage::WordEditObserved);
-   ComPtr<ITfRange> caret,change;
-   bool missing=false;
-   if(get_caret(ctx,ec,caret)!=S_OK||scope_allowed(ctx,ec,caret.Get(),exclusions,nullptr,&missing)||!missing||
-      !word_single_change(record,ec,caret.Get(),change)){word_stage(WordStage::WordRangeRejected);word_cancel_all();return S_OK;}
-   if(intent==WordIntent::Letter){
-     if(!word_chain_end||!word_same_anchor(word_chain_end.Get(),change.Get(),ec,TF_ANCHOR_START))word_clear_chain();
-     if(!word_chain_start&&!word_anchor(change.Get(),ec,TF_ANCHOR_START,word_chain_start)){word_cancel_all();return S_OK;}
-     if(!word_anchor(change.Get(),ec,TF_ANCHOR_END,word_chain_end)||++word_chain_count>40){word_stage(WordStage::WordRangeRejected);word_cancel_all();}
-     return S_OK;
-   }
-   if(word_chain_count>=2&&word_chain_start&&word_chain_end&&
-      word_same_anchor(word_chain_end.Get(),change.Get(),ec,TF_ANCHOR_START)){
-     ComPtr<ITfRange> span;
-     if(word_chain_start->Clone(span.GetAddressOf())==S_OK&&span&&
-        span->ShiftEndToRange(ec,change.Get(),TF_ANCHOR_END)==S_OK){
-       auto count=word_chain_count;word_clear_chain();
-       word_stage(WordStage::WordBoundaryReady);word_schedule_boundary(ctx,span,count);return S_OK;
-     }
-   }
-   word_cancel_all();return S_OK;
- }
- bool word_metadata_busy_for_edit()const{return cybtype::word_metadata_busy;}
  // A one-shot warm-up after a cold/failed native query. Its result is
  // deliberately discarded: no cached policy evidence can permit an edit.
  cybtype::WordIdleTask word_idle;
@@ -955,7 +909,6 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    else if(iid==IID_ITfTextInputProcessorEx)*p=static_cast<ITfTextInputProcessorEx*>(this);
    else if(iid==IID_ITfKeyEventSink)*p=static_cast<ITfKeyEventSink*>(this);
    else if(iid==IID_ITfCompositionSink)*p=static_cast<ITfCompositionSink*>(this);
-   else if(iid==IID_ITfTextEditSink)*p=static_cast<ITfTextEditSink*>(this);
    else return E_NOINTERFACE;
    AddRef();return S_OK;
  }
@@ -986,9 +939,6 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
  }
  STDMETHODIMP OnSetFocus(BOOL f)override{if(!f){word_detach();reset_word_idle();finish_old();}foreground=f!=FALSE;return S_OK;}
- STDMETHODIMP OnEndEdit(ITfContext* ctx,TfEditCookie ec,ITfEditRecord* record)override{
-   try{return word_end_edit(ctx,ec,record);}catch(...){word_cancel_all();return S_OK;}
- }
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(word_process()){

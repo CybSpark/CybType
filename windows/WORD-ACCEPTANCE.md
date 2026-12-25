@@ -146,3 +146,39 @@ bold/italic formatting survived, while mixed bold/italic lost its run
 boundaries. Consequently the native path must refuse mixed or unknown
 formatting, and full native Word acceptance must confirm refusal and
 preservation. Physical Ctrl+Z has not yet been verified.
+
+## Native caret observation (replaces previous OnEndEdit experiment)
+
+The real Word x86 run with the previous backend received some TSF
+OnEndEdit events but did not confirm any full fresh word range. An
+independent read-only ApplicationEvents4 test found zero
+WindowSelectionChange events during three ordinary letters and a space
+(caret positions 0 → 1 → 2 → 3 → 4), but one event each for Left and Right.
+Two more ordinary inputs advanced positions 4 → 5 → 6 with no new event.
+
+The revised preview therefore uses the exact native collapsed caret
+positions after eligible input, in a deferred UI-thread task, and a
+Word.ApplicationEvents4 subscription only to cancel on movements or
+other application events. It reads no event arguments. A starting
+position sample establishes a baseline, not a typed character; the first
+partial word deliberately cannot be modified. Every subsequent character
+must advance exactly one position in the same document. Missed samples,
+rapid input before the preceding observation completed, non-letter input,
+changed focus or document identity, a selection event, an invalid/stale
+proof, or unavailable subscription cancel the candidate. A space boundary
+requires an independently refreshed positive ordinary-document proof,
+asynchronous TSF read scope and exact bounded preceding word plus
+separator. No synchronous TSF write is requested. The native write
+retains a second exact document identity and caret position check,
+compares the word and space, confirms uniform common font properties,
+and does not retain prior document text. The initial incomplete word
+and too-fast or unconfirmed input pass through.
+
+Actual Word acceptance is still required: use an isolated /w blank
+document, first type an ordinary warm-up word and space, then test both
+wrong-layout directions slowly enough for the native snapshots to
+complete, verifying the v5 diagnostics. If there is no async read
+callback or no fresh boundary, do not claim correction or bypass scope.
+Test physical Ctrl+Z, preservation of uniform formatting, and refusal
+of mixed/protected/form-field/read-only documents before enabling
+anything beyond this restricted preview.

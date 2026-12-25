@@ -78,8 +78,11 @@ inline bool word_same_identity(IDispatch* a,IDispatch* b) noexcept {
  return a&&b&&a->QueryInterface(IID_PPV_ARGS(x.GetAddressOf()))==S_OK&&
    b->QueryInterface(IID_PPV_ARGS(y.GetAddressOf()))==S_OK&&x&&y&&x.Get()==y.Get();
 }
-inline bool word_document_metadata(IDispatch* window,HWND expectedRoot,WordEvidence& e) noexcept {
+inline bool word_document_metadata(IDispatch* window,HWND expectedRoot,WordEvidence& e,
+                                   WordDispatch* verifiedDoc=nullptr,long* verifiedPos=nullptr) noexcept {
  e={};
+ if(verifiedDoc)verifiedDoc->Reset();
+ if(verifiedPos)*verifiedPos=-1;
  long hwnd=0,protection=0,story=0,rangeStory=0,type=0,start=-1,end=-2,protectedCount=-1;
  WordDispatch doc,selection,range,rangeDoc,app,permission;
  if(!word_long(window,L"Hwnd",hwnd)||!hwnd||
@@ -107,7 +110,10 @@ inline bool word_document_metadata(IDispatch* window,HWND expectedRoot,WordEvide
     !word_count(doc.Get(),L"ContentControls",e.controls))return false;
  e.no_protected_view=word_object(window,L"Application",app)&&
    word_count(app.Get(),L"ProtectedViewWindows",protectedCount)&&protectedCount==0;
- return word_evidence_allowed(e);
+ if(!word_evidence_allowed(e))return false;
+ if(verifiedDoc)*verifiedDoc=doc;
+ if(verifiedPos)*verifiedPos=start;
+ return true;
 }
 struct WordProof {
  HWND focused=nullptr,root=nullptr;

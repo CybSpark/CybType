@@ -11,6 +11,8 @@
 #include "word_scope_test.hpp"
 #include "word_idle_task.hpp"
 #include "word_native_edit.hpp"
+#include "word_caret_chain.hpp"
+#include "word_caret_events.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -120,6 +122,26 @@ int wmain(int argc,wchar_t**argv){
    cybtype::word_native_pair(L"word ",L"work ")||
    cybtype::word_native_pair(L"ghбdtn ",L"привет ")))rc=55;
  if(!rc)std::cout<<"PASS: native Word candidate guard admits only exact equal-length changed single word plus space.\n";
+ if(!rc){
+   cybtype::WordCaretChain chain;
+   if(chain.letter(1)||chain.count()!=0||!chain.letter(2)||chain.space(3)!=0)rc=56;
+   if(!rc&&(!chain.letter(4)||!chain.letter(5)||chain.space(6)!=2))rc=57;
+   chain.reset();chain.baseline(20);chain.letter(21);
+   if(!rc&&(chain.letter(23)||chain.count()!=0||chain.space(24)!=0))rc=58;
+   chain.baseline(0);
+   for(long i=1;i<=40&&!rc;++i)if(!chain.letter(i))rc=59;
+   if(!rc&&(chain.letter(41)||chain.space(42)!=0))rc=60;
+   unsigned cancellations=0;
+   auto* sink=new cybtype::WordCaretEventSink([&](){++cancellations;});
+   void* iface=nullptr;
+   if(!rc&&(sink->QueryInterface(cybtype::WordApplicationEvents4,&iface)!=S_OK||!iface))rc=61;
+   if(iface)static_cast<IDispatch*>(iface)->Release();
+   if(!rc&&(sink->Invoke(12,IID_NULL,0,DISPATCH_METHOD,nullptr,nullptr,nullptr,nullptr)!=S_OK||cancellations!=1))rc=62;
+   sink->disarm();sink->Invoke(12,IID_NULL,0,DISPATCH_METHOD,nullptr,nullptr,nullptr,nullptr);
+   if(!rc&&cancellations!=1)rc=63;
+   sink->Release();
+   if(!rc)std::cout<<"PASS: native caret chain requires consecutive positions and baseline; gaps/overflow reset; Word event cancels and disarms.\n";
+ }
  if(!rc&&!cybtype::test::test_word_native_model())rc=44;
  if(!rc){
    std::cout<<"PASS: native metadata adapter property types, document identity and protected/unknown contexts verified with synthetic IDispatch.\n";

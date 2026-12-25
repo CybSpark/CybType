@@ -71,6 +71,12 @@ inline bool test_word_native_model(){
  WordEvidence e;
  auto allowed=[&](){return word_document_metadata(&win,hwnd,e);};
  if(!allowed()||word_evidence_failure(e)!=WordProbeFailure::None)return false;
+ {WordDispatch verified;long pos=-1;
+  if(!word_document_metadata(&win,hwnd,e,&verified,&pos)||verified.Get()!=&doc||pos!=0)return false;
+  doc.property(L"ReadOnly").number=-1;
+  if(word_document_metadata(&win,hwnd,e,&verified,&pos)||verified||pos!=-1)return false;
+  doc.property(L"ReadOnly").number=0;
+ }
  range.infoAsBool=false;if(!allowed())return false;
  range.infoAsBool=true;
  for(auto* c:{&fields,&forms,&controls,&views}){
