@@ -1,0 +1,37 @@
+name: Word integration lab (no installer)
+on:
+  push:
+    branches: [research/word-postcommit]
+    paths:
+      - 'windows/**'
+      - '.github/workflows/word-lab.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  lab:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Native x64 scheduling and guard tests
+        shell: cmd
+        run: windows\build.cmd
+      - name: Native x86 scheduling and guard tests
+        shell: cmd
+        run: windows\build-x86.cmd
+      - name: Compile independent Word NativeOM fixture (do not launch Word)
+        shell: pwsh
+        run: |
+          $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+          if (!(Test-Path -LiteralPath $csc -PathType Leaf)) { throw 'Framework C# compiler not available' }
+          foreach ($arch in @('x86', 'x64')) {
+            $out = Join-Path $env:RUNNER_TEMP "WordCaretAcceptance-$arch.exe"
+            & $csc /nologo "/platform:$arch" "/out:$out" windows/WordCaretAcceptance.cs
+            if ($LASTEXITCODE -ne 0) { throw "fixture compile failed: $arch" }
+            & $out
+            if ($LASTEXITCODE -ne 3) { throw "isolation-consent refusal failed: $arch" }
+          }
+          Write-Host 'PASS: independent fixture compiled x86/x64; no Word access without explicit isolation argument.'

@@ -77,23 +77,24 @@ int wmain(int argc,wchar_t**argv){
    else {
      cybtype::WordDiagSession diag,duplicate;
      cybtype::WordDiagSnapshot state{};
-     if(!diag.open()||duplicate.open()||!diag.snapshot(state)||state.flags||state.last)rc=30;
+     if(!diag.open()||duplicate.open()||!diag.snapshot(state)||state.flags||state.extra||state.last)rc=30;
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=31;
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.extra||state.last))rc=31;
      if(!rc&&!cybtype::set_enabled(word,true))rc=32;
      cybtype::record_word_stage(cybtype::WordStage::Activation);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::EditLockDenied);
      cybtype::record_word_stage(cybtype::WordStage::WordIdleProbeAllowed);
+     cybtype::record_word_stage(cybtype::WordStage::WordReadScope);
      cybtype::record_word_stage(cybtype::WordStage::Count);
      const ULONGLONG expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied)|cybtype::stage_bit(cybtype::WordStage::WordIdleProbeAllowed);
-     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::WordIdleProbeAllowed)+1))rc=33;
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||!cybtype::word_stage_present(state,cybtype::WordStage::WordReadScope)||state.extra!=(DWORD{1}<<(static_cast<DWORD>(cybtype::WordStage::WordReadScope)-64))||state.last!=static_cast<DWORD>(cybtype::WordStage::WordReadScope)+1))rc=33;
      diag.reset();
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.extra||state.last))rc=34;
      if(!rc&&!cybtype::set_enabled(word,false))rc=35;
      cybtype::record_word_stage(cybtype::WordStage::Correction);
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=36;
+     if(!rc&&(!diag.snapshot(state)||state.flags||state.extra||state.last))rc=36;
      diag.close();
      if(!rc&&(diag.snapshot(state)||!duplicate.open()))rc=37;
      duplicate.close();CloseHandle(word);
@@ -114,6 +115,36 @@ int wmain(int argc,wchar_t**argv){
    if(!rc&&!idle.post(owner,[&](){++cancelled;}))rc=53;
    idle.destroy();pump();if(!rc&&(calls!=1||cancelled))rc=54;
    if(!rc)std::cout<<"PASS: one-shot Word UI-thread warmup defers work, refuses duplicate, cancels cleanly.\n";
+ }
+ if(!rc){
+   cybtype::WordIdleTask idle;
+   auto* owner=GetModuleHandleW(nullptr);
+   constexpr UINT hostCommit=WM_APP+0x70;
+   unsigned order=0,delivered=0,cancelled=0;
+   auto pump=[&](){MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){
+       if(m.hwnd==nullptr&&m.message==hostCommit){if(order==0)order=1;}
+       else {TranslateMessage(&m);DispatchMessageW(&m);}
+   }};
+   // Simulate ordinary queued host work arriving after a sample request.
+   // The low-priority sampling timer must run after it, not before.
+   if(!idle.post_after_input(owner,[&](){if(order==1)order=2;++delivered;})||
+      !PostThreadMessageW(GetCurrentThreadId(),hostCommit,0,0)||delivered)rc=65;
+   Sleep(50);pump();
+   if(!rc&&(order!=2||delivered!=1))rc=66;
+   if(!rc&&!idle.post_after_input(owner,[&](){++cancelled;}))rc=67;
+   Sleep(50);
+   MSG stale{};
+   if(!rc&&!PeekMessageW(&stale,nullptr,WM_TIMER,WM_TIMER,PM_REMOVE))rc=68;
+   idle.cancel();
+   if(!rc&&!idle.post_after_input(owner,[&](){++delivered;}))rc=69;
+   if(!rc)DispatchMessageW(&stale);
+   if(!rc&&(cancelled||delivered!=1))rc=70;
+   Sleep(50);pump();
+   if(!rc&&(cancelled||delivered!=2))rc=71;
+   if(!rc&&!idle.post_after_input(owner,[&](){++cancelled;}))rc=72;
+   idle.cancel();Sleep(50);pump();
+   if(!rc&&cancelled)rc=73;
+   if(!rc)std::cout<<"PASS: post-input low-priority timer observes queued host work first, cancels and rejects stale timer messages.\n";
  }
  if(!rc&&(!cybtype::word_native_pair(L"ghbdtn ",L"привет ")||
    cybtype::word_native_pair(L"ghbdtn ",L"прив ")||

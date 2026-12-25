@@ -508,31 +508,33 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
    auto* session=new(std::nothrow) AsyncWordRead([this,hold,seq,focus,root,deadline,context,expectedDoc,expectedPos,count,proof](TfEditCookie ec){
      word_stage(WordStage::WordAsyncReadEntered);
-     if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus))return S_FALSE;
+     const auto refused=[](WordStage stage){word_stage(stage);return S_FALSE;};
+     if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus))return refused(WordStage::WordReadStale);
      ComPtr<ITfRange> caret,span;
-     if(get_caret(context.Get(),ec,caret)!=S_OK||!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof)||
-        caret->Clone(span.GetAddressOf())!=S_OK||!span)return S_FALSE;
+     if(get_caret(context.Get(),ec,caret)!=S_OK)return refused(WordStage::WordReadCaret);
+     if(!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof))return refused(WordStage::WordReadScope);
+     if(caret->Clone(span.GetAddressOf())!=S_OK||!span)return refused(WordStage::WordReadClone);
      LONG moved=0; const LONG length=static_cast<LONG>(count+1);
-     if(span->ShiftStart(ec,-length,&moved,nullptr)!=S_OK||moved!=-length)return S_FALSE;
+     if(span->ShiftStart(ec,-length,&moved,nullptr)!=S_OK||moved!=-length)return refused(WordStage::WordReadExtent);
      wchar_t buf[42]{};ULONG n=0;
-     if(span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' ')return S_FALSE;
+     if(span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' ')return refused(WordStage::WordReadText);
      std::wstring before(buf,n);
-     if(!cybtype::plain_word(std::wstring_view(before).substr(0,count)))return S_FALSE;
+     if(!cybtype::plain_word(std::wstring_view(before).substr(0,count)))return refused(WordStage::WordReadShape);
      ComPtr<ITfRange> prior;
      LONG shifted=0;wchar_t prev[2]{};ULONG plen=0;
      if(span->Clone(prior.GetAddressOf())!=S_OK||!prior||prior->Collapse(ec,TF_ANCHOR_START)!=S_OK||
-        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK)return S_FALSE;
+        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK)return refused(WordStage::WordReadBoundary);
      if(shifted==-1){
        if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1||
-          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'))return S_FALSE;
-     }else if(shifted!=0)return S_FALSE;
+          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'))return refused(WordStage::WordReadBoundary);
+     }else if(shifted!=0)return refused(WordStage::WordReadBoundary);
      auto* dictionary=personal.refresh();
-     if(!dictionary)return S_FALSE;
+     if(!dictionary)return refused(WordStage::WordReadDictionary);
      const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
      if(!corrected.layout_changed||!cybtype::word_native_pair(before,corrected.text)||
-        !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count)))return S_FALSE;
+        !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count)))return refused(WordStage::WordReadNoChange);
      word_stage(WordStage::WordAsyncCandidate);
-     if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
+     if(!word_commit_idle.post_after_input(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
        const auto current=[&](){
          if(word_generation!=seq||GetTickCount64()>deadline){word_stage(WordStage::WordNativeGeneration);return false;}
@@ -567,7 +569,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
          default:break;
          }
        }
-     }))return S_FALSE;
+     }))return refused(WordStage::WordReadQueue);
      return S_OK;
    });
    if(session){
@@ -599,7 +601,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    ComPtr<ITfContext> context=ctx;
    word_sample_pending=true;
    try{
-     if(!word_commit_idle.post(module,[this,seq,deadline,focus,root,context,intent](){
+     if(!word_commit_idle.post_after_input(module,[this,seq,deadline,focus,root,context,intent](){
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
        if(word_generation!=seq)return;
        word_sample_pending=false;

@@ -12,19 +12,25 @@ enum class WordStage : DWORD {
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
  WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied,
- WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, WordNativeBoundaryResolved, Count
+ WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, WordNativeBoundaryResolved,
+ WordReadStale, WordReadCaret, WordReadScope, WordReadClone, WordReadExtent, WordReadText, WordReadBoundary, WordReadShape, WordReadDictionary, WordReadNoChange, WordReadQueue, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
-static_assert(WordStageCount<64);
+static_assert(WordStageCount>64&&WordStageCount<96);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v7";
-struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, last; };
-static_assert(sizeof(WordDiagData)==20);
-struct WordDiagSnapshot { ULONGLONG flags=0; DWORD last=0; };
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v8";
+struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, flagsExtra, last; };
+static_assert(sizeof(WordDiagData)==24);
+struct WordDiagSnapshot { ULONGLONG flags=0; DWORD extra=0,last=0; };
 inline constexpr ULONGLONG stage_bit(WordStage stage){
- const auto n=static_cast<DWORD>(stage);return n<WordStageCount?(ULONGLONG{1}<<n):0;
+ const auto n=static_cast<DWORD>(stage);return n<64&&n<WordStageCount?(ULONGLONG{1}<<n):0;
 }
-inline constexpr ULONGLONG word_stage_mask=(ULONGLONG{1}<<WordStageCount)-1;
+inline constexpr DWORD word_stage_extra_mask=(DWORD{1}<<(WordStageCount-64))-1;
+inline bool word_stage_present(WordDiagSnapshot data,WordStage stage) noexcept {
+ const auto n=static_cast<DWORD>(stage);
+ if(n>=WordStageCount)return false;
+ return n<64?(data.flags&stage_bit(stage))!=0:(data.extra&(DWORD{1}<<(n-64)))!=0;
+}
 
 class WordDiagSession {
  HANDLE map_=nullptr;WordDiagData* data_=nullptr;
@@ -50,12 +56,13 @@ class WordDiagSession {
    out={};if(!data_||data_->magic!=WordDiagMagic||InterlockedCompareExchange(&data_->active,0,0)!=1)return false;
    const DWORD low=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsLow,0,0));
    const DWORD high=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsHigh,0,0));
-   out.flags=((static_cast<ULONGLONG>(high)<<32)|low)&word_stage_mask;
+   out.flags=(static_cast<ULONGLONG>(high)<<32)|low;
+   out.extra=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsExtra,0,0))&word_stage_extra_mask;
    const DWORD last=static_cast<DWORD>(InterlockedCompareExchange(&data_->last,0,0));
    out.last=last<=WordStageCount?last:0;return true;
  }
  void reset(){
-   if(data_&&data_->magic==WordDiagMagic){InterlockedExchange(&data_->flagsLow,0);InterlockedExchange(&data_->flagsHigh,0);InterlockedExchange(&data_->last,0);}
+   if(data_&&data_->magic==WordDiagMagic){InterlockedExchange(&data_->flagsLow,0);InterlockedExchange(&data_->flagsHigh,0);InterlockedExchange(&data_->flagsExtra,0);InterlockedExchange(&data_->last,0);}
  }
  void close(){
    if(data_){InterlockedExchange(&data_->active,0);reset();UnmapViewOfFile(data_);data_=nullptr;}
@@ -66,14 +73,15 @@ class WordDiagSession {
 // process, and the verified live Word preview consent must still be active.
 // No permission to modify a document can ever derive from these flags.
 inline void record_word_stage(WordStage stage) noexcept {
- const ULONGLONG bit=stage_bit(stage);if(!bit)return;
+ const auto n=static_cast<DWORD>(stage);if(n>=WordStageCount)return;
  HANDLE h=OpenFileMappingW(FILE_MAP_WRITE,FALSE,WordDiagMap);if(!h)return;
  try { if(word_preview()){
    auto* d=static_cast<WordDiagData*>(MapViewOfFile(h,FILE_MAP_WRITE,0,0,sizeof(WordDiagData)));
    if(d){
      if(d->magic==WordDiagMagic&&InterlockedCompareExchange(&d->active,0,0)==1){
-       if(bit&0xffffffffull)InterlockedOr(&d->flagsLow,static_cast<LONG>(bit));
-       else InterlockedOr(&d->flagsHigh,static_cast<LONG>(bit>>32));
+       if(n<32)InterlockedOr(&d->flagsLow,static_cast<LONG>(DWORD{1}<<n));
+       else if(n<64)InterlockedOr(&d->flagsHigh,static_cast<LONG>(DWORD{1}<<(n-32)));
+       else InterlockedOr(&d->flagsExtra,static_cast<LONG>(DWORD{1}<<(n-64)));
        InterlockedExchange(&d->last,static_cast<LONG>(static_cast<DWORD>(stage)+1));
      }
      UnmapViewOfFile(d);
@@ -146,6 +154,17 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordNativeEventLost:return L"Подписка на события Word потеряна";
  case WordStage::WordNativeContextLost:return L"Контекст TSF или фокус Word изменился";
  case WordStage::WordNativeBoundaryResolved:return L"Подтверждён отложенный сдвиг на один пробел";
+ case WordStage::WordReadStale:return L"Отложенное чтение устарело или контекст изменился";
+ case WordStage::WordReadCaret:return L"TSF не подтвердил пустое выделение";
+ case WordStage::WordReadScope:return L"TSF не подтвердил допустимую область чтения";
+ case WordStage::WordReadClone:return L"Не удалось клонировать диапазон курсора";
+ case WordStage::WordReadExtent:return L"TSF не подтвердил длину свежего диапазона";
+ case WordStage::WordReadText:return L"Свежий диапазон TSF не содержит подтверждённое слово и пробел";
+ case WordStage::WordReadBoundary:return L"Не подтверждена предыдущая граница TSF";
+ case WordStage::WordReadShape:return L"Свежий токен не простой буквенный";
+ case WordStage::WordReadDictionary:return L"Личный словарь не прошёл проверку";
+ case WordStage::WordReadNoChange:return L"Нет однозначной замены раскладки";
+ case WordStage::WordReadQueue:return L"Не удалось отложить безопасную запись";
  default:return L"Нет наблюдения";
  }
 }

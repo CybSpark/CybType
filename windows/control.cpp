@@ -219,7 +219,7 @@ void refresh_word_diag(){
  report+=L"\r\n\r\nОтмеченные этапы (без текста и счётчиков):\r\n";
  for(DWORD i=0;i<cybtype::WordStageCount;++i){
    const auto stage=static_cast<cybtype::WordStage>(i);
-   if(data.flags&cybtype::stage_bit(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
+   if(cybtype::word_stage_present(data,stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
  }
  SetWindowTextW(wordDiagText,report.c_str());
 }
@@ -367,3 +367,4 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,586,nullptr,nullptr,instance,nullptr);
  if(!hwnd){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}cybtype::set_enabled(permit,false);CloseHandle(permit);if(layout_event){cybtype::set_enabled(layout_event,false);CloseHandle(layout_event);}if(instant_event){cybtype::set_enabled(instant_event,false);CloseHandle(instant_event);}if(word_event){cybtype::set_enabled(word_event,false);CloseHandle(word_event);}if(universal_event){cybtype::set_enabled(universal_event,false);CloseHandle(universal_event);}cybtype::set_enabled(lite,false);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);return static_cast<int>(msg.wParam);
 }
+
