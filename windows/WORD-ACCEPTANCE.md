@@ -112,3 +112,37 @@ next key still requires a completely fresh proof. No document text, keys,
 or previous proof is cached, and no document action is performed by this
 task. It is cancelled on context/focus change or deactivation. Diagnostics
 can distinguish whether native metadata was accessible outside key handling.
+
+## Committed-input Word experimental path
+
+Real Word x86 returned no synchronous callback in six typing trials despite
+successful service activation and the single-step update. The new Word-only
+path does not consume any Word keystroke. It subscribes to ITfTextEditSink,
+records only whether a letter or a space was pressed, and requires one exact
+contiguous one-character range change at the collapsed caret for each fresh
+letter and the final space. Any unmatched edit, moved caret, new key after
+the scheduled boundary, stale epoch, context/focus change, or lost consent
+cancels the candidate. It reads no text until positive ordinary-document
+NativeOM evidence outside the key callback and an asynchronous TSF read
+session confirm the exact anchored span. It handles equal-length known
+layout conversions after a space only; Enter, automatic profile switching,
+F8/double Shift, split-word repair and suggestions are not supported on
+this path yet. Ordinary Word Undo must be verified.
+
+Microsoft states that a TSF service should only modify text it entered
+as part of a composition. The read-only TSF session never writes to host
+text: the final deferred native Word Range operation has to independently
+confirm the same native document, unchanged insertion point, exact range
+text, ordinary document restrictions, uniform common font properties,
+and the final live input generation before changing only the word
+(not the space). No stored history or document content is exported.
+This is experimental until verified in actual Word, including formatting,
+undo, and protected-document tests. 
+
+A separate actual Word x86 NativeOM test (not CybType) replaced exactly
+`ghbdtn` with `привет`, retained the following space and collapsed caret,
+and one Document.Undo(1) restored the prior text. Plain and homogeneous
+bold/italic formatting survived, while mixed bold/italic lost its run
+boundaries. Consequently the native path must refuse mixed or unknown
+formatting, and full native Word acceptance must confirm refusal and
+preservation. Physical Ctrl+Z has not yet been verified.

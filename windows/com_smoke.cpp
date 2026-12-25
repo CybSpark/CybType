@@ -10,6 +10,7 @@
 #include "word_diagnostics.hpp"
 #include "word_scope_test.hpp"
 #include "word_idle_task.hpp"
+#include "word_native_edit.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -111,6 +112,14 @@ int wmain(int argc,wchar_t**argv){
    idle.destroy();pump();if(!rc&&(calls!=1||cancelled))rc=54;
    if(!rc)std::cout<<"PASS: one-shot Word UI-thread warmup defers work, refuses duplicate, cancels cleanly.\n";
  }
+ if(!rc&&(!cybtype::word_native_pair(L"ghbdtn ",L"привет ")||
+   cybtype::word_native_pair(L"ghbdtn ",L"прив ")||
+   cybtype::word_native_pair(L"gh bdtn ",L"приветx ")||
+   cybtype::word_native_pair(L"ghbdtn",L"привет")||
+   cybtype::word_native_pair(L"word ",L"word ")||
+   cybtype::word_native_pair(L"word ",L"work ")||
+   cybtype::word_native_pair(L"ghбdtn ",L"привет ")))rc=55;
+ if(!rc)std::cout<<"PASS: native Word candidate guard admits only exact equal-length changed single word plus space.\n";
  if(!rc&&!cybtype::test::test_word_native_model())rc=44;
  if(!rc){
    std::cout<<"PASS: native metadata adapter property types, document identity and protected/unknown contexts verified with synthetic IDispatch.\n";

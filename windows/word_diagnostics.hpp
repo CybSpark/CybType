@@ -11,12 +11,12 @@ enum class WordStage : DWORD {
  Disabled, ReadOnly, ScopeMissing, ScopeOther, ScopeAllowed,
  EditDenied, CaretDenied, OwnedRangeDenied, ConfigDenied, CompositionDenied, ChangeDenied, CompositionStarted,
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
- WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, Count
+ WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount<64);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v3";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v4";
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, last; };
 static_assert(sizeof(WordDiagData)==20);
 struct WordDiagSnapshot { ULONGLONG flags=0; DWORD last=0; };
@@ -116,6 +116,16 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordIdleProbeStarted:return L"Пробная проверка Word вне обработки клавиши";
  case WordStage::WordIdleProbeAllowed:return L"Модель документа доступна вне обработки клавиши";
  case WordStage::WordIdleProbeDenied:return L"Модель документа недоступна или неизвестна вне обработки клавиши";
+ case WordStage::WordEditSinkReady:return L"Подписка на завершённые изменения Word подключена";
+ case WordStage::WordEditSinkDenied:return L"Word не предоставил уведомления об изменениях";
+ case WordStage::WordEditObserved:return L"Получено завершённое изменение Word";
+ case WordStage::WordAsyncReadRequested:return L"Запрошена отложенная сессия чтения TSF";
+ case WordStage::WordAsyncReadEntered:return L"Отложенная сессия чтения TSF предоставлена";
+ case WordStage::WordAsyncReadDenied:return L"Отложенная сессия чтения TSF отклонена";
+ case WordStage::WordAsyncCandidate:return L"Подтверждён свежий словарный токен для исправления";
+ case WordStage::WordNativeEditDenied:return L"Word не подтвердил точную безопасную замену";
+ case WordStage::WordRangeRejected:return L"Изменённый диапазон не подтверждён как одиночный свежий ввод";
+ case WordStage::WordBoundaryReady:return L"Подтверждена граница последовательности свежего ввода";
  default:return L"Нет наблюдения";
  }
 }
