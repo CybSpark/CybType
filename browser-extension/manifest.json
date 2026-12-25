@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "CybType — Browser Preview",
+  "version": "0.1.0",
+  "description": "Local RU/EN text repair in one explicitly selected plain text area.",
+  "permissions": ["activeTab", "scripting"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "CybType: select a text area, then click to enable"},
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'; connect-src 'none'"}
+}

@@ -100,3 +100,7 @@ Actual v0.2.2 browser editor and isolated Windows control-panel captures from CI
 ![CybType Windows control panel](docs/control-panel-v0.2.2.png)
 
 [Typing trainer v0.2.2 — actual automated UI capture](docs/trainer-v0.2.2.png). The displayed speed is automated fixture input, not a human benchmark.
+
+## Separate browser extension candidate
+
+The optional [browser preview](browser-extension/README.md) is deliberately separate from native TSF. It uses temporary active-tab permission, a single explicitly selected ordinary textarea and the existing offline language engine. It does not change the OS input language or claim full Chrome/Edge/Word support. See its acceptance workflow and limitations before testing.

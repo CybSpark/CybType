@@ -1,0 +1,32 @@
+'use strict';
+// No persistent host or tabs permission, storage, network, or text messages.
+const labels = {
+  on: ['ON', 'CybType: active in the selected field only. Click to stop.'],
+  off: ['', 'CybType: select a text area, then click to enable'],
+  denied: ['!', 'CybType: only an eligible plain text area can be enabled']
+};
+async function badge(tabId, state) {
+  const [text,title] = labels[state] || labels.denied;
+  await chrome.action.setBadgeText({tabId,text});
+  await chrome.action.setTitle({tabId,title});
+}
+async function action(tab) {
+  if (!Number.isInteger(tab?.id)) return;
+  const tabId=tab.id;
+  try {
+    const results=await chrome.scripting.executeScript({
+      target:{tabId,frameIds:[0]},files:['engine.js','content.js']
+    });
+    const result=results.length===1 ? results[0].result : null;
+    await badge(tabId,result==='on'||result==='off'?result:'denied');
+  } catch { try { await badge(tabId,'denied'); } catch {} }
+}
+chrome.action.onClicked.addListener(action);
+chrome.runtime.onMessage.addListener((message,sender)=>{
+  if(sender.id===chrome.runtime.id && sender.frameId===0 &&
+     Number.isInteger(sender.tab?.id) && message?.type==='cybtype-disarmed')
+    badge(sender.tab.id,'off').catch(()=>{});
+});
+chrome.tabs.onUpdated.addListener((tabId,change)=>{
+  if(change.status==='loading') badge(tabId,'off').catch(()=>{});
+});
