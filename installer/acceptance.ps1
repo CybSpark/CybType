@@ -273,8 +273,19 @@ try {
         $newDll=Join-Path $base "$arch\CybTypeTsf.dll"
         if(!(Test-Path -LiteralPath $oldDll -PathType Leaf) -or !(Test-Path -LiteralPath $newDll -PathType Leaf) -or (Is-ScheduledDelete $newDll)){throw "New $arch path missing or queued for deletion."}
     }
+    # Verify the same exact user fixture survived both uninstallation and the
+    # next installation, then remove only our synthetic bytes so the isolated
+    # input probe can run (it intentionally requires empty personal settings).
+    if(!(Test-Path -LiteralPath $personal) -or (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $personalHash){
+        throw 'Upgrade did not preserve the synthetic personal dictionary.'
+    }
+    Write-Host 'PASS: existing personal dictionary survived replacement installation.'
+    $personalBytes=[System.IO.File]::ReadAllBytes($personal)
+    Remove-Item -LiteralPath $personal
     Invoke-InstalledProbe 'x64'
     Invoke-InstalledProbe 'x86'
+    if(Test-Path -LiteralPath $personal){throw 'Input probe left unexpected personal settings.'}
+    [System.IO.File]::WriteAllBytes($personal,$personalBytes)
     Write-Host 'PASS: different build registered and actual input tested in both bitnesses, without Windows restart, while old DLLs remain locked.'
     foreach($lock in $locks){$lock.Dispose()};$locks=@()
     Remove-Preview
