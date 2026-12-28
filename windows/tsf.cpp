@@ -684,7 +684,35 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        if(word_chain_doc&&!cybtype::word_same_identity(word_chain_doc.Get(),sample.doc.Get()))word_clear_chain();
        word_chain_doc=sample.doc;word_chain_deadline=GetTickCount64()+1500;
        word_stage(WordStage::WordEditObserved);
-       if(intent==WordIntent::Letter){word_chain.letter(sample.pos);return;}
+       if(intent==WordIntent::Letter){
+         if(!word_chain.begin_idle_first_retry(sample.pos)){word_chain.letter(sample.pos);return;}
+         // Word may deliver the post-key callback before committing the
+         // first character. A zero delta isn't an observed character.
+         // Allow a single low-priority metadata retry and cancel on ANY
+         // newer key/event. Never count from a guessed old position.
+         auto expectedDoc=sample.doc;
+         word_sample_pending=true;
+         if(!word_commit_idle.post_after_input(module,[this,seq,deadline,focus,root,context,expectedDoc](){
+           ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
+           if(word_generation!=seq)return;
+           word_sample_pending=false;
+           if(GetTickCount64()>deadline||!word_current(context.Get(),focus)||
+              word_generation!=seq||!word_events.active()||word_chain_doc.Get()!=expectedDoc.Get()){
+             word_cancel_all();return;
+           }
+           cybtype::WordCaretSnapshot later;
+           if(!cybtype::word_caret_snapshot(focus,root,later,false)||word_generation!=seq||
+              !cybtype::word_same_identity(expectedDoc.Get(),later.doc.Get())||
+              !cybtype::word_same_identity(word_event_app.Get(),later.app.Get())||
+              !word_current(context.Get(),focus)||word_generation!=seq||
+              GetTickCount64()>deadline||!word_events.active()||
+              !word_chain.complete_idle_first_retry(later.pos)){
+             word_cancel_all();return;
+           }
+           word_stage(WordStage::WordEditObserved);
+         }))word_cancel_all();
+         return;
+       }
        const unsigned count=word_chain.space(sample.pos);
        if(!count){word_stage(WordStage::WordRangeRejected);return;}
        // The full Word proof was freshly obtained by the Space snapshot.

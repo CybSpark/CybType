@@ -64,5 +64,28 @@ int main() {
  assert(chain.letter(101));
  assert(!chain.seed_idle_baseline(101,101)); // never replace an active token
  assert(chain.count()==1);
+ // In cold Word, the first posted sample may still show the exact
+ // pre-key position. It is not a character until a later fresh +1.
+ chain.reset();
+ assert(chain.seed_idle_baseline(60,60));
+ assert(chain.begin_idle_first_retry(60));
+ assert(chain.count()==0);
+ assert(chain.complete_idle_first_retry(61)&&chain.count()==1);
+ assert(chain.letter(62)&&chain.space(63)==2);
+ chain.reset();
+ assert(chain.seed_idle_baseline(60,60));
+ assert(chain.begin_idle_first_retry(60));
+ assert(!chain.complete_idle_first_retry(60)&&chain.count()==0);
+ chain.reset();
+ assert(chain.seed_idle_baseline(60,60));
+ assert(chain.begin_idle_first_retry(60));
+ assert(!chain.complete_idle_first_retry(62)&&chain.count()==0);
+ chain.reset();
+ assert(chain.seed_idle_baseline(60,60));
+ assert(chain.begin_idle_first_retry(60));
+ chain.reset();
+ assert(!chain.complete_idle_first_retry(61)&&chain.count()==0);
+ chain.baseline(60);
+ assert(!chain.begin_idle_first_retry(60)); // no pre-input idle proof
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

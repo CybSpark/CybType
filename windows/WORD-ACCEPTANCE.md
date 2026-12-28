@@ -255,3 +255,24 @@ range, identity, deadline, formatting and lexical checks. Rapid first input
 may still precede the snapshot; in that case the first partial word must be
 skipped. A real Word first-word and repeated-sequence regression test is
 required for this candidate.
+
+## Cold entry retry candidate
+
+The first preflight-only revision (source
+`057136437b4a8672583fec0b8bef734eeba78e2a`, build 52290659698-1-1) was
+tested in actual modern DOCX on Word x86. Preflight reported a positive
+metadata sample but the first layout word still passed through after
+profile selection and after Enter. Ten known warm tokens in each
+direction all corrected at fast input. The first cold word is not
+considered fixed.
+
+The revised candidate adds one bounded 15 ms low-priority metadata retry
+only when the preflight seeded an empty chain and the first post-key
+sample shows exactly the pre-input position. That zero delta is not a
+character. The retry must independently prove exactly +1, unchanged
+generation, focus, TSF context, document identity and live Word events.
+A newer key or event cancels it, and zero/negative/larger deltas still
+refuse. No key character, text read, or mutation is added by the retry.
+Test cases cover a successful +1, zero or +2 rejection, reset, unseeded
+position, and stale/cancelled one-shot timers. The real Word acceptance
+must be repeated against this exact build.
