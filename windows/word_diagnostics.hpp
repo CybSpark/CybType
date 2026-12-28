@@ -13,12 +13,12 @@ enum class WordStage : DWORD {
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
  WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied,
  WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, WordNativeBoundaryResolved, WordSampleSuperseded,
- WordColdBaselineQueued, WordColdBaselineCancelledByKey, WordColdBaselineCancelledByEvent, WordColdBaselineCancelledOther, WordColdBaselineRejected, WordColdSeedReady, WordColdSeedExpired, WordColdNoBaseline, WordColdSeedFirstAccepted, WordColdSeedFirstRejected, WordColdRetryQueued, WordColdRetryStarted, WordColdRetryAccepted, WordColdRetryRejected, WordColdRetrySuperseded, WordColdSeedInvalidated, WordColdRetryPostFailed, WordColdBaselinePostFailed, WordColdPreKeyStarted, WordColdPreKeyAccepted, WordColdPreKeyRejected, Count
+ WordColdBaselineQueued, WordColdBaselineCancelledByKey, WordColdBaselineCancelledByEvent, WordColdBaselineCancelledOther, WordColdBaselineRejected, WordColdSeedReady, WordColdSeedExpired, WordColdNoBaseline, WordColdSeedFirstAccepted, WordColdSeedFirstRejected, WordColdRetryQueued, WordColdRetryStarted, WordColdRetryAccepted, WordColdRetryRejected, WordColdRetrySuperseded, WordColdSeedInvalidated, WordColdRetryPostFailed, WordColdBaselinePostFailed, WordColdPreKeyStarted, WordColdPreKeyAccepted, WordColdPreKeyRejected, WordChainLetterRejected, WordChainRetryQueued, WordChainRetryAccepted, WordChainRetryRejected, WordAsyncStale, WordAsyncScopeDenied, WordAsyncSpanDenied, WordAsyncPriorDenied, WordAsyncRuleDenied, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount>64&&WordStageCount<=96);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v10";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v11";
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, flagsExtra, last; };
 static_assert(sizeof(WordDiagData)==24);
 inline constexpr ULONGLONG stage_bit(WordStage stage){
@@ -174,13 +174,22 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordColdRetryStarted:return L"Повторная проверка началась";
  case WordStage::WordColdRetryAccepted:return L"Повторная проверка подтвердила ровно один сдвиг";
  case WordStage::WordColdRetryRejected:return L"Повторная проверка не подтвердила безопасный сдвиг";
- case WordStage::WordColdRetrySuperseded:return L"Новая клавиша отменила повторную проверку";
+ case WordStage::WordColdRetrySuperseded:return L"Новая клавиша отменила повторную проверку позиции";
  case WordStage::WordColdSeedInvalidated:return L"Событие Word аннулировало начальную позицию";
  case WordStage::WordColdRetryPostFailed:return L"Не удалось запланировать повторную проверку";
  case WordStage::WordColdBaselinePostFailed:return L"Не удалось запланировать начальную проверку";
  case WordStage::WordColdPreKeyStarted:return L"Начальная проверка до обработки первого ввода";
  case WordStage::WordColdPreKeyAccepted:return L"Начальная позиция подтверждена до обработки ввода";
  case WordStage::WordColdPreKeyRejected:return L"До обработки ввода позиция не подтверждена";
+ case WordStage::WordChainLetterRejected:return L"Не подтверждён последовательный сдвиг внутри слова";
+ case WordStage::WordChainRetryQueued:return L"Нулевой сдвиг внутри последовательности: запрошена повторная проверка";
+ case WordStage::WordChainRetryAccepted:return L"Повторная проверка последовательности подтвердила ровно один сдвиг";
+ case WordStage::WordChainRetryRejected:return L"Повторная проверка последовательности не подтвердила сдвиг";
+ case WordStage::WordAsyncStale:return L"Асинхронное чтение отменено или устарело";
+ case WordStage::WordAsyncScopeDenied:return L"Асинхронный допуск к тексту не подтверждён";
+ case WordStage::WordAsyncSpanDenied:return L"Точный диапазон слова с пробелом не подтверждён";
+ case WordStage::WordAsyncPriorDenied:return L"Граница перед словом не подтверждена";
+ case WordStage::WordAsyncRuleDenied:return L"Словарное правило безопасной замены не подтверждено";
  default:return L"Нет наблюдения";
  }
 }

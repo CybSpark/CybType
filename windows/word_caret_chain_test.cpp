@@ -142,5 +142,41 @@ int main() {
  assert(!chain.letter(123));assert(chain.count()==0);
  chain.reset();assert(chain.seed_idle_baseline(121,121));
  assert(chain.letter(122)&&chain.letter(123)&&chain.space(124)==2);
+ // Cold chain after a correct first-letter retry: Word may again report
+ // the prior position on the *next* key. Old code letter(101) erased the
+ // first confirmed count, yielding a partial candidate on Space.
+ chain.reset();assert(chain.seed_idle_baseline(100,100));
+ assert(chain.begin_idle_first_retry(100)&&chain.complete_idle_first_retry(101));
+ assert(!chain.letter(101)&&chain.count()==0); // reproduces old caller's loss
+ chain.reset();assert(chain.seed_idle_baseline(100,100));
+ assert(chain.begin_idle_first_retry(100)&&chain.complete_idle_first_retry(101));
+ assert(chain.count()==1);
+ assert(chain.begin_zero_retry(101,false)&&chain.retrying()&&chain.count()==1);
+ assert(!chain.begin_zero_retry(101,false)); // no nested/repeated retry
+ assert(chain.complete_zero_letter(102)&&chain.count()==2);
+ for(long n=102;n<106;++n){
+   assert(chain.begin_zero_retry(n,false));
+   assert(chain.complete_zero_letter(n+1));
+ }
+ assert(chain.count()==6);
+ assert(chain.begin_zero_retry(106,true)&&chain.count()==6);
+ assert(chain.complete_zero_space(107)==6&&!chain.retrying());
+ // The confirmed boundary is a new baseline, never a permission to count
+ // a zero on the first letter without an independently proved idle seed.
+ assert(!chain.begin_zero_retry(107,false));
+ assert(chain.letter(108));
+ assert(chain.begin_zero_retry(108,false));
+ assert(!chain.complete_zero_letter(110)&&chain.count()==0); // +2 rejected
+ chain.reset();assert(chain.seed_idle_baseline(200,200)&&chain.letter(201));
+ assert(chain.begin_zero_retry(201,false));
+ assert(!chain.complete_zero_letter(201)&&chain.count()==0); // zero rejected
+ chain.baseline(300);assert(chain.letter(301)&&chain.letter(302));
+ assert(chain.begin_zero_retry(302,true));
+ chain.reset();assert(chain.complete_zero_space(303)==0); // cancellation
+ chain.baseline(400);assert(chain.letter(401)&&chain.letter(402));
+ assert(chain.begin_zero_retry(402,true));
+ assert(!chain.complete_zero_letter(403)); // wrong intent
+ chain.baseline(500);assert(chain.letter(501));
+ assert(!chain.begin_zero_retry(501,true)); // too short
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

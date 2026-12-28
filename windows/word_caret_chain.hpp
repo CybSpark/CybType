@@ -16,31 +16,49 @@ class WordColdProbeGate {
 class WordCaretChain {
  long last_=-1, confirmed_space_=-1;
  unsigned count_=0;
- enum class IdleSeed{None,Ready,Retrying};
+ enum class IdleSeed{None,Ready};
  IdleSeed idle_seed_=IdleSeed::None;
+ enum class Retry{None,Letter,Space};
+ Retry retry_=Retry::None;
  public:
- void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;}
- void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;}
+ void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;retry_=Retry::None;}
+ void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;retry_=Retry::None;}
  // No character is inferred. The caller must independently verify two
  // matching metadata-only samples before the next physical key.
  bool seed_idle_baseline(long first,long second)noexcept{
    if(count_!=0||established()||first<0||first!=second||first>=2147483647L)return false;
    baseline(first);idle_seed_=IdleSeed::Ready;return true;
  }
- // One delayed observation is permitted when the first physical letter
- // had a freshly proved idle baseline but the posted sample has not moved.
- // That zero delta NEVER counts as input.
+ // A zero delta may mean Word's position sample was taken before it
+ // finished the current key. Re-observe only a known fresh chain (or a
+ // verified idle seed), exactly once; a zero never counts as a letter.
+ bool begin_zero_retry(long pos,bool boundary)noexcept{
+   if(retry_!=Retry::None||last_<0||last_>=2147483647L||pos!=last_)return false;
+   if(boundary){if(count_<2)return false;retry_=Retry::Space;}
+   else {
+     if(count_>=40||(count_==0&&idle_seed_!=IdleSeed::Ready))return false;
+     retry_=Retry::Letter;
+   }
+   return true;
+ }
+ bool complete_zero_letter(long pos)noexcept{
+   if(retry_!=Retry::Letter||last_<0||last_>=2147483647L||pos!=last_+1){reset();return false;}
+   retry_=Retry::None;idle_seed_=IdleSeed::None;return letter(pos);
+ }
+ unsigned complete_zero_space(long pos)noexcept{
+   if(retry_!=Retry::Space||last_<0||last_>=2147483647L||pos!=last_+1){reset();return 0;}
+   retry_=Retry::None;return space(pos);
+ }
+ // Dedicated first-letter wrappers retained for prior regression cases.
  bool begin_idle_first_retry(long pos)noexcept{
-   if(idle_seed_!=IdleSeed::Ready||count_!=0||last_<0||pos!=last_)return false;
-   idle_seed_=IdleSeed::Retrying;return true;
+   return idle_ready()&&count_==0&&begin_zero_retry(pos,false);
  }
  bool complete_idle_first_retry(long pos)noexcept{
-   if(idle_seed_!=IdleSeed::Retrying||count_!=0||last_<0||
-      last_>=2147483647L||pos!=last_+1){reset();return false;}
-   idle_seed_=IdleSeed::None;return letter(pos);
+   if(!idle_retrying()){reset();return false;}
+   return complete_zero_letter(pos);
  }
  bool letter(long pos)noexcept{
-   if(idle_seed_==IdleSeed::Retrying){reset();return false;}
+   if(retry_!=Retry::None){reset();return false;}
    idle_seed_=IdleSeed::None;
    // Native Word's per-key metadata can still be one position late after
    // the independently confirmed Space. Choose only between the two
@@ -53,6 +71,7 @@ class WordCaretChain {
    last_=pos;++count_;return true;
  }
  unsigned space(long pos)noexcept{
+   if(retry_!=Retry::None){reset();return 0;}
    const unsigned result=count_>=2&&last_>=0&&last_<2147483647L&&pos==last_+1?count_:0;
    baseline(pos);return result;
  }
@@ -60,11 +79,12 @@ class WordCaretChain {
  // transaction for the same fresh Space. A stale baseline or a partially
  // typed next token must never be repaired or adopted.
  bool reconcile_space(long expected,long resolved)noexcept{
-   if(count_!=0||last_<0||last_!=expected||expected>=2147483647L||resolved!=expected+1)return false;
+   if(retry_!=Retry::None||count_!=0||last_<0||last_!=expected||expected>=2147483647L||resolved!=expected+1)return false;
    confirmed_space_=resolved;return true;
  }
- bool idle_ready()const noexcept{return idle_seed_==IdleSeed::Ready;}
- bool idle_retrying()const noexcept{return idle_seed_==IdleSeed::Retrying;}
+ bool idle_ready()const noexcept{return idle_seed_==IdleSeed::Ready&&retry_==Retry::None;}
+ bool idle_retrying()const noexcept{return idle_seed_==IdleSeed::Ready&&retry_==Retry::Letter;}
+ bool retrying()const noexcept{return retry_!=Retry::None;}
  unsigned count()const noexcept{return count_;}
  bool established()const noexcept{return last_>=0;}
 };

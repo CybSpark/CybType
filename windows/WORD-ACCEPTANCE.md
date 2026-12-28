@@ -382,3 +382,46 @@ formatting preservation; Word Undo; and no noticeable input stalls. The CI
 runner does not provide licensed desktop Word. Avoid claiming support from
 synthetic numeric tests or from compilation. If cold pre-key metadata is
 still rejected in the host, do not relax any validation or add a global hook.
+
+## Actual pre-key candidate acceptance and bounded follow-up (2026-12-28)
+
+Exact source `69fb08a5d14c7cd6c686f7bc9badc5e7e1c0c0ff`, Windows
+build 52304638740-1-1, Tests 52304638722 and Windows 52304638740: both
+passed. Staged update on Word 16.0.5569.1000 x86 did not restart Windows.
+Two isolated slow cold attempts after a deliberate >1.5 s pause (profile
+entry and middle of the same paragraph) each showed: successful pre-key
+seed, first zero-delta retry and subsequent +1 confirmation, actual boundary
+ready, asynchronous TSF read entered, ordinary Word scope allowed, but
+no candidate stage. The first layout word was unchanged in both. The
+following new-paragraph series corrected 2/3, and two rapid warm series
+corrected 10/10 each: total 22/25; Word Ctrl+Z restored the last original
+wrong-layout word. The separate PAGE-field fixture passed three words
+through unchanged with explicit pre-key denial and no correction. Both
+on-disk synthetic fixture hashes remained unchanged after closing without
+saving; helper and diagnostic modes were then disabled. No actual user
+documents were used. This confirms initial position proof but does not
+prove which exact async candidate condition failed.
+
+A deterministic flaw remains in the previous chain: after the first retry
+confirms +1, the next posted sample can still equal that confirmed position.
+The previous caller discarded the entire word count on that zero, yet could
+form a partial word candidate at the end. The preceding-character guard
+then correctly refuses any partial suffix. The new synthetic test models
+this path explicitly; it is a plausible explanation to test, not yet a
+proven account of the actual Word failure above.
+
+The next candidate allows one delayed verification for any zero-delta key
+in an independently established fresh chain, including Space when at least
+two fresh letters are proved. The initial unverified baseline never
+qualifies. Only a new exact +1 confirms the corresponding letter/space;
+zero, negative, +2, stale, wrong-intent, overflow or newer input/event still
+reset/refuse. Deferred Space independently refreshes the FULL document
+metadata before the unchanged scope/TSF/native transaction. A successful
+prior word's alternative-space handling is unchanged. No broadening of the
+read/write ranges, input collection or content history is introduced.
+The v11 stage-only diagnostic flags distinguish stale async read, scope,
+span/word, prior boundary and dictionary/pair rejection plus chain retry
+results, without recording position, count, input, text or timing.
+Next test should evaluate both slow and fast, both directions, new paragraph,
+idle, restricted DOCX, and exact Ctrl+Z; no claim of actual cold correction
+until verified.

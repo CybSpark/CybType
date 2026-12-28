@@ -587,29 +587,40 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
    auto* session=new(std::nothrow) AsyncWordRead([this,hold,seq,focus,root,deadline,context,expectedDoc,expectedPos,count,proof](TfEditCookie ec){
      word_stage(WordStage::WordAsyncReadEntered);
-     if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus))return S_FALSE;
+     if(word_generation!=seq||GetTickCount64()>deadline||!word_current(context.Get(),focus)){
+       word_stage(WordStage::WordAsyncStale);return S_FALSE;
+     }
      ComPtr<ITfRange> caret,span;
-     if(get_caret(context.Get(),ec,caret)!=S_OK||!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof)||
-        caret->Clone(span.GetAddressOf())!=S_OK||!span)return S_FALSE;
+     if(get_caret(context.Get(),ec,caret)!=S_OK||!scope_allowed(context.Get(),ec,caret.Get(),exclusions,&proof)){
+       word_stage(WordStage::WordAsyncScopeDenied);return S_FALSE;
+     }
+     // A reentrant context/scope query can supersede the observation.
+     if(word_generation!=seq||GetTickCount64()>deadline||!word_events.active()||!proof.matches(GetFocus(),GetForegroundWindow(),context.Get())){
+       word_stage(WordStage::WordAsyncStale);return S_FALSE;
+     }
+     if(caret->Clone(span.GetAddressOf())!=S_OK||!span){word_stage(WordStage::WordAsyncSpanDenied);return S_FALSE;}
      LONG moved=0; const LONG length=static_cast<LONG>(count+1);
-     if(span->ShiftStart(ec,-length,&moved,nullptr)!=S_OK||moved!=-length)return S_FALSE;
+     if(span->ShiftStart(ec,-length,&moved,nullptr)!=S_OK||moved!=-length){word_stage(WordStage::WordAsyncSpanDenied);return S_FALSE;}
      wchar_t buf[42]{};ULONG n=0;
-     if(span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' ')return S_FALSE;
+     if(span->GetText(ec,0,buf,42,&n)!=S_OK||n!=count+1||buf[count]!=L' '){word_stage(WordStage::WordAsyncSpanDenied);return S_FALSE;}
      std::wstring before(buf,n);
-     if(!cybtype::plain_word(std::wstring_view(before).substr(0,count)))return S_FALSE;
+     if(!cybtype::plain_word(std::wstring_view(before).substr(0,count))){word_stage(WordStage::WordAsyncSpanDenied);return S_FALSE;}
      ComPtr<ITfRange> prior;
      LONG shifted=0;wchar_t prev[2]{};ULONG plen=0;
      if(span->Clone(prior.GetAddressOf())!=S_OK||!prior||prior->Collapse(ec,TF_ANCHOR_START)!=S_OK||
-        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK)return S_FALSE;
+        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
      if(shifted==-1){
        if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1||
-          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'))return S_FALSE;
-     }else if(shifted!=0)return S_FALSE;
+          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n')){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
+     }else if(shifted!=0){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
+     if(word_generation!=seq||GetTickCount64()>deadline||!word_events.active()||!proof.matches(GetFocus(),GetForegroundWindow(),context.Get())){
+       word_stage(WordStage::WordAsyncStale);return S_FALSE;
+     }
      auto* dictionary=personal.refresh();
-     if(!dictionary)return S_FALSE;
+     if(!dictionary){word_stage(WordStage::WordAsyncRuleDenied);return S_FALSE;}
      const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
      if(!corrected.layout_changed||!cybtype::word_native_pair(before,corrected.text)||
-        !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count)))return S_FALSE;
+        !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count))){word_stage(WordStage::WordAsyncRuleDenied);return S_FALSE;}
      word_stage(WordStage::WordAsyncCandidate);
      if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
@@ -670,7 +681,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  void word_note_key(ITfContext* ctx,WPARAM key,LPARAM data){
    if(word_sample_pending){
-     if(word_chain.idle_retrying())word_stage(WordStage::WordColdRetrySuperseded);
+     if(word_chain.retrying())word_stage(WordStage::WordColdRetrySuperseded);
      word_stage(WordStage::WordSampleSuperseded);
      word_clear_chain();
    }
@@ -738,48 +749,60 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        word_chain_doc=sample.doc;word_chain_deadline=GetTickCount64()+1500;
        if(full)word_cold_gate.reset(); // successful full independent proof
        word_stage(WordStage::WordEditObserved);
-       if(intent==WordIntent::Letter){
-         const bool seeded=word_chain.idle_ready(),missing=!word_chain.established();
-         if(!word_chain.begin_idle_first_retry(sample.pos)){
-           const bool accepted=word_chain.letter(sample.pos);
-           if(seeded)word_stage(accepted?WordStage::WordColdSeedFirstAccepted:WordStage::WordColdSeedFirstRejected);
-           else if(missing)word_stage(WordStage::WordColdNoBaseline);
-           return;
-         }
-         // Word may deliver the post-key callback before committing the
-         // first character. A zero delta isn't an observed character.
-         // Allow a single low-priority metadata retry and cancel on ANY
-         // newer key/event. Never count from a guessed old position.
+       const bool seeded=word_chain.idle_ready(),missing=!word_chain.established();
+       // A first-key retry confirms +1 independently, but the next posted
+       // Word sample may again lag at that same position. Retry any known
+       // active chain once for that key. Zero is never counted, and a newer
+       // key/event cancels rather than guessing old text or missing input.
+       if(word_chain.begin_zero_retry(sample.pos,intent==WordIntent::Space)){
          auto expectedDoc=sample.doc;
          word_sample_pending=true;
-         word_stage(WordStage::WordColdRetryQueued);
-         if(!word_commit_idle.post_after_input(module,[this,seq,deadline,focus,root,context,expectedDoc](){
+         word_stage(seeded?WordStage::WordColdRetryQueued:WordStage::WordChainRetryQueued);
+         if(!word_commit_idle.post_after_input(module,[this,seq,deadline,focus,root,context,expectedDoc,intent,seeded](){
            ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
            if(word_generation!=seq)return;
            word_sample_pending=false;
-           word_stage(WordStage::WordColdRetryStarted);
+           if(seeded)word_stage(WordStage::WordColdRetryStarted);
+           const auto rejected=[&](){word_stage(seeded?WordStage::WordColdRetryRejected:WordStage::WordChainRetryRejected);word_cancel_all();};
            if(GetTickCount64()>deadline||!word_current(context.Get(),focus)||
               word_generation!=seq||!word_events.active()||word_chain_doc.Get()!=expectedDoc.Get()){
-             word_stage(WordStage::WordColdRetryRejected);word_cancel_all();return;
+             rejected();return;
            }
            cybtype::WordCaretSnapshot later;
-           if(!cybtype::word_caret_snapshot(focus,root,later,false)||word_generation!=seq||
+           // A retried Space must independently pass the FULL ordinary
+           // document proof again before the usual TSF read/transaction.
+           if(!cybtype::word_caret_snapshot(focus,root,later,intent==WordIntent::Space)||word_generation!=seq||
               !cybtype::word_same_identity(expectedDoc.Get(),later.doc.Get())||
               !cybtype::word_same_identity(word_event_app.Get(),later.app.Get())||
               !word_current(context.Get(),focus)||word_generation!=seq||
-              GetTickCount64()>deadline||!word_events.active()||
-              !word_chain.complete_idle_first_retry(later.pos)){
-             word_stage(WordStage::WordColdRetryRejected);word_cancel_all();return;
+              GetTickCount64()>deadline||!word_events.active()){
+             rejected();return;
            }
-           word_stage(WordStage::WordEditObserved);word_stage(WordStage::WordColdRetryAccepted);
+           if(intent==WordIntent::Letter){
+             if(!word_chain.complete_zero_letter(later.pos)){rejected();return;}
+             word_stage(WordStage::WordEditObserved);
+             word_stage(seeded?WordStage::WordColdRetryAccepted:WordStage::WordChainRetryAccepted);
+             return;
+           }
+           const unsigned count=word_chain.complete_zero_space(later.pos);
+           if(!count){rejected();return;}
+           word_stage(WordStage::WordChainRetryAccepted);word_stage(WordStage::WordBoundaryReady);
+           cybtype::WordProof proof{focus,root,context.Get(),GetTickCount64()};
+           word_schedule_boundary(context.Get(),expectedDoc,later.pos,count,proof,seq,focus,root,GetTickCount64()+600);
          })){word_stage(WordStage::WordColdRetryPostFailed);word_cancel_all();}
+         return;
+       }
+       if(intent==WordIntent::Letter){
+         const bool accepted=word_chain.letter(sample.pos);
+         if(seeded)word_stage(accepted?WordStage::WordColdSeedFirstAccepted:WordStage::WordColdSeedFirstRejected);
+         else if(missing)word_stage(WordStage::WordColdNoBaseline);
+         else if(!accepted)word_stage(WordStage::WordChainLetterRejected);
          return;
        }
        const unsigned count=word_chain.space(sample.pos);
        if(!count){word_stage(WordStage::WordRangeRejected);return;}
-       // The full Word proof was freshly obtained by the Space snapshot.
-       // Obtain an independent async read lock and explicit scope check
-       // before touching even the exact bounded input span.
+       // Full Word proof freshly obtained by the Space snapshot, followed
+       // by an independent async read lock and explicit scope check.
        word_stage(WordStage::WordBoundaryReady);
        cybtype::WordProof proof{focus,root,context.Get(),GetTickCount64()};
        word_schedule_boundary(context.Get(),sample.doc,sample.pos,count,proof,seq,focus,root,GetTickCount64()+600);
