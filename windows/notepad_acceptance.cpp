@@ -46,6 +46,13 @@ bool send(HWND top,HWND edit,DWORD pid,WORD vk){
  INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
  if(SendInput(2,in,sizeof(INPUT))!=2)return false;Sleep(120);return focused(top,edit,pid);
 }
+bool shift_tap(HWND top,HWND edit,DWORD pid){
+ // A physical left Shift tap, on the same unique hosted synthetic editor.
+ if(!focused(top,edit,pid))return false;
+ INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wScan=0x2a;in[0].ki.dwFlags=KEYEVENTF_SCANCODE;
+ in[1]=in[0];in[1].ki.dwFlags|=KEYEVENTF_KEYUP;
+ if(SendInput(2,in,sizeof(INPUT))!=2)return false;Sleep(120);return focused(top,edit,pid);
+}
 }
 int wmain(){
  std::ofstream out("notepad-acceptance.txt",std::ios::trunc);
@@ -124,6 +131,30 @@ int wmain(){
  if(active_language()!=LangEn)return report(5,"FAIL: classic Notepad switched at Space without fresh scope.");
  if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver F8/Enter in synthetic editor.");
  if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n"))||active_language()!=LangEn)return report(6,"FAIL: classic composition undo or pre-Enter layout failed.");
- return report(0,"PASS: real classic Notepad Enter-only safety; no Space profile switch, TSF composition and F8 before Enter verified.");
+ out<<"PASS: real classic Notepad Enter-only safety; no Space profile switch, TSF composition and F8 before Enter verified.\n";
+ // A second independent synthetic composition verifies the actual double
+ // Shift hotkey, not just the portable timing state machine.
+ const auto reset_synthetic=[&](){
+   DWORD_PTR ignored=0;
+   return focused(s.window,controls.edit,s.pid)&&
+     SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""),SMTO_ABORTIFHUNG,500,&ignored)&&text_equals(controls.edit,L"");
+ };
+ if(!reset_synthetic())return report(77,"SKIP: could not reset the dedicated editor for double Shift.");
+ for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic editor lost focus before double Shift.");
+ if(!shift_tap(s.window,controls.edit,s.pid)||!shift_tap(s.window,controls.edit,s.pid)||!send(s.window,controls.edit,s.pid,VK_RETURN))
+   return report(77,"SKIP: could not deliver two Shift taps and commit.");
+ if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n"))||active_language()!=LangEn)
+   return report(7,"FAIL: double Shift did not restore the synthetic token before Enter.");
+ out<<"PASS: actual double Shift undid the synthetic correction.\n";
+ // Revocation must leave ordinary input untouched. Neither keyboard layout
+ // toggle is allowed to bypass the paused assistant.
+ if(!reset_synthetic())return report(77,"SKIP: could not reset the dedicated editor for pause.");
+ if(!cybtype::set_enabled(permit,false))return report(8,"FAIL: could not pause synthetic session.");
+ for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
+   if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic editor lost focus during pause.");
+ if(!text_equals(controls.edit,L"ghbdtn ")||active_language()!=LangEn)
+   return report(9,"FAIL: paused helper altered synthetic Notepad input or layout.");
+ return report(0,"PASS: classic Notepad correction, F8, double Shift and pause verified, no unsafe Space switch.");
 
 }

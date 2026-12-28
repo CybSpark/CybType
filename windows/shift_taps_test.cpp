@@ -19,5 +19,11 @@ int main(){
  s.press(42,2300,false,false);assert(!s.release(42,2320,false));
  s.reset();s.press(42,2400,false,false);assert(!s.release(54,2420,false));
  s.press(42,2500,false,false);assert(!s.release(42,2490,false));
+ // Invalid or stray releases, even at the beginning of a monotonic clock.
+ s.reset();assert(!s.release(0,0,false));assert(!s.release(42,1,false));
+ s.press(42,0,false,false);assert(!s.release(42,250,false));
+ s.press(42,700,false,false);assert(s.release(42,950,false));
+ s.reset();s.press(42,10,false,false);assert(!s.release(42,20,false));
+ s.press(42,471,false,false);assert(!s.release(42,480,false));
  std::cout<<"Shift tap state tests passed\n";
 }

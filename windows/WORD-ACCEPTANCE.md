@@ -485,3 +485,29 @@ reader also opened all seven packages locally; actual desktop Word
 acceptance remains a separate requirement. Do not copy real documents into
 the test suite. Before and after each manual trial, compare the original
 fixture hash to the manifest and close without saving synthetic inputs.
+
+## Cross-editor regression gate (preview branch)
+
+The fixture-generator commit `61d0696e9ac975e44d47e90237ef1b0920e9eb4b`
+passed Tests 52310649908 and Windows dual-architecture 52310650031.
+Preview branch changes now also schedule the existing disposable Windows
+TSF synthetic UI workflow, formerly only automatic on main. The harness
+reuses its own unique empty Notepad fixture and foreground/process checks;
+new checks exercise actual double Shift undo and pass-through after session
+pause. It does not open a user's document or run on a personal test PC.
+A skip because hosted Windows lacks a compatible interactive Notepad is not
+a pass, and the workflow still reports that installed desktop Word is not
+configured for actual application acceptance.
+
+The cloud audit also found that the web engine's known personal word
+`привет` still suggested extending it to `приветствие`; this contradicted
+the native Rust locked-prefix policy. The portable web/offline engine now
+refuses suggestions on protected personal words just as it does on
+exceptions, while unlocked/partial prefixes continue to offer suggestions.
+The native owned-composition rule now refuses malformed leading-space
+input before token splitting, so the caller cannot accidentally remove
+leading whitespace while replacing a token. The C++ adapter and Rust
+regressions cover this and both layout directions. Two Shift timing tests
+also explicitly cover invalid releases and exact hold/gap edges. These
+changes are independent of Word paragraph handling and are consolidated
+into the next preview package, without installing on the user's PC.

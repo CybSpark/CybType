@@ -65,6 +65,9 @@ test('suggestions are bounded and respect custom vocabulary',()=>{
  assert(suggest('циб',{words:['цибербезопасность']}).includes('цибербезопасность'));
  assert.deepEqual(suggest('gh',{mode:'off'}),[]);
  assert.deepEqual(suggest('зд',{exceptions:['зд']}),[]);
+ assert.deepEqual(suggest('привет',{words:['ПРИВЕТ']}),[]);
+ assert.deepEqual(suggest('Привет',{exceptions:['привет']}),[]);
+ assert(suggest('привет').includes('приветствие'));
  assert(suggest('пр').length<=7);
 });
 test('window and length limits, only short correction pairs',()=>{

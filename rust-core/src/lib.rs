@@ -196,7 +196,9 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         return unchanged();
     }
     let Some(s) = input.strip_suffix(' ') else { return unchanged() };
-    if s.is_empty() {
+    if s.is_empty() || s.starts_with(' ') {
+        // A bounded owned composition must start with an ordinary word.
+        // Never reinterpret leading whitespace as an empty first word.
         return unchanged();
     }
     let (a,b) = s.split_once(' ').unwrap_or(("",s));
@@ -432,6 +434,7 @@ mod tests {
             ("ghbdtn42 ","ghbdtn42 "),("GHBDTN ","GHBDTN "),("руenglish ","руenglish "),
             ("ghbdtn","ghbdtn"),("а неизвестно ","а неизвестно "),("keybo ard ","keyboard "),
             ("hello ","hello "),("знаю что  ","знаю что  "),("спасибо 🙂 ","спасибо 🙂 "),
+            (" ghbdtn "," ghbdtn "),(" руддщ "," руддщ "),("  hello ","  hello "),
         ] {
             assert_eq!(smart(source).text,expected,"synthetic case {source}");
         }

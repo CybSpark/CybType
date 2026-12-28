@@ -19,6 +19,9 @@ int main(){
  assert(correct_boundary(L"GHBDTN ").text==L"GHBDTN ");
  assert(correct_boundary(L"руenglish ").text==L"руenglish ");
  assert(correct_boundary(L"ghbdtn").text==L"ghbdtn");
+ assert(correct_boundary(L" ghbdtn ").text==L" ghbdtn ");
+ assert(!correct_boundary(L" ghbdtn ").layout_changed);
+ assert(correct_boundary(L" руддщ ",cybtype::Mode::Lite).text==L" руддщ ");
  assert(correct_boundary(std::wstring(81,L'a')+L" ").text==std::wstring(81,L'a')+L" ");
  assert(correct_boundary(L"а неизвестно ").text==L"а неизвестно ");
  assert(correct_boundary(L"знаю что ",cybtype::Mode::Lite).text==L"знаю что ");
@@ -33,5 +36,5 @@ int main(){
  assert(correct_boundary(L"дбр ",cybtype::Mode::Smart,&personal).text==L"Добрый день ");
  personal.clear();
  assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Smart,&personal).text==L"привет ");
- std::cout<<"28 native rules assertions passed\n";
+ std::cout<<"31 native rules assertions passed\n";
 }

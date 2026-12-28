@@ -845,7 +845,7 @@ kbd {
   }
   function suggest(prefix,settings) {
     const c=config(settings); prefix=String(prefix??'');
-    if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||c.exceptions.has(l(prefix)))return [];
+    if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||locked(prefix,c))return [];
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
