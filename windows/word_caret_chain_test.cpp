@@ -23,5 +23,32 @@ int main() {
  assert(!chain.reconcile_space(0,1)); // no established position
  chain.baseline(2147483647L);
  assert(!chain.reconcile_space(2147483647L,2147483647L));
- std::cout << "PASS: exact confirmed boundary rebase; stale, mixed, reverse and wider offsets rejected.\n";
+ // Regression from real Word x86: its per-key samples can remain one
+ // position behind even after the native replacement confirms +1.
+ chain.baseline(20);
+ assert(chain.letter(21)&&chain.letter(22)&&chain.space(23)==2);
+ assert(chain.reconcile_space(23,24));
+ assert(chain.letter(24)&&chain.letter(25)&&chain.letter(26));
+ assert(chain.space(27)==3);
+ // The alternative can be chosen only once; it is not permission
+ // to skip a position later inside the token.
+ chain.baseline(30);
+ assert(chain.letter(31)&&chain.letter(32)&&chain.space(33)==2);
+ assert(chain.reconcile_space(33,34));
+ assert(!chain.letter(36)); // unexpected jump: neither confirmed baseline
+ assert(chain.count()==0&&chain.space(37)==0);
+ chain.baseline(40);
+ assert(chain.letter(41)&&chain.letter(42)&&chain.space(43)==2);
+ assert(chain.reconcile_space(43,44));
+ assert(chain.letter(44));
+ assert(!chain.letter(46)); // mid-token catch-up is still rejected
+ assert(chain.count()==0&&chain.space(47)==0);
+ chain.reset();
+ chain.baseline(50);
+ assert(chain.letter(51)&&chain.letter(52)&&chain.space(53)==2);
+ assert(chain.reconcile_space(53,54));
+ chain.reset();
+ assert(!chain.letter(55)); // invalidation erases both baselines
+ assert(chain.count()==0);
+ std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

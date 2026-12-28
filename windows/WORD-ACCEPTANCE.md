@@ -195,3 +195,25 @@ An earlier installed build from exact source `2689cccfaa6f504500be301181d3faf806
 - Diagnostic flags confirmed actual correction and the one-space NativeOM boundary reconciliation. This does not establish protected-document, full-speed, modern Word, x64 Word or general typing compatibility.
 
 The integrated preview preserves that exact native adapter, combines it with the light/dark/system panel, and corrects one demonstrable state inconsistency: when the native transaction successfully resolves an already-observed Space at +1, the otherwise-empty next-token baseline may still hold the earlier position. Only a successful exact native transaction with unchanged generation, same context, live subscription, exact document and focused window can advance that empty baseline by one. Ordinary fresh scope, contiguous-position, identity, deadline, lexical, formatting, and exact-text checks remain mandatory before the next write. A pending sample superseded by a new key continues to cancel; v8 diagnostics records that fixed stage only. The new chain unit test covers stale, reverse, larger, unset and mid-word offsets. The integrated build needs its own real Word acceptance; the earlier 11/12 measurement is not a result of this change.
+
+
+## Integrated real Word trial and next-position regression
+
+On 28 December, installed integration build 52280395643-1-1 (source
+`4aa0f4e350ec8bc11c4ffd43ba6fdb9312b84125`) was tested in the same Word x86
+version. Known EN-to-RU words: 2/3 with a 140 ms artificial delay, 5/10
+without extra delay, 3/6 with 350 ms delay. Known RU-to-EN words: 3/6 with
+140 ms delay. The pronounced alternating failure persisted even slowly.
+The stage display showed the verified +1 Space boundary but did not show
+the new superseded-sample flag. This build did not pass acceptance.
+
+The regression test models the still-delayed first-letter sample: advancing
+the baseline unconditionally rejects it. The revised chain retains the
+sampled baseline and the independently proved +1 position as a one-letter
+alternative. It accepts only a consecutive first-letter delta from either
+of those two known baselines; the alternative is consumed immediately and
+cleared at reset, Space or invalidation. Subsequent deltas and all actual
+TSF scope/native range/text/policy/font/focus/generation checks remain
+unchanged. No document text is recovered or cached. The test reproduces
+the previous failure and covers both paths; desktop Word acceptance of
+this revision is still required.

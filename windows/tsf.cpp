@@ -549,8 +549,9 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
          if(result==R::SuccessBoundary){
            word_stage(WordStage::WordNativeBoundaryResolved);
            // The mutation proof already established exactly +1 for this
-           // same observed Space. Align ONLY the empty next-word baseline,
-           // never an in-flight candidate, and never after invalidation.
+           // same observed Space. Offer that confirmed position only as a
+           // one-letter alternative; native samples may remain delayed.
+           // Never adjust an in-flight token or an invalidated context.
            if(word_generation==seq&&word_edit_context.Get()==context.Get()&&
               word_edit_focus==focus&&word_events.active()&&
               word_chain_doc.Get()==expectedDoc.Get()&&GetFocus()==focus&&

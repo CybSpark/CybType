@@ -3,12 +3,19 @@ namespace cybtype {
 // Positions and counts only. No raw key characters or document content.
 // A baseline proves a prior collapsed position, never a typed character.
 class WordCaretChain {
- long last_=-1;
+ long last_=-1, confirmed_space_=-1;
  unsigned count_=0;
  public:
- void reset()noexcept{last_=-1;count_=0;}
- void baseline(long pos)noexcept{last_=pos>=0?pos:-1;count_=0;}
+ void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;}
+ void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;}
  bool letter(long pos)noexcept{
+   // Native Word's per-key metadata can still be one position late after
+   // the independently confirmed Space. Choose only between the two
+   // previously proved baselines on the very next letter. All later
+   // positions must be exactly consecutive; never skip or recover text.
+   if(count_==0&&confirmed_space_>=0&&confirmed_space_<2147483647L&&
+      pos==confirmed_space_+1)last_=confirmed_space_;
+   confirmed_space_=-1;
    if(last_<0||last_>=2147483647L||pos!=last_+1||count_>=40){baseline(pos);return false;}
    last_=pos;++count_;return true;
  }
@@ -21,7 +28,7 @@ class WordCaretChain {
  // typed next token must never be repaired or adopted.
  bool reconcile_space(long expected,long resolved)noexcept{
    if(count_!=0||last_<0||last_!=expected||expected>=2147483647L||resolved!=expected+1)return false;
-   last_=resolved;return true;
+   confirmed_space_=resolved;return true;
  }
  unsigned count()const noexcept{return count_;}
  bool established()const noexcept{return last_>=0;}
