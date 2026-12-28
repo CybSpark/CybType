@@ -30,6 +30,8 @@ The launcher serves the application on loopback only. No runtime third-party pac
 
 **Standalone scope:** `CybType.html` performs automatic repairs only in its own editor and trainer. It does not switch the operating system keyboard, register global hotkeys or monitor other applications. The separate Windows native developer preview below is optional; it is not part of the browser editor. Review corrections before using the text. No AI/cloud model is used.
 
+Appearance: light, dark or system in the offline editor and trainer. The browser stores only the appearance choice; the native Windows panel has the same three modes for its current session and respects Windows high contrast. System window frames and dialogs remain native.
+
 ## Privacy
 
 Editor and training text stay in memory and are not saved to localStorage or sent anywhere. User-entered rules, exceptions, custom words and shortcuts are stored locally in the browser. Trainer progress is session-only unless explicitly saved: only bounded numeric aggregates per lesson and mode, no raw text, events or timestamps. Do not enter secrets in shortcuts. The correction journal defaults to off and stores only session timestamps and categories; exporting editor text is a separate explicit action. No network lookups, telemetry, global keyboard hooks, background input scraping or automatic clipboard access. Browser text services may operate independently of this app.

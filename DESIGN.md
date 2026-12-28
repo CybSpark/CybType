@@ -38,9 +38,9 @@ typography:
     lineHeight: 1.5
 rounded:
   none: 0px
-  sm: 3px
-  md: 5px
-  lg: 6px
+  sm: 8px
+  md: 12px
+  lg: 17px
 spacing:
   xs: 4px
   sm: 8px
@@ -55,7 +55,7 @@ spacing:
 A calm, practical desktop workbench, not a SaaS marketing dashboard. A user opens
 the tool to complete one real task. Put that task and its outcome first; let
 the actual editor, document, or monitored targets supply the visual character.
-Use a neutral light workspace and a restrained per-product accent. All graphics
+Use a neutral matte workspace in light, dark or system appearance and a restrained per-product accent. All graphics
 must be original, licensed, or actual synthetic application screenshots.
 
 ## Colors
@@ -89,7 +89,7 @@ Flat surfaces and one-pixel borders. Shadows only for real overlapping layers
 fake depth. Status indicators use labels and restrained semantic tones.
 
 ## Shapes
-Small 3–6px radii, square table structures, consistent 34–40px common controls;
+Consistent 8–17px radii and 34–42px common controls, compact original outline icons, square table structures;
 touch controls on narrow screens at least 40px where practical. Pills only for
 compact real status tags, not every label.
 
@@ -122,3 +122,15 @@ functional IDs and security safeguards while redesigning.
 Design approach informed by the open DESIGN.md draft and Taste Skill's
 public design guidance. This is a new original CybSpark system; not copied
 from a commercial reference and not a wholesale installation of external scripts.
+
+## Unified appearance preview
+CybType uses warm neutral surfaces with restrained brass (#805B26 light,
+#E7BD79 dark), not the status palette, in the local editor and trainer. The
+theme selector supports light, dark and system; only the selected enum is stored
+under a dedicated browser-local key, independently from typing settings. The
+system mode responds to operating-system changes. The theme selection never
+reads or stores typed text. Native Windows settings use the same palette and
+rounded owner-drawn pushbuttons, while retaining native controls and system
+titlebars, dialogs and menu behavior. The native appearance is per panel
+session, defaults to Windows app appearance and respects high contrast.
+No changes are made to typing eligibility, input capture, logging or TSF rules.

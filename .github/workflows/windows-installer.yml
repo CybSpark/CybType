@@ -2,7 +2,7 @@ name: Windows dual-architecture installer preview
 on:
   workflow_call:
   push:
-    branches: [main]
+    branches: [main, preview/unified-style]
     paths:
       - 'windows/**'
       - 'rust-core/**'
@@ -26,6 +26,10 @@ jobs:
       - name: Build native x86 preview
         shell: cmd
         run: windows\build-x86.cmd
+      - name: Review isolated native appearance (light/dark/system)
+        if: github.ref == 'refs/heads/preview/unified-style'
+        shell: pwsh
+        run: windows/control_capture.ps1
       - name: Verify direct COM collisions in both views before packaging
         shell: cmd
         run: |
@@ -68,6 +72,12 @@ jobs:
           name: CybType-Windows-Dual-Architecture-Installer-Preview
           path: package/
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref == 'refs/heads/preview/unified-style' && always()
+        with:
+          name: CybType-native-appearance
+          path: control-panel*.png
+          if-no-files-found: warn
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

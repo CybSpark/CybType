@@ -67,6 +67,27 @@ root.CybTypeApp=api;
 if(!root.document)return;
 const doc=root.document,$=id=>doc.getElementById(id),engine=root.CybTypeEngine;
 const E=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+// Appearance is a separate, enum-only local setting; it never includes typed text.
+const THEME_STORAGE="cybtype-theme-v1",themeValues=["light","dark","system"];
+const systemTheme=typeof root.matchMedia==="function"?root.matchMedia("(prefers-color-scheme: dark)"):null;
+let appearance="system";
+try{const saved=root.localStorage.getItem(THEME_STORAGE);if(themeValues.includes(saved))appearance=saved}catch{}
+function applyAppearance(){
+ const dark=appearance==="dark"||(appearance==="system"&&systemTheme?.matches);
+ doc.documentElement.dataset.theme=dark?"dark":"light";
+ doc.documentElement.dataset.themePreference=appearance;
+ doc.querySelectorAll("[data-theme-pref]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themePref===appearance)));
+}
+doc.querySelectorAll("[data-theme-pref]").forEach(b=>b.addEventListener("click",()=>{
+ if(!themeValues.includes(b.dataset.themePref))return;
+ appearance=b.dataset.themePref;
+ try{root.localStorage.setItem(THEME_STORAGE,appearance)}catch{}
+ applyAppearance();
+}));
+if(systemTheme?.addEventListener)systemTheme.addEventListener("change",()=>{if(appearance==="system")applyAppearance()});
+else if(systemTheme?.addListener)systemTheme.addListener(()=>{if(appearance==="system")applyAppearance()});
+applyAppearance();
+
 let settings=sanitizeSettings({});
 try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"))}catch{}
 let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;

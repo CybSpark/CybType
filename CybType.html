@@ -3,30 +3,37 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CybType — умный помощник ввода</title>
 <style>/* The compact, local-first CybType workspace. See ../DESIGN.md. */
+/* CybSpark shared workspace: matte surfaces and restrained product brass. */
 :root {
   color-scheme: light;
-  --bg: #F5F6F7;
-  --surface: #FFFFFF;
-  --text: #20272F;
-  --muted: #5D6773;
-  --line: #D5D9DE;
-  --subtle: #EDF0F2;
-  --accent: #805B26;
-  --accent-soft: #F4EEE4;
-  --accent-hover: #6C481A;
-  --focus: #315C99;
-  --success: #21734E;
-  --error: #B42318;
-  --radius: 5px;
-  --rail: 218px;
+  --bg: #ECEBE8; --workspace: #F7F6F4; --sidebar: #F1F0ED;
+  --surface: #FFFFFF; --text: #272521; --muted: #625E56;
+  --line: #DCD9D2; --subtle: #F3F1ED; --strong-line: #A49C8C;
+  --accent: #805B26; --accent-soft: #F4EBDA;
+  --accent-border: #D9C7A8; --accent-hover: #66451B;
+  --on-accent: #FFFFFF; --focus: #315C99; --success: #226746;
+  --success-line: #82A394; --error: #A82821; --danger-soft: #FCECE9;
+  --knob: #FFFFFF; --radius: 12px; --panel-radius: 17px; --rail: 218px;
 }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1D1D1C; --workspace: #242321; --sidebar: #292724;
+  --surface: #302E2A; --text: #F3EFE8; --muted: #C0B9AC;
+  --line: #47423A; --subtle: #292724; --strong-line: #776C58;
+  --accent: #E7BD79; --accent-soft: #3D3222;
+  --accent-border: #675136; --accent-hover: #F5D29A;
+  --on-accent: #261D10; --focus: #A8C6FB; --success: #A3D7B3;
+  --success-line: #649F77; --error: #F2A29B; --danger-soft: #4B302E;
+  --knob: #FFFFFF;
+}
+
 
 * { box-sizing: border-box; }
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.5 "Segoe UI", system-ui, -apple-system, sans-serif;
+  font: 14px/1.5 "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
 }
 button, input, textarea, select { font: inherit; }
 button { cursor: pointer; color: inherit; }
@@ -48,60 +55,72 @@ small { font-size: 12px; }
   display: grid;
   grid-template-columns: var(--rail) minmax(0, 1fr);
   min-height: 100vh;
+  gap: 18px;
+  max-width: 1680px;
+  margin-inline: auto;
+  padding: 18px;
+  background: var(--workspace);
+  border: 1px solid var(--line);
+  border-radius: 20px;
 }
 .sidebar {
   display: flex;
   flex-direction: column;
   position: sticky;
-  top: 0;
-  height: 100vh;
-  min-height: 0;
-  padding: 20px 12px 16px;
-  border-right: 1px solid var(--line);
-  background: var(--subtle);
+  top: 18px;
+  min-height: min(840px, calc(100vh - 36px));
+  height: calc(100vh - 36px);
+  max-height: 900px;
+  overflow: auto;
+  padding: 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  background: var(--sidebar);
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 0 8px 26px;
+  padding: 0 6px 20px;
 }
 .brand-icon {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: 42px;
+  height: 42px;
+  flex: 0 0 42px;
   border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--accent);
+  border-radius: 13px;
+  background: var(--accent);
+  color: var(--on-accent);
   font-size: 13px;
   font-weight: 750;
 }
+.brand-icon .icon { width: 27px; height: 27px; }
+.icon { flex-shrink: 0; vertical-align: middle; }
 .brand b { display: block; font-size: 20px; font-weight: 650; line-height: 1.2; }
 .brand small, .local-status small { display: block; color: var(--muted); }
 .sidebar nav {
   display: grid;
-  gap: 2px;
+  gap: 6px;
   min-width: 0;
 }
 .nav {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 9px;
   width: 100%;
-  min-height: 38px;
+  min-height: 42px;
   border: 1px solid transparent;
-  border-left: 3px solid transparent;
-  border-radius: 3px;
-  padding: 8px 11px;
+  border-radius: 11px;
+  padding: 8px 10px;
   color: var(--text);
   background: transparent;
   text-align: left;
 }
 .nav.active {
-  border-color: var(--line);
-  border-left-color: var(--accent);
-  background: var(--surface);
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
   color: var(--accent);
   font-weight: 650;
 }
@@ -123,7 +142,7 @@ small { font-size: 12px; }
 }
 .local-status b { font-size: 13px; font-weight: 650; }
 .sidebar footer { padding: 0 8px; color: var(--muted); font-size: 12px; }
-main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
+main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 0 12px; }
 .top {
   display: flex;
   align-items: center;
@@ -131,7 +150,7 @@ main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
   gap: 12px;
   min-height: 64px;
   border-bottom: 1px solid var(--line);
-  padding: 12px 0;
+  padding: 6px 0 14px;
 }
 .top-location {
   display: flex;
@@ -144,18 +163,22 @@ main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
 }
 .crumb { color: var(--text); font-weight: 600; }
 .crumb::before { content: "/"; margin-right: 8px; color: var(--muted); font-weight: 400; }
-.top-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+.top-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; justify-content: flex-end; }
+.theme-switch { display:flex; gap:3px; align-items:center; background:var(--subtle); border:1px solid var(--line); padding:3px; border-radius:12px; }
+.theme-button { width:34px; min-height:34px; padding:5px; background:transparent; color:var(--muted); border:1px solid transparent; border-radius:9px; }
+.theme-button:hover { background:var(--surface); color:var(--text); }
+.theme-button[aria-pressed="true"] { background:var(--surface); border-color:var(--line); color:var(--accent); }
 .pill, .tiny-badge {
   flex: 0 0 auto;
   padding: 3px 8px;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--muted);
   font-size: 12px;
   white-space: nowrap;
 }
-.pill { color: var(--accent); background: var(--accent-soft); border-color: #DED1BB; }
+.pill { color: var(--accent); background: var(--accent-soft); border-color: var(--accent-border); }
 .pill[data-mode="off"] { color: var(--muted); background: var(--subtle); border-color: var(--line); }
 .notice {
   display: flex;
@@ -173,7 +196,7 @@ main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
 .card {
   padding: 20px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--panel-radius);
   background: var(--surface);
   margin-bottom: 16px;
   min-width: 0;
@@ -190,7 +213,7 @@ main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
 .card p, .card small { color: var(--muted); }
 .card p + .formline, .card p + .mode-option { margin-top: 12px; }
 .primary, .ghost, .sample-list button, .ct-trainer-button {
-  min-height: 36px;
+  min-height: 40px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -199,14 +222,14 @@ main { width: 100%; max-width: 1500px; min-width: 0; padding: 0 24px 24px; }
   font-weight: 600;
   line-height: 1.4;
 }
-.primary { background: var(--accent); color: #FFFFFF; border-color: var(--accent); }
+.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .primary:hover:not(:disabled) { background: var(--accent-hover); border-color: var(--accent-hover); }
 .ghost:hover:not(:disabled), .sample-list button:hover:not(:disabled), .ct-trainer-button:hover:not(:disabled) {
   background: var(--subtle);
-  border-color: #A7AFB7;
+  border-color: var(--strong-line);
 }
 .destructive { color: var(--error); }
-.destructive:hover:not(:disabled) { background: #FFF4F3; border-color: var(--error); }
+.destructive:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--error); }
 input[type="radio"], input[type="checkbox"], progress { accent-color: var(--accent); }
 textarea, .formline input, .ct-trainer-select, .ct-trainer-input {
   width: 100%;
@@ -224,7 +247,7 @@ kbd {
   padding: 1px 5px;
   border: 1px solid var(--line);
   border-bottom-width: 2px;
-  border-radius: 3px;
+  border-radius: 8px;
   background: var(--subtle);
   color: var(--text);
   font: 12px/1.4 ui-monospace, Consolas, monospace;
@@ -234,7 +257,7 @@ kbd {
 /* Editor: one text work surface, supporting settings beside it. */
 .editor-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 272px;
+  grid-template-columns: minmax(0, 1fr) 278px;
   gap: 16px;
   align-items: start;
 }
@@ -247,6 +270,8 @@ kbd {
   flex-wrap: wrap;
 }
 .editor-card .editor-toolbar { margin-bottom: 10px; }
+.editor-toolbar button { display:inline-flex; align-items:center; gap:6px; }
+.editor-toolbar .icon { width:17px; height:17px; }
 .editor-card textarea {
   display: block;
   min-height: 330px;
@@ -272,8 +297,8 @@ kbd {
 .suggestion-row button {
   min-height: 30px;
   padding: 4px 8px;
-  border: 1px solid #DED1BB;
-  border-radius: 3px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
   background: var(--accent-soft);
   color: var(--accent);
   font-size: 13px;
@@ -298,10 +323,12 @@ kbd {
   align-items: flex-start;
   gap: 8px;
   padding: 11px 8px;
-  border-bottom: 1px solid var(--line);
+  border: 1px solid transparent;
+  border-radius: 11px;
+  margin: 4px 0;
   cursor: pointer;
 }
-.mode-option:has(input:checked) { background: var(--accent-soft); color: var(--accent); }
+.mode-option:has(input:checked) { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
 .mode-option input { margin: 4px 0 0; flex: 0 0 auto; }
 .mode-option b { font-weight: 650; }
 .mode-option small { display: block; margin-top: 3px; }
@@ -309,7 +336,8 @@ kbd {
 .side-card .small-sep { display: none; }
 .side-card h3 { margin: 20px 0 6px; }
 .last-change {
-  border-left: 3px solid var(--line);
+  border: 1px solid var(--line);
+  border-radius: 11px;
   background: var(--subtle);
   padding: 10px 12px;
   overflow-wrap: anywhere;
@@ -318,7 +346,9 @@ kbd {
 .last-change small { display: block; margin-bottom: 3px; }
 .last-change div { font-weight: 600; color: var(--text); }
 .side-card > p:last-child { font-size: 12px; }
-.extra { padding: 4px 0 16px; }
+.extra { padding: 12px 16px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); margin-bottom: 16px; }
+.examples summary { cursor:pointer; font-weight:650; color:var(--text); }
+.examples summary:focus-visible { outline:2px solid var(--focus); outline-offset:3px; border-radius:4px; }
 .sample-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .sample-list button { font-weight: 400; text-align: left; }
 .extra small { color: var(--muted); }
@@ -344,7 +374,7 @@ kbd {
   width: 40px;
   height: 22px;
   margin: 0;
-  border: 1px solid #8B959E;
+  border: 1px solid var(--strong-line);
   border-radius: 12px;
   background: var(--subtle);
   position: relative;
@@ -357,12 +387,12 @@ kbd {
   top: 3px;
   width: 14px;
   height: 14px;
-  border: 1px solid #8B959E;
+  border: 1px solid var(--strong-line);
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--knob);
 }
 .switch:checked { background: var(--accent); border-color: var(--accent); }
-.switch:checked::before { left: 21px; border-color: var(--surface); }
+.switch:checked::before { left: 21px; border-color: var(--on-accent); }
 .hotkeys { display: grid; margin: 10px 0 16px; }
 .hotkeys > div {
   display: grid;
@@ -385,20 +415,20 @@ kbd {
   gap: 6px;
   max-width: 100%;
   border: 1px solid var(--line);
-  border-radius: 3px;
+  border-radius: 8px;
   background: var(--subtle);
   padding: 3px 5px 3px 8px;
   overflow-wrap: anywhere;
 }
 .token button, .delete-entry {
   border: 0;
-  border-radius: 3px;
+  border-radius: 8px;
   color: var(--muted);
   padding: 4px 7px;
   min-height: 30px;
   background: transparent;
 }
-.token button:hover, .delete-entry:hover { color: var(--error); background: #FFF4F3; }
+.token button:hover, .delete-entry:hover { color: var(--error); background: var(--danger-soft); }
 .shortcut-row, .journal-row {
   display: flex;
   justify-content: space-between;
@@ -427,7 +457,7 @@ kbd {
 .ct-trainer-panel {
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--panel-radius);
   padding: 20px;
   margin-bottom: 16px;
   min-width: 0;
@@ -462,7 +492,7 @@ kbd {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.ct-trainer-correct { color: var(--success); text-decoration: underline; text-decoration-color: #92B3A1; text-underline-offset: 4px; }
+.ct-trainer-correct { color: var(--success); text-decoration: underline; text-decoration-color: var(--success-line); text-underline-offset: 4px; }
 .ct-trainer-next { color: var(--accent-hover); background: var(--accent-soft); border-bottom: 2px solid var(--accent); }
 .ct-trainer-remaining { color: var(--muted); }
 .ct-trainer-guide {
@@ -490,7 +520,7 @@ kbd {
 .ct-trainer-stat-label { display: block; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .ct-trainer-progress { display: block; width: 100%; height: 9px; margin: 16px 0; }
 .ct-trainer-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
-.ct-trainer-actions .ct-trainer-button:last-child:not(:disabled) { background: var(--accent); color: #fff; border-color: var(--accent); }
+.ct-trainer-actions .ct-trainer-button:last-child:not(:disabled) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .ct-trainer-actions .ct-trainer-button:last-child:not(:disabled):hover { background: var(--accent-hover); }
 .ct-trainer-status { font-size: 12px; font-variant-numeric: tabular-nums; }
 
@@ -498,7 +528,7 @@ kbd {
 
 @media (max-width: 1180px) {
   :root { --rail: 200px; }
-  main { padding-right: 20px; padding-left: 20px; }
+  .shell { gap: 12px; padding: 12px; }
   .editor-grid { grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; }
   .card, .ct-trainer-panel { padding: 16px; }
 }
@@ -510,17 +540,20 @@ kbd {
   .editor-card textarea { height: 330px; }
 }
 @media (max-width: 740px) {
-  .shell { display: block; }
-  .sidebar { position: static; height: auto; padding: 10px 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  .shell { display: block; padding: 0; border: 0; border-radius: 0; }
+  .sidebar { position: static; height: auto; min-height: 0; max-height: none; overflow: visible; padding: 12px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; }
   .brand { padding: 0 0 8px; }
   .brand b { font-size: 18px; }
   .brand-icon { width: 32px; height: 32px; flex-basis: 32px; }
   .brand small { font-size: 11px; }
   .sidebar nav { display: flex; flex-wrap: wrap; gap: 3px; }
-  .nav { width: auto; min-height: 40px; padding: 7px 9px; font-size: 13px; }
+  .nav { width: auto; min-height: 40px; padding: 7px 9px; font-size: 13px; gap:5px; }
+  .nav .icon { width:16px; height:16px; }
   .local-status, .sidebar footer { display: none; }
   main { padding: 0 12px 16px; }
-  .top { min-height: 54px; padding: 8px 0; }
+  .top { min-height: 54px; padding: 8px 0; flex-wrap: wrap; }
+  .top-actions { justify-content: flex-start; }
+  .theme-button { min-width: 40px; min-height:40px; }
   .notice { padding: 12px 0; }
   .dict-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .primary, .ghost, .sample-list button, .ct-trainer-button, .ct-trainer-select { min-height: 40px; }
@@ -532,7 +565,10 @@ kbd {
 @media (max-width: 440px) {
   .top-location { font-size: 12px; }
   .top-location > span:first-child { display: none; }
-  .top-actions { gap: 4px; }
+  .top-actions { gap: 4px; width:100%; }
+  .theme-switch { margin-right:auto; }
+  .sidebar nav { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .nav { width:100%; text-align:left; }
   .pill, .tiny-badge { font-size: 11px; padding: 3px 6px; }
   .top-actions .ghost { padding: 6px 8px; }
   .card, .ct-trainer-panel { padding: 14px; }
@@ -560,31 +596,39 @@ kbd {
 @media (max-width: 560px) {
   .ct-trainer-history-row { grid-template-columns: 1fr; gap: 3px; }
 }
+
+@media (forced-colors: active) {
+  .nav.active, .theme-button[aria-pressed="true"], .mode-option:has(input:checked) {
+    outline: 2px solid Highlight; outline-offset: -2px;
+  }
+  .switch { appearance: auto; width: 24px; flex-basis: 24px; height: 24px; }
+  .switch::before { display:none; }
+}
 </style>
 
 </head><body>
 <div class="shell">
 <aside class="sidebar">
- <div class="brand"><span class="brand-icon" aria-hidden="true">CT</span><div><b>CybType</b><small>CybSpark</small></div></div>
+ <div class="brand"><span class="brand-icon" aria-hidden="true"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h.01M10 9h.01M14 9h.01M17 9h.01M7 12h.01M10 12h.01M14 12h.01M17 12h.01M8 16h8"/></svg></span><div><b>CybType</b><small>CybSpark</small></div></div>
  <nav id="nav" aria-label="Разделы">
-  <button type="button" class="nav active" data-tab="editor" aria-current="page">Редактор</button>
-  <button type="button" class="nav" data-tab="rules">Правила</button>
-  <button type="button" class="nav" data-tab="dictionary">Словарь и сокращения</button>
-  <button type="button" class="nav" data-tab="journal">Журнал</button>
-  <button type="button" class="nav" data-tab="trainer">Слепая печать</button>
+  <button type="button" class="nav active" data-tab="editor" aria-current="page"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4l12-12-4-4L4 16v4Z"/><path d="m13 7 4 4"/></svg><span>Редактор</span></button>
+  <button type="button" class="nav" data-tab="rules"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M5 12h14M5 17h14"/><circle cx="9" cy="7" r="2" fill="var(--sidebar)"/><circle cx="15" cy="12" r="2" fill="var(--sidebar)"/><circle cx="8" cy="17" r="2" fill="var(--sidebar)"/></svg><span>Правила</span></button>
+  <button type="button" class="nav" data-tab="dictionary"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5c2-1 5-.5 8 1 3-1.5 6-2 8-1v14c-2-1-5-.5-8 1-3-1.5-6-2-8-1V5Zm8 1v14"/></svg><span>Словарь и сокращения</span></button>
+  <button type="button" class="nav" data-tab="journal"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg><span>Журнал</span></button>
+  <button type="button" class="nav" data-tab="trainer"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h.01M10 9h.01M14 9h.01M17 9h.01M7 12h.01M10 12h.01M14 12h.01M17 12h.01M8 16h8"/></svg><span>Слепая печать</span></button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
  <footer>Веб-версия · v0.2.2-preview</footer>
 </aside>
 <main>
-<header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
+<header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><div class="theme-switch" role="group" aria-label="Оформление"><button type="button" class="theme-button" data-theme-pref="light" aria-label="Светлая тема" title="Светлая тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg></button><button type="button" class="theme-button" data-theme-pref="dark" aria-label="Тёмная тема" title="Тёмная тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg></button><button type="button" class="theme-button" data-theme-pref="system" aria-label="Системная тема" title="Системная тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></button></div><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
 <div class="notice"><b>Локальная веб-версия</b><span>Автокоррекция действует в редакторе и тренажёре. Для других приложений требуется отдельный нативный модуль.</span></div>
 
 <section id="tab-editor" class="tab">
  <div class="editor-grid">
   <article class="card editor-card">
    <div class="card-head"><div><h1>Редактор</h1><p>Начните печатать. Исправления применяются на границе слова.</p></div><div id="layout-indicator" class="tiny-badge">RU / EN</div></div>
-   <div class="editor-toolbar"><button id="check-text" type="button" class="primary">Проверить текст</button><button id="manual-ru" type="button" class="ghost" title="Перевести раскладку на русский">→ RU</button><button id="manual-en" type="button" class="ghost" title="Перевести раскладку на английский">→ EN</button><button id="undo" type="button" class="ghost" disabled>↶ Отменить</button><button id="copy-text" type="button" class="ghost">Копировать</button><button id="export-text" type="button" class="ghost">Скачать TXT</button></div>
+   <div class="editor-toolbar"><button id="check-text" type="button" class="primary"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg><span>Проверить текст</span></button><button id="manual-ru" type="button" class="ghost" title="Перевести раскладку на русский">→ RU</button><button id="manual-en" type="button" class="ghost" title="Перевести раскладку на английский">→ EN</button><button id="undo" type="button" class="ghost" disabled><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h10a5 5 0 0 1 5 5v2M8 5l-5 5 5 5"/></svg><span>Отменить</span></button><button id="copy-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Копировать</span></button><button id="export-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Скачать TXT</span></button></div>
    <textarea id="editor" aria-label="Текст для проверки" maxlength="50000" placeholder="Например: ghbdtn, здра вствуйте..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
    <div class="suggestion-row"><span>Дополнения <kbd>Tab</kbd></span><div id="suggestions" aria-label="Продолжение слова"></div></div>
    <div class="editor-bottom"><span id="text-stats">0 слов · 0 символов</span><span id="editor-feedback" role="status" aria-live="polite">Готов к вводу</span></div>
@@ -598,9 +642,9 @@ kbd {
    <p class="muted"><kbd>Shift</kbd> <kbd>Shift</kbd> — отмена последней правки. Срабатывает при фокусе в редакторе.</p>
   </article>
  </div>
- <article class="extra"><h3>Попробуйте на примерах</h3><div class="sample-list">
+ <details class="extra examples"><summary>Попробуйте на примерах</summary><div class="sample-list">
   <button type="button" data-sample="ghbdtn">ghbdtn → привет</button><button type="button" data-sample="здра вствуйте">здра вствуйте → здравствуйте</button><button type="button" data-sample="ПРивет">ПРивет → Привет</button><button type="button" data-sample="в в магазин">в в магазин → в магазин</button><button type="button" data-sample="я знаю что это важно">я знаю, что это важно</button>
- </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></article>
+ </div><small>Нажатие загружает пример в редактор; проверка запускается отдельно.</small></details>
 </section>
 <section id="tab-rules" class="tab" hidden>
  <article class="card"><div class="card-head"><div><h1>Правила ввода</h1><p>Каждую группу можно включать и выключать. Не все грамматические случаи однозначны.</p></div></div><div id="rule-list"></div><div class="small-sep"></div><label class="setting-row"><span><b>Подсказки продолжения слов</b><small>Выбрать подсказку нажатием Tab или кнопкой.</small></span><input id="completion" type="checkbox" class="switch" checked></label><label class="setting-row"><span><b>Записывать исправления в журнал</b><small>По умолчанию выключено. Только время и категория в текущей сессии, без исходного или исправленного текста.</small></span><input id="log-enabled" type="checkbox" class="switch"></label></article>
@@ -1266,6 +1310,27 @@ root.CybTypeApp=api;
 if(!root.document)return;
 const doc=root.document,$=id=>doc.getElementById(id),engine=root.CybTypeEngine;
 const E=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
+// Appearance is a separate, enum-only local setting; it never includes typed text.
+const THEME_STORAGE="cybtype-theme-v1",themeValues=["light","dark","system"];
+const systemTheme=typeof root.matchMedia==="function"?root.matchMedia("(prefers-color-scheme: dark)"):null;
+let appearance="system";
+try{const saved=root.localStorage.getItem(THEME_STORAGE);if(themeValues.includes(saved))appearance=saved}catch{}
+function applyAppearance(){
+ const dark=appearance==="dark"||(appearance==="system"&&systemTheme?.matches);
+ doc.documentElement.dataset.theme=dark?"dark":"light";
+ doc.documentElement.dataset.themePreference=appearance;
+ doc.querySelectorAll("[data-theme-pref]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.themePref===appearance)));
+}
+doc.querySelectorAll("[data-theme-pref]").forEach(b=>b.addEventListener("click",()=>{
+ if(!themeValues.includes(b.dataset.themePref))return;
+ appearance=b.dataset.themePref;
+ try{root.localStorage.setItem(THEME_STORAGE,appearance)}catch{}
+ applyAppearance();
+}));
+if(systemTheme?.addEventListener)systemTheme.addEventListener("change",()=>{if(appearance==="system")applyAppearance()});
+else if(systemTheme?.addListener)systemTheme.addListener(()=>{if(appearance==="system")applyAppearance()});
+applyAppearance();
+
 let settings=sanitizeSettings({});
 try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"))}catch{}
 let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;

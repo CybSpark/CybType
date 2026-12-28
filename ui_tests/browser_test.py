@@ -10,6 +10,29 @@ def main():
         page.on("request",lambda req:requests.append(req.url) if req.url.startswith(("http:","https:")) else None)
         page.on("pageerror",lambda e:errors.append(str(e)))
         page.goto((ROOT/"CybType.html").as_uri())
+        # Default follows system appearance; explicit preference is enum-only and survives reload.
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("html")).to_have_attribute("data-theme","dark")
+        expect(page.get_by_role("button",name="Системная тема")).to_have_attribute("aria-pressed","true")
+        page.get_by_role("button",name="Светлая тема").click()
+        expect(page.locator("html")).to_have_attribute("data-theme","light")
+        page.reload()
+        expect(page.get_by_role("button",name="Светлая тема")).to_have_attribute("aria-pressed","true")
+        assert page.evaluate("localStorage.getItem('cybtype-theme-v1')")=="light"
+        page.get_by_role("button",name="Тёмная тема").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator("html")).to_have_attribute("data-theme","dark")
+        assert page.get_by_role("button",name="Тёмная тема").evaluate(
+            "(el) => el === document.activeElement && getComputedStyle(el).outlineStyle !== 'none'"
+        )
+        page.emulate_media(color_scheme="light")
+        expect(page.locator("html")).to_have_attribute("data-theme","dark")
+        page.get_by_role("button",name="Системная тема").click()
+        expect(page.locator("html")).to_have_attribute("data-theme","light")
+        page.emulate_media(color_scheme="dark")
+        expect(page.locator("html")).to_have_attribute("data-theme","dark")
+        page.emulate_media(color_scheme="light")
+        expect(page.locator("html")).to_have_attribute("data-theme","light")
         expect(page.get_by_role("heading",name="Редактор",exact=True)).to_be_visible()
         # The global mode stays visible in the compact frame and follows the real state.
         page.locator("#pause").click()
@@ -92,16 +115,38 @@ def main():
         page.get_by_role("button",name="Очистить результаты").click()
         expect(page.locator(".ct-trainer-history-summary")).not_to_contain_text("Завершено: 1")
         page.screenshot(path=str(ROOT/"screenshots/trainer.png"),full_page=True)
-        page.set_viewport_size({"width":390,"height":844})
-        # At a narrow width, all five actual task surfaces remain reachable without
-        # horizontal document overflow, not just the initial trainer screen.
-        for tab in ("editor","rules","dictionary","journal","trainer"):
-            page.locator(f"[data-tab={tab}]").click()
-            expect(page.locator(f"#tab-{tab}")).to_be_visible()
-            assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),tab
-            if tab == "editor":
-                page.screenshot(path=str(ROOT/"screenshots/mobile-editor.png"),full_page=True)
-        page.screenshot(path=str(ROOT/"screenshots/mobile.png"),full_page=True)
+        # Review actual content in both themes at desktop and mobile widths.
+        for theme,theme_name in (("dark","Тёмная тема"),("light","Светлая тема")):
+            page.get_by_role("button",name=theme_name).click()
+            for width,height in ((1440,920),(390,844)):
+                page.set_viewport_size({"width":width,"height":height})
+                for tab in ("editor","rules","dictionary","journal","trainer"):
+                    page.locator(f"[data-tab={tab}]").click()
+                    expect(page.locator(f"#tab-{tab}")).to_be_visible()
+                    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"),(theme,width,tab)
+                    if tab in ("editor","trainer"):
+                        path=f"{theme}-{width}-{tab}.png"
+                        page.screenshot(path=str(ROOT/"screenshots"/path),full_page=True)
+        page.locator("[data-tab=editor]").click()
+        page.locator(".examples summary").focus()
+        page.keyboard.press("Enter")
+        expect(page.locator(".examples")).to_have_attribute("open","")
+        expect(page.locator("[data-sample]").first).to_be_visible()
+        page.keyboard.press("Enter")
+        page.locator("#editor").fill("ghbdtn")
+        page.get_by_role("button",name="Тёмная тема").click()
+        expect(page.locator("#editor")).to_have_value("ghbdtn")
+        expect(page.locator("#mode-pill")).to_have_attribute("data-mode","smart")
+        for theme_name in ("Светлая тема","Тёмная тема"):
+            page.get_by_role("button",name=theme_name).click()
+            ratios=page.evaluate("""() => {
+              const style=getComputedStyle(document.documentElement);
+              const rgb=v=>v.trim().match(/[0-9a-f]{2}/gi).map(s=>parseInt(s,16)/255);
+              const lum=v=>rgb(v).map(x=>x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4).reduce((a,x,i)=>a+x*[0.2126,0.7152,0.0722][i],0);
+              const ratio=(a,b)=>{const [m,n]=[lum(style.getPropertyValue(a)),lum(style.getPropertyValue(b))].sort((a,b)=>a-b);return (n+.05)/(m+.05)};
+              return [["--text","--surface"],["--muted","--surface"],["--accent","--accent-soft"],["--on-accent","--accent"],["--error","--surface"],["--success","--bg"]].map(([a,b])=>ratio(a,b));
+            }""")
+            assert min(ratios)>=4.5,(theme_name,ratios)
         assert not requests,requests
         assert not errors,errors
         browser.close()
