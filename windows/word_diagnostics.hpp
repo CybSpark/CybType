@@ -13,12 +13,12 @@ enum class WordStage : DWORD {
  Correction, Boundary, WordMetadataAllowed, WordMetadataDenied,
  WordNativeObjectUnavailable, WordIdentityDenied, WordPolicyDenied, WordProofStale, EditLockDenied, WordIdleProbeStarted, WordIdleProbeAllowed, WordIdleProbeDenied, WordEditSinkReady, WordEditSinkDenied, WordEditObserved, WordAsyncReadRequested, WordAsyncReadEntered, WordAsyncReadDenied, WordAsyncCandidate, WordNativeEditDenied, WordRangeRejected, WordBoundaryReady, WordSelectionInvalidated, WordCaretSnapshotDenied,
  WordNativePrecondition, WordNativeObject, WordNativeMetadata, WordNativeIdentity, WordNativeCaret, WordNativeRange, WordNativeText, WordNativeFinalMetadata, WordNativeFinalCaret, WordNativeFont, WordNativeTimeout, WordNativeStale, WordNativePut, WordNativeGeneration, WordNativeEventLost, WordNativeContextLost, WordNativeBoundaryResolved, WordSampleSuperseded,
- WordColdBaselineQueued, WordColdBaselineCancelledByKey, WordColdBaselineCancelledByEvent, WordColdBaselineCancelledOther, WordColdBaselineRejected, WordColdSeedReady, WordColdSeedExpired, WordColdNoBaseline, WordColdSeedFirstAccepted, WordColdSeedFirstRejected, WordColdRetryQueued, WordColdRetryStarted, WordColdRetryAccepted, WordColdRetryRejected, WordColdRetrySuperseded, WordColdSeedInvalidated, WordColdRetryPostFailed, WordColdBaselinePostFailed, Count
+ WordColdBaselineQueued, WordColdBaselineCancelledByKey, WordColdBaselineCancelledByEvent, WordColdBaselineCancelledOther, WordColdBaselineRejected, WordColdSeedReady, WordColdSeedExpired, WordColdNoBaseline, WordColdSeedFirstAccepted, WordColdSeedFirstRejected, WordColdRetryQueued, WordColdRetryStarted, WordColdRetryAccepted, WordColdRetryRejected, WordColdRetrySuperseded, WordColdSeedInvalidated, WordColdRetryPostFailed, WordColdBaselinePostFailed, WordColdPreKeyStarted, WordColdPreKeyAccepted, WordColdPreKeyRejected, Count
 };
 inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount>64&&WordStageCount<=96);
 inline constexpr DWORD WordDiagMagic=0x43595744;
-inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v9";
+inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v10";
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, flagsExtra, last; };
 static_assert(sizeof(WordDiagData)==24);
 inline constexpr ULONGLONG stage_bit(WordStage stage){
@@ -178,6 +178,9 @@ inline const wchar_t* word_stage_label(WordStage stage){
  case WordStage::WordColdSeedInvalidated:return L"Событие Word аннулировало начальную позицию";
  case WordStage::WordColdRetryPostFailed:return L"Не удалось запланировать повторную проверку";
  case WordStage::WordColdBaselinePostFailed:return L"Не удалось запланировать начальную проверку";
+ case WordStage::WordColdPreKeyStarted:return L"Начальная проверка до обработки первого ввода";
+ case WordStage::WordColdPreKeyAccepted:return L"Начальная позиция подтверждена до обработки ввода";
+ case WordStage::WordColdPreKeyRejected:return L"До обработки ввода позиция не подтверждена";
  default:return L"Нет наблюдения";
  }
 }

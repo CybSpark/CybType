@@ -2,6 +2,17 @@
 namespace cybtype {
 // Positions and counts only. No raw key characters or document content.
 // A baseline proves a prior collapsed position, never a typed character.
+// Permit one cold pre-key metadata attempt until a full ordinary-document
+// snapshot is independently verified again. No timing, key, or text storage.
+class WordColdProbeGate {
+ bool attempted_=false;
+ public:
+ bool claim(bool established)noexcept{
+   if(established||attempted_)return false;
+   attempted_=true;return true;
+ }
+ void reset()noexcept{attempted_=false;}
+};
 class WordCaretChain {
  long last_=-1, confirmed_space_=-1;
  unsigned count_=0;

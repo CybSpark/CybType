@@ -126,5 +126,21 @@ int main() {
    assert(!chain.letter(pos));
    assert(chain.space(pos+1)==0);
  }
+ // Cold pre-key probes are one-shot until an independently confirmed full
+ // ordinary-document snapshot or exact context reset; a denied host never
+ // triggers another synchronous probe on each successive letter.
+ cybtype::WordColdProbeGate gate;
+ assert(!gate.claim(true));
+ assert(gate.claim(false));
+ assert(!gate.claim(false)&&!gate.claim(true));
+ gate.reset(); assert(gate.claim(false));
+ gate.reset(); assert(!gate.claim(true)&&gate.claim(false));
+ // A new cold baseline may start after an idle/expired chain, but it does
+ // not infer the first letter. It must observe an exact subsequent +1.
+ chain.baseline(120);assert(chain.letter(121));
+ chain.reset();assert(chain.seed_idle_baseline(121,121));
+ assert(!chain.letter(123));assert(chain.count()==0);
+ chain.reset();assert(chain.seed_idle_baseline(121,121));
+ assert(chain.letter(122)&&chain.letter(123)&&chain.space(124)==2);
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

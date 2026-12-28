@@ -475,6 +475,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfContext> word_edit_context;
  HWND word_edit_focus=nullptr;
  cybtype::WordCaretChain word_chain;
+ cybtype::WordColdProbeGate word_cold_gate;
  cybtype::WordCaretEvents word_events;
  cybtype::WordDispatch word_event_app,word_chain_doc;
  ULONGLONG word_generation=0,word_chain_deadline=0;
@@ -493,7 +494,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  void word_cancel_all(WordCancelCause cause=WordCancelCause::Other){word_cancel_pending(cause);word_clear_chain();}
  void word_detach(){
-   word_cancel_all();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
+   word_cancel_all();word_cold_gate.reset();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
  }
  bool word_current(ITfContext* ctx,HWND focus) {
    ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> top;
@@ -501,6 +502,32 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      word_edit_context.Get()==ctx&&word_edit_focus==focus&&verified_word_surface(ctx)&&
      exclusions.permits(process_basename())&&!protected_window()&&
      manager->GetFocus(doc.GetAddressOf())==S_OK&&doc&&doc->GetTop(top.GetAddressOf())==S_OK&&top.Get()==ctx;
+ }
+ // Both the idle preflight and the one-shot cold pre-key fallback use
+ // precisely the same two independent native metadata observations. No
+ // permission, text or input is stored; the asynchronous boundary still
+ // needs its own fresh ordinary-document/TSF/native replacement proof.
+ bool word_seed_empty_baseline(ITfContext* context,HWND focus,HWND root,
+                               ULONGLONG seq,ULONGLONG deadline){
+   const auto fresh=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&
+     foreground&&manager&&cybtype::enabled()&&cybtype::word_preview()&&
+     GetFocus()==focus&&GetForegroundWindow()==root&&!word_chain.established();};
+   if(!context||!fresh()||!word_current(context,focus)||!fresh())return false;
+   TF_STATUS status{};
+   if(FAILED(context->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
+      compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||
+      compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)||!fresh())return false;
+   cybtype::WordCaretSnapshot first,second;
+   if(!cybtype::word_caret_snapshot(focus,root,first,true)||!fresh()||
+      !word_connect_events(first.app.Get())||!fresh()||
+      !cybtype::word_caret_snapshot(focus,root,second,false)||!fresh()||
+      !cybtype::word_same_identity(first.doc.Get(),second.doc.Get())||
+      !cybtype::word_same_identity(first.app.Get(),second.app.Get())||
+      !word_current(context,focus)||!fresh()||!word_events.active()||
+      !word_chain.seed_idle_baseline(first.pos,second.pos))return false;
+   word_chain_doc=second.doc;word_chain_deadline=GetTickCount64()+1500;
+   word_cold_gate.reset(); // ordinary document just positively verified
+   return true;
  }
  // One metadata-only preflight after entering an ordinary Word document
  // or moving the caret. No document text, proof or input is stored, and
@@ -531,27 +558,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
          word_stage(WordStage::WordColdBaselineRejected);return;
        }
        word_edit_context=context;word_edit_focus=focus;
-       TF_STATUS status{};
-       if(FAILED(context->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
-          compartment_set(context.Get(),GUID_COMPARTMENT_KEYBOARD_DISABLED)||
-          compartment_set(context.Get(),GUID_COMPARTMENT_EMPTYCONTEXT)||!fresh()){
-         word_stage(WordStage::WordColdBaselineRejected);return;
-       }
-       cybtype::WordCaretSnapshot first,second;
        word_stage(WordStage::WordIdleProbeStarted);
-       if(!word_current(context.Get(),focus)||!fresh()||
-          !cybtype::word_caret_snapshot(focus,root,first,true)||!fresh()||
-          !word_connect_events(first.app.Get())||!fresh()||
-          !cybtype::word_caret_snapshot(focus,root,second,false)||!fresh()||
-          !cybtype::word_same_identity(first.doc.Get(),second.doc.Get())||
-          !cybtype::word_same_identity(first.app.Get(),second.app.Get())||
-          !word_current(context.Get(),focus)||!fresh()||!word_events.active()||
-          !word_chain.seed_idle_baseline(first.pos,second.pos)){
+       if(!word_seed_empty_baseline(context.Get(),focus,root,seq,deadline)){
          word_stage(WordStage::WordIdleProbeDenied);word_stage(WordStage::WordColdBaselineRejected);return;
        }
-       // Only the numerical position and identity of the verified document
-       // are retained, never a permission proof. Normal expiry remains.
-       word_chain_doc=second.doc;word_chain_deadline=GetTickCount64()+1500;
        word_stage(WordStage::WordIdleProbeAllowed);word_stage(WordStage::WordColdSeedReady);
      });
      if(queued){word_baseline_queued=true;word_stage(WordStage::WordColdBaselineQueued);}
@@ -684,8 +694,30 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
         key==VK_HOME||key==VK_END||key==VK_NEXT||key==VK_PRIOR)request_word_baseline();
      return;
    }
-   const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
+   // OnTestKeyDown is a query before Word handles the key, never proof
+   // that a character was inserted. The idle seed can expire while the
+   // user pauses, or be cancelled before the first letter. On that cold
+   // path only, try the same read-only, two-snapshot proof before Word
+   // handles input. Never consume a key or retry synchronously per letter.
+   const ULONGLONG seq=word_generation;
    ComPtr<ITfContext> context=ctx;
+   if(intent==WordIntent::Letter){
+     if(word_chain_deadline&&GetTickCount64()>word_chain_deadline){
+       if(word_chain.idle_ready()||word_chain.idle_retrying())word_stage(WordStage::WordColdSeedExpired);
+       word_clear_chain();
+     }
+     if(!cybtype::lite_mode()&&word_cold_gate.claim(word_chain.established())){
+       word_stage(WordStage::WordColdPreKeyStarted);
+       // 100 ms cumulative acceptance budget, not a blocking COM timeout.
+       // With a slow, reentrant or restricted host, ordinary Word input
+       // continues unchanged; no stale position is accepted.
+       bool seeded=false;
+       try{seeded=word_seed_empty_baseline(context.Get(),focus,root,seq,GetTickCount64()+100);}catch(...){/* fail closed */}
+       word_stage(seeded?WordStage::WordColdPreKeyAccepted:WordStage::WordColdPreKeyRejected);
+       if(word_generation!=seq)return; // nested key/event already invalidated us
+     }
+   }
+   const ULONGLONG deadline=GetTickCount64()+300;
    word_sample_pending=true;
    try{
      if(!word_commit_idle.post(module,[this,seq,deadline,focus,root,context,intent](){
@@ -704,6 +736,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        if(!word_connect_events(sample.app.Get())||word_generation!=seq){word_cancel_all();return;}
        if(word_chain_doc&&!cybtype::word_same_identity(word_chain_doc.Get(),sample.doc.Get()))word_clear_chain();
        word_chain_doc=sample.doc;word_chain_deadline=GetTickCount64()+1500;
+       if(full)word_cold_gate.reset(); // successful full independent proof
        word_stage(WordStage::WordEditObserved);
        if(intent==WordIntent::Letter){
          const bool seeded=word_chain.idle_ready(),missing=!word_chain.established();

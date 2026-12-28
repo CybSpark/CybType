@@ -345,3 +345,40 @@ is deliberately low priority and can be superseded, so do not simply increase
 the timeout or infer movement from a delayed key. Evidence-driven evaluation
 of an event-based alternative is deferred until these isolated diagnostics are
 observed on actual Word. No global keyboard hook or text recovery is added.
+
+## One-shot cold pre-key recovery (next preview, actual Word not yet tested)
+
+The stage-only v9 build `5d81bd412b29fd3b88afd59a1680714eb0adc283`
+passed Tests 52297481539 and Windows dual-architecture 52297481403.
+The user PC still has the preceding runtime; no intermediate update was made.
+A concrete deterministic failure is seed expiry: after 1500 ms without
+ordinary input, the prior code clears its position only on the next posted
+observation, which necessarily skips the first partial word. This is a
+code-level scenario, not proof it caused every observed cold failure.
+
+In smart mode only, an expired or unavailable chain on an ordinary Word
+letter now attempts one fresh pre-key metadata proof using the exact same
+shared helper as the prior idle preflight. It requires two independently
+matching collapsed positions, no restrictions/fields/content controls,
+unchanged focus/document/context/generation, and the live event subscription.
+The combined acceptance window is 100 ms; it cannot force a synchronous COM
+call to return within that window. A slow or reentrant host must fail closed;
+subsequent ordinary input is unchanged. The service never marks the key eaten,
+never treats the pre-key position as an inserted character, and the independent
+post-key +1, bounded range, actual scope, equal-length text comparison, native
+identity, formatting, and transaction validation remain mandatory. No raw
+keys, document content, or text history are stored by the new path. A failed
+probe is not repeated on every key in an unverified document; the gate resets
+only after a full positive ordinary-document proof or exact focus/context
+detachment. Lite mode does not request the synchronous pre-key fallback.
+The v10 diagnostic map includes exactly three additional stage flags to record
+pre-key attempt/positive/denied; older diagnostic map names are isolated.
+
+Required acceptance in the single next PC session: cold first word after
+profile selection, Enter and deliberate >1.5 s pause; both layouts; slow/fast
+ordinary input; caret movement and pre-existing text sentinel; negative
+protected/read-only and content control/field documents; homogeneous/mixed
+formatting preservation; Word Undo; and no noticeable input stalls. The CI
+runner does not provide licensed desktop Word. Avoid claiming support from
+synthetic numeric tests or from compilation. If cold pre-key metadata is
+still rejected in the host, do not relax any validation or add a global hook.
