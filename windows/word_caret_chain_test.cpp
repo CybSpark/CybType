@@ -87,5 +87,41 @@ int main() {
  assert(!chain.complete_idle_first_retry(61)&&chain.count()==0);
  chain.baseline(60);
  assert(!chain.begin_idle_first_retry(60)); // no pre-input idle proof
+ // Sweep all small first/second-position combinations and cancel paths.
+ // This does not model Word's event timing; it verifies the numeric chain
+ // cannot count a zero, repeated or skipped observation as fresh input.
+ unsigned cases=0;
+ for(long first=58;first<=63;++first){
+   for(long second=58;second<=64;++second){
+     for(bool invalidate:{false,true}){
+       chain.reset();assert(chain.seed_idle_baseline(60,60));
+       if(chain.begin_idle_first_retry(first)){
+         if(invalidate)chain.reset();
+         const bool confirmed=chain.complete_idle_first_retry(second);
+         assert(confirmed==(!invalidate&&second==61));
+         assert(chain.count()==(confirmed?1u:0u));
+       }else{
+         assert(chain.letter(first)==(first==61));
+         if(invalidate)chain.reset();
+         const bool confirmed=chain.letter(second);
+         assert(confirmed==(!invalidate&&first>=0&&second==first+1));
+         assert(chain.count()<=2);
+         if(invalidate)assert(chain.count()==0);
+         if(first!=61)assert(chain.count()<=1);
+       }
+       ++cases;
+     }
+   }
+ }
+ assert(cases==84);
+ // No cancellation path may re-use a previously confirmed space.
+ for(long pos=68;pos<=75;++pos){
+   chain.baseline(68);
+   assert(chain.letter(69)&&chain.letter(70)&&chain.space(71)==2);
+   assert(chain.reconcile_space(71,72));
+   chain.reset();
+   assert(!chain.letter(pos));
+   assert(chain.space(pos+1)==0);
+ }
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

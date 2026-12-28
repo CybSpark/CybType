@@ -276,3 +276,35 @@ refuse. No key character, text read, or mutation is added by the retry.
 Test cases cover a successful +1, zero or +2 rejection, reset, unseeded
 position, and stale/cancelled one-shot timers. The real Word acceptance
 must be repeated against this exact build.
+
+## Actual cold-retry candidate acceptance (2026-12-28)
+
+Exact source `58245e508d28ca85653e409d076329fb7e415295`, Windows
+build 52292535854-1-1, Tests 52292535836: both CI checks succeeded.
+On Windows 10 with desktop Word 16.0.5569.1000 x86, the staged dual-architecture
+update completed without restarting Windows. A verified synthetic ordinary
+DOCX gave these physical-key results:
+
+| Scenario | Expected layout words | Corrected |
+| --- | ---: | ---: |
+| Profile entry and slow series | 4 | 3 |
+| New paragraph and slow series | 3 | 2 |
+| Neutral warm-up then rapid EN to RU | 10 | 10 |
+| Neutral warm-up then rapid RU to EN | 10 | 10 |
+| Total | 27 | 25 |
+
+Ctrl+Z restored only the last wrong-layout word. The first cold word still
+passed through in both slow cases; the retry did not resolve this limitation.
+Session-only aggregate flags included positive idle probe, native caret
+observation, async read, candidate, correction, one-position boundary
+resolution, selection invalidation and superseded sample. They establish
+that the respective stages occurred during the session, not their order
+or causal attribution to either failed word. The assistant and Word mode
+were paused at the end. No real documents or persisted keyboard history
+were used.
+
+Next acceptance must distinguish preflight cancellation, absence of the
+seeded chain, first sample lag, timer supersession and event invalidation
+without relaxing the ordinary-document or exact fresh-range gates. Batch
+changes and deterministic tests before the next single PC update; do not
+claim first-word support until cold, warm and negative cases pass.
