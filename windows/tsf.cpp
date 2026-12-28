@@ -494,7 +494,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  void word_cancel_all(WordCancelCause cause=WordCancelCause::Other){word_cancel_pending(cause);word_clear_chain();}
  void word_detach(){
-   word_cancel_all();word_cold_gate.reset();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
+   word_cancel_all();word_cold_gate.detach();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
  }
  bool word_current(ITfContext* ctx,HWND focus) {
    ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> top;
@@ -536,6 +536,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  void request_word_baseline(){
    if(!manager||!foreground||!cybtype::enabled()||!cybtype::word_preview()||
       !word_process()||cybtype::word_metadata_busy||word_chain.established())return;
+   // An Enter-triggered posted callback can run before Word commits the
+   // paragraph break. In smart mode wait for the next physical letter's
+   // fresh pre-key proof instead of seeding from that transient position.
+   if(word_cold_gate.paragraph_refresh_pending()&&!cybtype::lite_mode())return;
    const HWND focus=GetFocus(),root=GetForegroundWindow();
    if(!focus||!root||protected_window())return;
    const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
@@ -608,11 +612,13 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      ComPtr<ITfRange> prior;
      LONG shifted=0;wchar_t prev[2]{};ULONG plen=0;
      if(span->Clone(prior.GetAddressOf())!=S_OK||!prior||prior->Collapse(ec,TF_ANCHOR_START)!=S_OK||
-        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
+        prior->ShiftStart(ec,-1,&shifted,nullptr)!=S_OK){word_stage(WordStage::WordAsyncPriorApi);return S_FALSE;}
      if(shifted==-1){
-       if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1||
-          (prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n')){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
-     }else if(shifted!=0){word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;}
+       if(prior->GetText(ec,0,prev,2,&plen)!=S_OK||plen!=1){word_stage(WordStage::WordAsyncPriorApi);return S_FALSE;}
+       if(prev[0]!=L' '&&prev[0]!=L'\t'&&prev[0]!=L'\r'&&prev[0]!=L'\n'){
+         word_stage(WordStage::WordAsyncPriorDenied);return S_FALSE;
+       }
+     }else if(shifted!=0){word_stage(WordStage::WordAsyncPriorApi);return S_FALSE;}
      if(word_generation!=seq||GetTickCount64()>deadline||!word_events.active()||!proof.matches(GetFocus(),GetForegroundWindow(),context.Get())){
        word_stage(WordStage::WordAsyncStale);return S_FALSE;
      }
@@ -701,6 +707,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
            key==VK_OEM_COMMA||key==VK_OEM_PERIOD)intent=WordIntent::Letter;
    else {
      word_clear_chain();
+     if(key==VK_RETURN)word_cold_gate.after_enter();
      if(key==VK_RETURN||key==VK_LEFT||key==VK_RIGHT||key==VK_UP||key==VK_DOWN||
         key==VK_HOME||key==VK_END||key==VK_NEXT||key==VK_PRIOR)request_word_baseline();
      return;
@@ -713,6 +720,9 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    const ULONGLONG seq=word_generation;
    ComPtr<ITfContext> context=ctx;
    if(intent==WordIntent::Letter){
+     if(word_cold_gate.take_paragraph_refresh()&&!cybtype::lite_mode()){
+       word_clear_chain();word_stage(WordStage::WordParagraphRefresh);
+     }
      if(word_chain_deadline&&GetTickCount64()>word_chain_deadline){
        if(word_chain.idle_ready()||word_chain.idle_retrying())word_stage(WordStage::WordColdSeedExpired);
        word_clear_chain();

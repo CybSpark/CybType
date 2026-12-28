@@ -5,13 +5,20 @@ namespace cybtype {
 // Permit one cold pre-key metadata attempt until a full ordinary-document
 // snapshot is independently verified again. No timing, key, or text storage.
 class WordColdProbeGate {
- bool attempted_=false;
+ bool attempted_=false,paragraph_refresh_=false;
  public:
  bool claim(bool established)noexcept{
    if(established||attempted_)return false;
    attempted_=true;return true;
  }
+ // Reset the throttle only, not a pending paragraph-entry refresh.
  void reset()noexcept{attempted_=false;}
+ void detach()noexcept{attempted_=false;paragraph_refresh_=false;}
+ void after_enter()noexcept{paragraph_refresh_=true;}
+ bool paragraph_refresh_pending()const noexcept{return paragraph_refresh_;}
+ bool take_paragraph_refresh()noexcept{
+   const bool needed=paragraph_refresh_;paragraph_refresh_=false;return needed;
+ }
 };
 class WordCaretChain {
  long last_=-1, confirmed_space_=-1;

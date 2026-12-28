@@ -178,5 +178,44 @@ int main() {
  assert(!chain.complete_zero_letter(403)); // wrong intent
  chain.baseline(500);assert(chain.letter(501));
  assert(!chain.begin_zero_retry(501,true)); // too short
+ // Enter may have been observed before Word commits its paragraph break.
+ // Even a positive asynchronous preflight must not consume this one-shot
+ // requirement; the next physical letter requires a fresh pre-key proof.
+ gate.detach();assert(!gate.paragraph_refresh_pending());
+ gate.after_enter();assert(gate.paragraph_refresh_pending());
+ gate.reset();assert(gate.paragraph_refresh_pending());
+ assert(gate.take_paragraph_refresh()&&!gate.take_paragraph_refresh());
+ gate.after_enter();gate.detach();assert(!gate.take_paragraph_refresh());
+ // Model a stale pre-Enter seed. After invalidation, only two fresh equal
+ // pre-key samples establish the new collapsed baseline.
+ chain.reset();assert(chain.seed_idle_baseline(100,100));
+ gate.after_enter();assert(gate.take_paragraph_refresh());chain.reset();
+ assert(!chain.seed_idle_baseline(100,101));assert(!chain.established());
+ assert(chain.seed_idle_baseline(101,101));
+ assert(chain.begin_zero_retry(101,false)&&chain.complete_zero_letter(102));
+ assert(chain.letter(103)&&chain.space(104)==2);
+ // Exhaust all valid immediate/delayed observation patterns for 2–12
+ // letters plus Space. Invalid retry deltas must never yield a word.
+ unsigned valid_patterns=0,invalid_deltas=0;
+ for(unsigned len=2;len<=12;++len){
+   for(unsigned pattern=0;pattern<(1u<<(len+1));++pattern){
+     chain.reset();long pos=100;assert(chain.seed_idle_baseline(pos,pos));
+     for(unsigned i=0;i<len;++i){
+       if((pattern>>i)&1u){assert(chain.begin_zero_retry(pos,false));assert(chain.complete_zero_letter(++pos));}
+       else assert(chain.letter(++pos));
+     }
+     unsigned n=0;
+     if((pattern>>len)&1u){assert(chain.begin_zero_retry(pos,true));n=chain.complete_zero_space(++pos);}
+     else n=chain.space(++pos);
+     assert(n==len);++valid_patterns;
+   }
+   for(unsigned bad=0;bad<len;++bad){for(long delta:{-1L,0L,2L,3L}){
+     chain.reset();long pos=100;assert(chain.seed_idle_baseline(pos,pos));
+     for(unsigned i=0;i<bad;++i)assert(chain.letter(++pos));
+     assert(chain.begin_zero_retry(pos,false));assert(!chain.complete_zero_letter(pos+delta));
+     assert(chain.count()==0&&chain.space(pos+delta+1)==0);++invalid_deltas;
+   }}
+ }
+ assert(valid_patterns==16376&&invalid_deltas==308);
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }

@@ -425,3 +425,47 @@ results, without recording position, count, input, text or timing.
 Next test should evaluate both slow and fast, both directions, new paragraph,
 idle, restricted DOCX, and exact Ctrl+Z; no claim of actual cold correction
 until verified.
+
+## Actual chain-retry result and paragraph-entry candidate (2026-12-28)
+
+Exact runtime `0480d127caeb1cf23e4e81d477e35997f3244393`, Windows
+build 52307554626-1-1, Tests 52307554638 and Windows 52307554626 passed.
+Additional local exhaustive numeric checks: 16,376 valid immediate/lagged
+patterns for 2–12 letters plus Space and 308 invalid delta cases passed
+with ASan (leak detection unavailable under the sandbox) and UBSan.
+
+Actual Word x86, synthetic ordinary DOCX, staged update without reboot:
+- After selecting the correct CybType profile and waiting >1.5 s, the
+  first word corrected in both directions. Diagnostic flags confirm the
+  pre-key proof, first-letter retry, later zero retry and final correction.
+- First word after a >1.5 s pause in the same paragraph and after Enter
+  with a two-second pause also corrected.
+- After Enter with only 350 ms pause, two isolated first words remained
+  unchanged. The isolated diagnostic reached ordinary scope, async read,
+  native boundary, preflight seed and first-letter delta, then **prior
+  boundary denied** (no candidate). It does not record the prior character.
+- Rapid EN→RU series after neutral warm-up 10/10. In RU→EN a rapid first
+  warm-up trial corrected 9/10, then 10/10 with a slower neutral warm-up.
+  Word Ctrl+Z restored the final original word in both successful series.
+  Standard-layout control trials are excluded from correction rates.
+- Original fixture SHA-256 unchanged; Word closed without saving and the
+  helper and Word preview were disabled. This revision was not retested
+  against complex DOCX; the immediately preceding runtime's PAGE-field
+  refusal was confirmed on actual Word.
+
+A short-Enter issue may be caused by posted preflight seeing the caret
+before Word completes the paragraph break. This is consistent with the
+successful longer-pause and pre-key observations, not yet proof that every
+prior-boundary denial is a miscount. The next revision records a one-shot
+paragraph-entry refresh requirement in smart mode: no asynchronous seed is
+accepted for that pending Enter, and any provisional position is discarded
+when the next physical letter arrives. That letter uses the already-tested
+same two-snapshot pre-key proof, still requiring independent +1/zero-delta
+retry and the unchanged TSF scope, lexical boundary, exact native text,
+formatting and transaction checks. If proof fails, leave input untouched.
+Lite mode retains the existing no-synchronous-probe behavior; no new
+permissions or logging. The v12 diagnostic distinguishes prior-range API
+failure from an actual nonseparator character. The latter remains a hard
+refusal; neither cause is bypassed. All 16,684 deterministic cases are now
+included in the repository regression test. A real Word short-Enter test
+is required before claiming that this remaining case is resolved.
