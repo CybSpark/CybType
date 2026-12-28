@@ -77,9 +77,10 @@ int wmain(int argc,wchar_t**argv){
    else {
      cybtype::WordDiagSession diag,duplicate;
      cybtype::WordDiagSnapshot state{};
-     if(!diag.open()||duplicate.open()||!diag.snapshot(state)||state.flags||state.last)rc=30;
+     if(!diag.open()||duplicate.open()||!diag.snapshot(state)||!state.empty())rc=30;
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=31;
+     cybtype::record_word_stage(cybtype::WordStage::WordColdRetryAccepted);
+     if(!rc&&(!diag.snapshot(state)||!state.empty()))rc=31;
      if(!rc&&!cybtype::set_enabled(word,true))rc=32;
      cybtype::record_word_stage(cybtype::WordStage::Activation);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
@@ -87,14 +88,24 @@ int wmain(int argc,wchar_t**argv){
      cybtype::record_word_stage(cybtype::WordStage::EditLockDenied);
      cybtype::record_word_stage(cybtype::WordStage::WordIdleProbeAllowed);
      cybtype::record_word_stage(cybtype::WordStage::WordSampleSuperseded);
+     cybtype::record_word_stage(cybtype::WordStage::WordColdBaselineQueued);
+     cybtype::record_word_stage(cybtype::WordStage::WordColdRetryAccepted);
      cybtype::record_word_stage(cybtype::WordStage::Count);
      const ULONGLONG expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied)|cybtype::stage_bit(cybtype::WordStage::WordIdleProbeAllowed)|cybtype::stage_bit(cybtype::WordStage::WordSampleSuperseded);
-     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::WordSampleSuperseded)+1))rc=33;
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.extra!=(cybtype::stage_extra_bit(cybtype::WordStage::WordColdBaselineQueued)|cybtype::stage_extra_bit(cybtype::WordStage::WordColdRetryAccepted))||
+       !state.has(cybtype::WordStage::WordSampleSuperseded)||!state.has(cybtype::WordStage::WordColdRetryAccepted)||state.has(cybtype::WordStage::Count)||
+       state.last!=static_cast<DWORD>(cybtype::WordStage::WordColdRetryAccepted)+1))rc=33;
+     // Every stage, including the third flag word and invalid enum values.
+     for(DWORD i=0;i<cybtype::WordStageCount;++i)cybtype::record_word_stage(static_cast<cybtype::WordStage>(i));
+     cybtype::record_word_stage(static_cast<cybtype::WordStage>(96));
+     cybtype::record_word_stage(static_cast<cybtype::WordStage>(0xffffffffu));
+     if(!rc&&(!diag.snapshot(state)||state.flags!=~ULONGLONG{0}||state.extra!=cybtype::word_stage_extra_mask||
+        state.last!=cybtype::WordStageCount||state.has(static_cast<cybtype::WordStage>(96))))rc=33;
      diag.reset();
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
+     if(!rc&&(!diag.snapshot(state)||!state.empty()))rc=34;
      if(!rc&&!cybtype::set_enabled(word,false))rc=35;
      cybtype::record_word_stage(cybtype::WordStage::Correction);
-     if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=36;
+     if(!rc&&(!diag.snapshot(state)||!state.empty()))rc=36;
      diag.close();
      if(!rc&&(diag.snapshot(state)||!duplicate.open()))rc=37;
      duplicate.close();CloseHandle(word);

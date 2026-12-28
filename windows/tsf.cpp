@@ -479,10 +479,19 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  cybtype::WordDispatch word_event_app,word_chain_doc;
  ULONGLONG word_generation=0,word_chain_deadline=0;
  bool word_sample_pending=false;
+ // Diagnostic-only marker; it is never used to decide whether to edit.
+ bool word_baseline_queued=false;
+ enum class WordCancelCause{Other,Key,Event};
  cybtype::WordIdleTask word_commit_idle;
  void word_clear_chain(){word_chain.reset();word_chain_doc.Reset();word_chain_deadline=0;}
- void word_cancel_pending(){++word_generation;word_commit_idle.cancel();word_sample_pending=false;}
- void word_cancel_all(){word_cancel_pending();word_clear_chain();}
+ void word_cancel_pending(WordCancelCause cause=WordCancelCause::Other){
+   const bool baseline=word_baseline_queued;
+   word_baseline_queued=false;
+   ++word_generation;word_commit_idle.cancel();word_sample_pending=false;
+   if(baseline)word_stage(cause==WordCancelCause::Key?WordStage::WordColdBaselineCancelledByKey:
+     cause==WordCancelCause::Event?WordStage::WordColdBaselineCancelledByEvent:WordStage::WordColdBaselineCancelledOther);
+ }
+ void word_cancel_all(WordCancelCause cause=WordCancelCause::Other){word_cancel_pending(cause);word_clear_chain();}
  void word_detach(){
    word_cancel_all();word_events.close();word_event_app.Reset();word_edit_context.Reset();word_edit_focus=nullptr;
  }
@@ -504,25 +513,30 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!focus||!root||protected_window())return;
    const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
    try{
-     word_commit_idle.post(module,[this,seq,focus,root,deadline](){
+     const bool queued=word_commit_idle.post(module,[this,seq,focus,root,deadline](){
+       word_baseline_queued=false;
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
        const auto fresh=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&
           foreground&&manager&&cybtype::enabled()&&cybtype::word_preview()&&
           GetFocus()==focus&&GetForegroundWindow()==root&&!word_chain.established();};
-       if(!fresh())return;
+       if(!fresh()){word_stage(WordStage::WordColdBaselineRejected);return;}
        ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> context;
        if(manager->GetFocus(doc.GetAddressOf())!=S_OK||!doc||
           doc->GetTop(context.GetAddressOf())!=S_OK||!context||!fresh()||
           !verified_word_surface(context.Get())||
-          !exclusions.permits(process_basename())||protected_window())return;
+          !exclusions.permits(process_basename())||protected_window()){word_stage(WordStage::WordColdBaselineRejected);return;}
        // Do not change the tracked context while an older context is bound.
        // A focus change must clear it through the ordinary detach path.
-       if(word_edit_context&&(word_edit_context.Get()!=context.Get()||word_edit_focus!=focus))return;
+       if(word_edit_context&&(word_edit_context.Get()!=context.Get()||word_edit_focus!=focus)){
+         word_stage(WordStage::WordColdBaselineRejected);return;
+       }
        word_edit_context=context;word_edit_focus=focus;
        TF_STATUS status{};
        if(FAILED(context->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
           compartment_set(context.Get(),GUID_COMPARTMENT_KEYBOARD_DISABLED)||
-          compartment_set(context.Get(),GUID_COMPARTMENT_EMPTYCONTEXT)||!fresh())return;
+          compartment_set(context.Get(),GUID_COMPARTMENT_EMPTYCONTEXT)||!fresh()){
+         word_stage(WordStage::WordColdBaselineRejected);return;
+       }
        cybtype::WordCaretSnapshot first,second;
        word_stage(WordStage::WordIdleProbeStarted);
        if(!word_current(context.Get(),focus)||!fresh()||
@@ -533,20 +547,23 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
           !cybtype::word_same_identity(first.app.Get(),second.app.Get())||
           !word_current(context.Get(),focus)||!fresh()||!word_events.active()||
           !word_chain.seed_idle_baseline(first.pos,second.pos)){
-         word_stage(WordStage::WordIdleProbeDenied);return;
+         word_stage(WordStage::WordIdleProbeDenied);word_stage(WordStage::WordColdBaselineRejected);return;
        }
        // Only the numerical position and identity of the verified document
        // are retained, never a permission proof. Normal expiry remains.
        word_chain_doc=second.doc;word_chain_deadline=GetTickCount64()+1500;
-       word_stage(WordStage::WordIdleProbeAllowed);
+       word_stage(WordStage::WordIdleProbeAllowed);word_stage(WordStage::WordColdSeedReady);
      });
-   }catch(...){/* Safety fallback: first partial word is skipped. */}
+     if(queued){word_baseline_queued=true;word_stage(WordStage::WordColdBaselineQueued);}
+     else word_stage(WordStage::WordColdBaselinePostFailed);
+   }catch(...){word_stage(WordStage::WordColdBaselinePostFailed);/* Safety fallback: first partial word is skipped. */}
  }
  bool word_connect_events(IDispatch* app){
    if(word_events.active()&&cybtype::word_same_identity(word_event_app.Get(),app))return true;
    word_events.close();word_event_app.Reset();word_clear_chain();
    if(!word_events.open(app,[this](){
-     word_stage(WordStage::WordSelectionInvalidated);word_cancel_all();
+     if(word_chain.idle_ready()||word_chain.idle_retrying())word_stage(WordStage::WordColdSeedInvalidated);
+     word_stage(WordStage::WordSelectionInvalidated);word_cancel_all(WordCancelCause::Event);
      if(!cybtype::word_metadata_busy)request_word_baseline();
    })){
      word_stage(WordStage::WordEditSinkDenied);return false;
@@ -643,10 +660,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  void word_note_key(ITfContext* ctx,WPARAM key,LPARAM data){
    if(word_sample_pending){
+     if(word_chain.idle_retrying())word_stage(WordStage::WordColdRetrySuperseded);
      word_stage(WordStage::WordSampleSuperseded);
      word_clear_chain();
    }
-   word_cancel_pending();
+   word_cancel_pending(WordCancelCause::Key);
    if(!ctx||!foreground||!cybtype::enabled()||!verified_word_surface(ctx)||
       !exclusions.permits(process_basename())||protected_window()){word_detach();return;}
    const HWND focus=GetFocus(),root=GetForegroundWindow();
@@ -675,7 +693,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        if(word_generation!=seq)return;
        word_sample_pending=false;
        if(GetTickCount64()>deadline||!word_current(context.Get(),focus)){word_cancel_all();return;}
-       if(word_chain_deadline&&GetTickCount64()>word_chain_deadline)word_clear_chain();
+       if(word_chain_deadline&&GetTickCount64()>word_chain_deadline){
+         if(word_chain.idle_ready()||word_chain.idle_retrying())word_stage(WordStage::WordColdSeedExpired);
+         word_clear_chain();
+       }
        const bool full=!word_chain.established()||intent==WordIntent::Space||!word_events.active();
        cybtype::WordCaretSnapshot sample;
        if(!cybtype::word_caret_snapshot(focus,root,sample,full)||word_generation!=seq||
@@ -685,20 +706,28 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
        word_chain_doc=sample.doc;word_chain_deadline=GetTickCount64()+1500;
        word_stage(WordStage::WordEditObserved);
        if(intent==WordIntent::Letter){
-         if(!word_chain.begin_idle_first_retry(sample.pos)){word_chain.letter(sample.pos);return;}
+         const bool seeded=word_chain.idle_ready(),missing=!word_chain.established();
+         if(!word_chain.begin_idle_first_retry(sample.pos)){
+           const bool accepted=word_chain.letter(sample.pos);
+           if(seeded)word_stage(accepted?WordStage::WordColdSeedFirstAccepted:WordStage::WordColdSeedFirstRejected);
+           else if(missing)word_stage(WordStage::WordColdNoBaseline);
+           return;
+         }
          // Word may deliver the post-key callback before committing the
          // first character. A zero delta isn't an observed character.
          // Allow a single low-priority metadata retry and cancel on ANY
          // newer key/event. Never count from a guessed old position.
          auto expectedDoc=sample.doc;
          word_sample_pending=true;
+         word_stage(WordStage::WordColdRetryQueued);
          if(!word_commit_idle.post_after_input(module,[this,seq,deadline,focus,root,context,expectedDoc](){
            ComPtr<ITfTextInputProcessorEx> hold(static_cast<ITfTextInputProcessorEx*>(this));
            if(word_generation!=seq)return;
            word_sample_pending=false;
+           word_stage(WordStage::WordColdRetryStarted);
            if(GetTickCount64()>deadline||!word_current(context.Get(),focus)||
               word_generation!=seq||!word_events.active()||word_chain_doc.Get()!=expectedDoc.Get()){
-             word_cancel_all();return;
+             word_stage(WordStage::WordColdRetryRejected);word_cancel_all();return;
            }
            cybtype::WordCaretSnapshot later;
            if(!cybtype::word_caret_snapshot(focus,root,later,false)||word_generation!=seq||
@@ -707,10 +736,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
               !word_current(context.Get(),focus)||word_generation!=seq||
               GetTickCount64()>deadline||!word_events.active()||
               !word_chain.complete_idle_first_retry(later.pos)){
-             word_cancel_all();return;
+             word_stage(WordStage::WordColdRetryRejected);word_cancel_all();return;
            }
-           word_stage(WordStage::WordEditObserved);
-         }))word_cancel_all();
+           word_stage(WordStage::WordEditObserved);word_stage(WordStage::WordColdRetryAccepted);
+         })){word_stage(WordStage::WordColdRetryPostFailed);word_cancel_all();}
          return;
        }
        const unsigned count=word_chain.space(sample.pos);

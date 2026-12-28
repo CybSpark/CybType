@@ -68,9 +68,11 @@ int main() {
  // pre-key position. It is not a character until a later fresh +1.
  chain.reset();
  assert(chain.seed_idle_baseline(60,60));
+ assert(chain.idle_ready()&&!chain.idle_retrying());
  assert(chain.begin_idle_first_retry(60));
- assert(chain.count()==0);
+ assert(!chain.idle_ready()&&chain.idle_retrying()&&chain.count()==0);
  assert(chain.complete_idle_first_retry(61)&&chain.count()==1);
+ assert(!chain.idle_ready()&&!chain.idle_retrying());
  assert(chain.letter(62)&&chain.space(63)==2);
  chain.reset();
  assert(chain.seed_idle_baseline(60,60));
@@ -84,6 +86,7 @@ int main() {
  assert(chain.seed_idle_baseline(60,60));
  assert(chain.begin_idle_first_retry(60));
  chain.reset();
+ assert(!chain.idle_ready()&&!chain.idle_retrying());
  assert(!chain.complete_idle_first_retry(61)&&chain.count()==0);
  chain.baseline(60);
  assert(!chain.begin_idle_first_retry(60)); // no pre-input idle proof

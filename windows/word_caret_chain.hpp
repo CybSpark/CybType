@@ -52,6 +52,8 @@ class WordCaretChain {
    if(count_!=0||last_<0||last_!=expected||expected>=2147483647L||resolved!=expected+1)return false;
    confirmed_space_=resolved;return true;
  }
+ bool idle_ready()const noexcept{return idle_seed_==IdleSeed::Ready;}
+ bool idle_retrying()const noexcept{return idle_seed_==IdleSeed::Retrying;}
  unsigned count()const noexcept{return count_;}
  bool established()const noexcept{return last_>=0;}
 };

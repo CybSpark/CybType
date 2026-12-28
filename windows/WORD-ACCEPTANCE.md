@@ -308,3 +308,40 @@ seeded chain, first sample lag, timer supersession and event invalidation
 without relaxing the ordinary-document or exact fresh-range gates. Batch
 changes and deterministic tests before the next single PC update; do not
 claim first-word support until cold, warm and negative cases pass.
+
+## Cold-entry diagnostic isolation (next candidate)
+
+The previous documentation/test-only commit `98766f3c09fbaaf7f5a834dd2f4230d17cb5a8a1`
+passed Tests 52295630386 and Windows dual-architecture 52295630463.
+The numeric chain tests include 84 extra position/cancellation combinations.
+This next revision extends the opt-in v9 diagnostic mapping from 64 to 96
+available bits (82 defined stages). The new fixed bits distinguish initial
+probe scheduling/cancellation, preflight rejection or seed, expiry, no
+baseline, confirmed or rejected first shift, retry scheduling/start/result,
+supersession and event invalidation. The view still has no trace, count,
+position, raw keys, text, timestamps, paths or persistence. It records only
+which stages have occurred since reset, not their order, and does not permit
+any editing. The existing privacy gates, input handling, numeric comparisons,
+intent classification, deadlines and replacement transaction are unchanged.
+
+For the next single real Word test, reset the diagnostic before each isolated
+case, return to the synthetic document, select the profile, type one wrong-layout
+word and a space, inspect the output, then inspect the reached stages. Repeat
+separately after Enter, after a longer idle pause, rapid warm input, reverse
+layout, and a negative synthetic control/field/protected document. Aggregate
+flags across several words cannot attribute a failure to any particular word.
+Avoid opening real documents during diagnostic opt-in. If the seed is absent
+or invalidated, a longer timer is not a justified fix. If a valid seed and
+retry fail, investigate how Word commits input before changing the algorithm.
+
+Microsoft's documented [OnTestKeyDown](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfkeyeventsink-ontestkeydown)
+is a query whether the text service would handle the key, not confirmation
+of insertion. [OnEndEdit](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itftexteditsink-onendedit)
+reports completed edit sessions, but prior actual Word testing did not provide
+sufficient per-character confirmations. [OnEndEditTransaction](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfedittransactionsink-onendedittransaction)
+may coalesce such notifications; it is not evidence that Word will deliver
+one for each letter. [WM_TIMER](https://learn.microsoft.com/en-us/windows/win32/winmsg/wm-timer)
+is deliberately low priority and can be superseded, so do not simply increase
+the timeout or infer movement from a delayed key. Evidence-driven evaluation
+of an event-based alternative is deferred until these isolated diagnostics are
+observed on actual Word. No global keyboard hook or text recovery is added.

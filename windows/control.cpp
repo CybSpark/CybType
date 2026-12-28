@@ -294,7 +294,7 @@ void refresh_word_diag(){
  report+=L"\r\n\r\nОтмеченные этапы (без текста и счётчиков):\r\n";
  for(DWORD i=0;i<cybtype::WordStageCount;++i){
    const auto stage=static_cast<cybtype::WordStage>(i);
-   if(data.flags&cybtype::stage_bit(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
+   if(data.has(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
  }
  // Avoid repainting/resetting the scroll position for identical stage flags.
  if(renderedWordDiag==report)return;
