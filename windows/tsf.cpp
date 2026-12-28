@@ -493,10 +493,62 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      exclusions.permits(process_basename())&&!protected_window()&&
      manager->GetFocus(doc.GetAddressOf())==S_OK&&doc&&doc->GetTop(top.GetAddressOf())==S_OK&&top.Get()==ctx;
  }
+ // One metadata-only preflight after entering an ordinary Word document
+ // or moving the caret. No document text, proof or input is stored, and
+ // a newer key/event cancels this callback before it can establish a
+ // baseline. Actual correction still requires the separate boundary proof.
+ void request_word_baseline(){
+   if(!manager||!foreground||!cybtype::enabled()||!cybtype::word_preview()||
+      !word_process()||cybtype::word_metadata_busy||word_chain.established())return;
+   const HWND focus=GetFocus(),root=GetForegroundWindow();
+   if(!focus||!root||protected_window())return;
+   const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
+   try{
+     word_commit_idle.post(module,[this,seq,focus,root,deadline](){
+       ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
+       const auto fresh=[&](){return word_generation==seq&&GetTickCount64()<=deadline&&
+          foreground&&manager&&cybtype::enabled()&&cybtype::word_preview()&&
+          GetFocus()==focus&&GetForegroundWindow()==root&&!word_chain.established();};
+       if(!fresh())return;
+       ComPtr<ITfDocumentMgr> doc;ComPtr<ITfContext> context;
+       if(manager->GetFocus(doc.GetAddressOf())!=S_OK||!doc||
+          doc->GetTop(context.GetAddressOf())!=S_OK||!context||!fresh()||
+          !verified_word_surface(context.Get())||
+          !exclusions.permits(process_basename())||protected_window())return;
+       // Do not change the tracked context while an older context is bound.
+       // A focus change must clear it through the ordinary detach path.
+       if(word_edit_context&&(word_edit_context.Get()!=context.Get()||word_edit_focus!=focus))return;
+       word_edit_context=context;word_edit_focus=focus;
+       TF_STATUS status{};
+       if(FAILED(context->GetStatus(&status))||(status.dwDynamicFlags&TF_SD_READONLY)||
+          compartment_set(context.Get(),GUID_COMPARTMENT_KEYBOARD_DISABLED)||
+          compartment_set(context.Get(),GUID_COMPARTMENT_EMPTYCONTEXT)||!fresh())return;
+       cybtype::WordCaretSnapshot first,second;
+       word_stage(WordStage::WordIdleProbeStarted);
+       if(!word_current(context.Get(),focus)||!fresh()||
+          !cybtype::word_caret_snapshot(focus,root,first,true)||!fresh()||
+          !word_connect_events(first.app.Get())||!fresh()||
+          !cybtype::word_caret_snapshot(focus,root,second,false)||!fresh()||
+          !cybtype::word_same_identity(first.doc.Get(),second.doc.Get())||
+          !cybtype::word_same_identity(first.app.Get(),second.app.Get())||
+          !word_current(context.Get(),focus)||!fresh()||!word_events.active()||
+          !word_chain.seed_idle_baseline(first.pos,second.pos)){
+         word_stage(WordStage::WordIdleProbeDenied);return;
+       }
+       // Only the numerical position and identity of the verified document
+       // are retained, never a permission proof. Normal expiry remains.
+       word_chain_doc=second.doc;word_chain_deadline=GetTickCount64()+1500;
+       word_stage(WordStage::WordIdleProbeAllowed);
+     });
+   }catch(...){/* Safety fallback: first partial word is skipped. */}
+ }
  bool word_connect_events(IDispatch* app){
    if(word_events.active()&&cybtype::word_same_identity(word_event_app.Get(),app))return true;
    word_events.close();word_event_app.Reset();word_clear_chain();
-   if(!word_events.open(app,[this](){word_stage(WordStage::WordSelectionInvalidated);word_cancel_all();})){
+   if(!word_events.open(app,[this](){
+     word_stage(WordStage::WordSelectionInvalidated);word_cancel_all();
+     if(!cybtype::word_metadata_busy)request_word_baseline();
+   })){
      word_stage(WordStage::WordEditSinkDenied);return false;
    }
    word_event_app=app;word_stage(WordStage::WordEditSinkReady);return true;
@@ -608,7 +660,12 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    else if((key>='A'&&key<='Z')||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
            key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||
            key==VK_OEM_COMMA||key==VK_OEM_PERIOD)intent=WordIntent::Letter;
-   else {word_clear_chain();return;}
+   else {
+     word_clear_chain();
+     if(key==VK_RETURN||key==VK_LEFT||key==VK_RIGHT||key==VK_UP||key==VK_DOWN||
+        key==VK_HOME||key==VK_END||key==VK_NEXT||key==VK_PRIOR)request_word_baseline();
+     return;
+   }
    const ULONGLONG seq=word_generation,deadline=GetTickCount64()+300;
    ComPtr<ITfContext> context=ctx;
    word_sample_pending=true;
@@ -967,6 +1024,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    hr=keys->AdviseKeyEventSink(cid,static_cast<ITfKeyEventSink*>(this),TRUE);
    if(FAILED(hr)){word_stage(WordStage::SinkDenied);manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}else{
      tick(SinkAdvised);word_stage(WordStage::SinkReady);
+     if(word_process())request_word_baseline();
      if(transfer&&transfer->value.ready()&&GetFocus()==transfer->value.focus&&cybtype::instant_layout()){
        committed=std::move(transfer->value);transfer->adopted=true;tick(TransferAdopted);
      }
@@ -980,7 +1038,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(manager){ComPtr<ITfKeystrokeMgr> keys;if(SUCCEEDED(manager.As(&keys)))keys->UnadviseKeyEventSink(cid);}
    manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
  }
- STDMETHODIMP OnSetFocus(BOOL f)override{if(!f){word_detach();reset_word_idle();finish_old();}foreground=f!=FALSE;return S_OK;}
+ STDMETHODIMP OnSetFocus(BOOL f)override{
+   if(!f){word_detach();reset_word_idle();finish_old();}
+   foreground=f!=FALSE;
+   if(f&&word_process()){
+     word_detach();request_word_baseline();
+   }
+   return S_OK;
+ }
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(word_process()){

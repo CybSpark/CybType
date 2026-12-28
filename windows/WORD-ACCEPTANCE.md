@@ -217,3 +217,41 @@ TSF scope/native range/text/policy/font/focus/generation checks remain
 unchanged. No document text is recovered or cached. The test reproduces
 the previous failure and covers both paths; desktop Word acceptance of
 this revision is still required.
+
+## Actual Word x86 acceptance of boundary correction and complex DOCX (2026-12-28)
+
+Exact commit `6e5d7970c85c56661c625a60013338ffcc87df70`, build 52283008916-1-1,
+on Word 16.0.5569.1000 x86: repeated the same 25 known words with the
+previous speed mix, all 25 corrected. Ten more consecutive reverse-layout
+words without artificial pauses and two uniformly bold words also passed
+(37/37). Ordinary Ctrl+Z restored the prior wrong-layout token; mixed
+formatting and pause passed through.
+
+Five separately generated local synthetic modern DOCX files were opened
+in actual Word: ordinary paragraph, two-cell table, a PAGE field, a text
+content control, and enforced read-only document protection. The ordinary
+paragraph corrected three subsequent layout tokens but skipped the cold
+first one; the table corrected both known reverse-layout tokens in the
+left cell, with the right-cell KEEP unchanged. In a document containing a
+PAGE field and a document containing a content control (including typing
+inside the control), the assistant passed the input through with stage-only
+NativeOM rejection. The protected document kept its exact original text.
+All five on-disk fixture SHA-256 values were unchanged after closing without
+saving. These were synthetic documents, not real user files.
+
+## Cold entry baseline candidate
+
+The next revision requests a single deferred, metadata-only sample before
+the first key after service activation, Word focus entry, or selection
+movement. Two independently observed matching collapsed positions in the
+same verified ordinary document and application, a live event subscription,
+unchanged TSF context, a bounded generation and deadline, and the normal
+permission/readonly/disabled checks are prerequisites. It seeds only an
+empty chain, not a character or edit permission. Any newer key or event
+cancels the pending task, and incompatible positions remain unproven.
+No background polling, document text recovery, or raw key record is added.
+All actual correction remains subject to fresh TSF scope and exact bounded
+range, identity, deadline, formatting and lexical checks. Rapid first input
+may still precede the snapshot; in that case the first partial word must be
+skipped. A real Word first-word and repeated-sequence regression test is
+required for this candidate.

@@ -8,6 +8,12 @@ class WordCaretChain {
  public:
  void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;}
  void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;}
+ // No character is inferred. The caller must independently verify two
+ // matching metadata-only samples before the next physical key.
+ bool seed_idle_baseline(long first,long second)noexcept{
+   if(count_!=0||established()||first<0||first!=second||first>=2147483647L)return false;
+   baseline(first);return true;
+ }
  bool letter(long pos)noexcept{
    // Native Word's per-key metadata can still be one position late after
    // the independently confirmed Space. Choose only between the two

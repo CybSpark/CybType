@@ -50,5 +50,19 @@ int main() {
  chain.reset();
  assert(!chain.letter(55)); // invalidation erases both baselines
  assert(chain.count()==0);
+ // Cold document entry: two independent ordinary-document position
+ // samples establish an empty baseline before first physical input.
+ chain.reset();
+ assert(chain.seed_idle_baseline(100,100));
+ assert(chain.letter(101)&&chain.letter(102)&&chain.letter(103));
+ assert(chain.space(104)==3);
+ chain.reset();
+ assert(!chain.seed_idle_baseline(100,101));
+ assert(!chain.established());
+ assert(!chain.seed_idle_baseline(-1,-1));
+ assert(chain.seed_idle_baseline(100,100));
+ assert(chain.letter(101));
+ assert(!chain.seed_idle_baseline(101,101)); // never replace an active token
+ assert(chain.count()==1);
  std::cout << "PASS: lagged and settled first-letter samples; later jumps, stale and invalidated boundaries rejected.\n";
 }
