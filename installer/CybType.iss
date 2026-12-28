@@ -121,17 +121,22 @@ end;
 function SetEnvironmentVariableW(Name: string; Value: string): Boolean;
   external 'SetEnvironmentVariableW@kernel32.dll stdcall';
 
-function SecureDirectory(const Path: string): Boolean;
-var Previous: string; ExitCode: Integer;
+function SecureObject(const Path: string; IsFile: Boolean): Boolean;
+var Previous, PreviousKind, Kind: string; ExitCode: Integer;
 begin
   Result := False;
-  if not DirExists(Path) or IsReparse(Path) then begin
-    Log('ACL verification rejected a missing or reparse directory.');
+  if (IsFile and not FileExists(Path)) or
+     (not IsFile and not DirExists(Path)) or IsReparse(Path) then begin
+    Log('ACL verification rejected a missing or reparse filesystem object.');
     Exit;
   end;
   Previous := GetEnv('CYBTYPE_VERIFY_ACL_PATH');
+  PreviousKind := GetEnv('CYBTYPE_VERIFY_ACL_KIND');
+  if IsFile then Kind := 'file' else Kind := 'directory';
+  if not SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_KIND', Kind) then Exit;
   if not SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_PATH', Path) then begin
     Log('ACL verification cannot set the child process input.');
+    SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_KIND', PreviousKind);
     Exit;
   end;
   try
@@ -142,23 +147,110 @@ begin
     end else Log(Format('ACL verifier launch failure: %d', [ExitCode]));
   finally
     SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_PATH', Previous);
+    SetEnvironmentVariableW('CYBTYPE_VERIFY_ACL_KIND', PreviousKind);
   end;
 end;
 
-function ValidBuildId: Boolean;
-var I: Integer; S: string;
+function SecureDirectory(const Path: string): Boolean;
 begin
-  S := '{#BuildId}';
-  Result := (Length(S) > 0) and (Length(S) <= 40);
-  if not Result then Exit;
-  for I := 1 to Length(S) do
-    if not ((S[I] >= '0') and (S[I] <= '9')) and (S[I] <> '-') then begin
-      Result := False;
+  Result := SecureObject(Path, False);
+end;
+
+function ValidBuildIdValue(const Value: string): Boolean;
+var I, Separators, Digits: Integer;
+begin
+  Result := False;
+  if (Length(Value) < 5) or (Length(Value) > 40) then Exit;
+  Separators := 0;
+  Digits := 0;
+  for I := 1 to Length(Value) do begin
+    if (Value[I] >= '0') and (Value[I] <= '9') then Digits := Digits + 1
+    else if (Value[I] = '-') and (Digits > 0) then begin
+      Separators := Separators + 1;
+      Digits := 0;
+    end else Exit;
+  end;
+  Result := (Separators = 2) and (Digits > 0);
+end;
+
+function ValidBuildId: Boolean;
+begin
+  Result := ValidBuildIdValue('{#BuildId}');
+end;
+
+function OwnedPath(Root: Integer; const Expected: string): Boolean;
+var Registered: string;
+begin
+  Result := RegQueryStringValue(Root, ClsidRegistry + '\InprocServer32', '', Registered) and
+            (CompareText(Registered, Expected) = 0);
+end;
+
+// Do not execute an arbitrary registry command. Only accept the exact previous
+// protected CI build, with both machine registrations and standard uninstaller.
+function TrustedPreviousBuild(var Old: string): Boolean;
+var Registered, Prefix, Name, OldId, Location, Command, Uninstaller: string;
+begin
+  Result := False;
+  Old := '';
+  if RegKeyExists(HKCU64, ClsidRegistry) or RegKeyExists(HKCU32, ClsidRegistry) then Exit;
+  if not RegQueryStringValue(HKLM64, ClsidRegistry + '\InprocServer32', '', Registered) then Exit;
+  Old := ExtractFileDir(ExtractFileDir(Registered));
+  Prefix := 'CybTypePreview-';
+  Name := ExtractFileName(Old);
+  if CompareText(Copy(Name, 1, Length(Prefix)), Prefix) <> 0 then Exit;
+  OldId := Copy(Name, Length(Prefix) + 1, Length(Name));
+  if not ValidBuildIdValue(OldId) or (OldId = '{#BuildId}') then Exit;
+  if CompareText(Old, ExpandConstant('{autopf}\CybSpark\') + Prefix + OldId) <> 0 then Exit;
+  if not OwnedPath(HKLM64, Old + '\x64\CybTypeTsf.dll') or
+     not OwnedPath(HKLM32, Old + '\x86\CybTypeTsf.dll') then Exit;
+  if not RegQueryStringValue(HKLM64, UninstallRegistry, 'InstallLocation', Location) or
+     (CompareText(RemoveBackslashUnlessRoot(Location), Old) <> 0) then Exit;
+  Uninstaller := Old + '\unins000.exe';
+  if not RegQueryStringValue(HKLM64, UninstallRegistry, 'UninstallString', Command) or
+     (CompareText(Command, '"' + Uninstaller + '"') <> 0) then Exit;
+  if not SecureDirectory(ExpandConstant('{autopf}')) or
+     not SecureDirectory(ExpandConstant('{autopf}\CybSpark')) or
+     not SecureDirectory(Old) or
+     not SecureDirectory(Old + '\x64') or
+     not SecureDirectory(Old + '\x86') or
+     not SecureObject(Uninstaller, True) or
+     not SecureObject(Old + '\unins000.dat', True) or
+     not SecureObject(Old + '\x64\CybTypeTsf.dll', True) or
+     not SecureObject(Old + '\x86\CybTypeTsf.dll', True) then Exit;
+  Result := True;
+end;
+
+// Existing preview's own uninstaller applies its ownership checks and removes
+// registrations. A locked old DLL is not reused or overwritten. Wait for the
+// *second* Inno process and its exact, protected log to finish; never clear
+// Windows pending operations. If removal fails, no new registration is made.
+function ReplacePreviousBuild: string;
+var Old, LogPath: string; Output: AnsiString; ExitCode, I: Integer;
+begin
+  Result := 'Existing installation could not be verified. No update was attempted.';
+  if PanelOpen or not TrustedPreviousBuild(Old) then Exit;
+  LogPath := Old + '\CybTypeUpgrade-{#BuildId}.log';
+  if FileExists(LogPath) or DirExists(LogPath) or IsReparse(LogPath) then Exit;
+  Result := 'Previous CybType removal did not complete. Update stopped; no new registration was made.';
+  if not Exec(Old + '\unins000.exe',
+    '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="' + LogPath + '"',
+    ExpandConstant('{sys}'), SW_HIDE, ewWaitUntilTerminated, ExitCode) or (ExitCode <> 0) then Exit;
+  for I := 1 to 120 do begin
+    if LoadStringFromFile(LogPath, Output) and
+       (Pos('Uninstallation process succeeded.', Output) > 0) and
+       (Pos('Log closed.', Output) > 0) and
+       not ExistingRegistration and not RegKeyExists(HKLM64, UninstallRegistry) then begin
+      Log('Verified previous build removal completed.');
+      DeleteFile(LogPath);
+      Result := '';
       Exit;
     end;
+    Sleep(250);
+  end;
 end;
 
 function InitializeSetup: Boolean;
+var Old: string;
 begin
   Result := False;
   if not ValidBuildId then begin
@@ -169,9 +261,16 @@ begin
     ErrorNotice('Close the CybType panel and select a standard keyboard before installing.');
     Exit;
   end;
-  if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) then begin
-    ErrorNotice('A CybType installation or COM registration already exists. Uninstall or unregister that preview first. This installer will not overwrite it.');
+  if DirExists(ExpandConstant('{autopf}\CybSpark\{#PreviewDir}')) or
+     FileExists(ExpandConstant('{autopf}\CybSpark\{#PreviewDir}')) then begin
+    ErrorNotice('This build directory already exists. Choose a different verified build.');
     Exit;
+  end;
+  if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) then begin
+    if not TrustedPreviousBuild(Old) then begin
+      ErrorNotice('An unverified or identical CybType installation exists. Update refused without changes.');
+      Exit;
+    end;
   end;
   Result := True;
 end;
@@ -199,15 +298,16 @@ begin
     Result := 'This build directory already exists. Use a newer build, or restart Windows to finish removal of this exact build.';
     Exit;
   end;
+  if PanelOpen then begin
+    Result := 'The control panel is open. Close it and select a standard keyboard first.';
+    Exit;
+  end;
+  if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) then begin
+    Result := ReplacePreviousBuild;
+    if Result <> '' then Exit;
+  end;
   if ExistingRegistration or RegKeyExists(HKLM64, UninstallRegistry) or PanelOpen then
     Result := 'A conflicting installation, registration or running control panel appeared. Setup must stop.';
-end;
-
-function OwnedPath(Root: Integer; const Expected: string): Boolean;
-var Registered: string;
-begin
-  Result := RegQueryStringValue(Root, ClsidRegistry + '\InprocServer32', '', Registered) and
-            (CompareText(Registered, Expected) = 0);
 end;
 
 function InitializeUninstall: Boolean;

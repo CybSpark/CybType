@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <objbase.h>
 #include <string>
+#include <utility>
 #include "settings.hpp"
 #include "journal.hpp"
 #include "personal_config.hpp"
@@ -14,6 +15,7 @@ HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalLi
 cybtype::JournalSession journal;
 cybtype::WordDiagSession wordDiag;
 HWND wordDiagWindow=nullptr,wordDiagText=nullptr;
+std::wstring renderedWordDiag;
 HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr,universal_event=nullptr;HWND layout_button=nullptr,word_button=nullptr,universal_button=nullptr,exclusions_window=nullptr,exclusions_edit=nullptr;HFONT font=nullptr,headingFont=nullptr;HBRUSH background=nullptr,editBackground=nullptr;
 HWND themeButtons[3]{};
 // Appearance is session-only. System mode reads only the OS app-theme flag;
@@ -282,7 +284,11 @@ void open_journal(HWND owner){
 void refresh_word_diag(){
  if(!wordDiagText)return;
  cybtype::WordDiagSnapshot data{};
- if(!wordDiag.snapshot(data)){SetWindowTextW(wordDiagText,L"Диагностика недоступна.");return;}
+ if(!wordDiag.snapshot(data)){
+   const std::wstring unavailable=L"Диагностика недоступна.";
+   if(renderedWordDiag!=unavailable){renderedWordDiag=unavailable;SetWindowTextW(wordDiagText,renderedWordDiag.c_str());RedrawWindow(wordDiagText,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE);}
+   return;
+ }
  std::wstring report=L"Последний этап: ";
  report+=data.last?cybtype::word_stage_label(static_cast<cybtype::WordStage>(data.last-1)):L"Нет событий Word. После включения режима заново выберите профиль CybType.";
  report+=L"\r\n\r\nОтмеченные этапы (без текста и счётчиков):\r\n";
@@ -290,7 +296,11 @@ void refresh_word_diag(){
    const auto stage=static_cast<cybtype::WordStage>(i);
    if(data.flags&cybtype::stage_bit(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
  }
- SetWindowTextW(wordDiagText,report.c_str());
+ // Avoid repainting/resetting the scroll position for identical stage flags.
+ if(renderedWordDiag==report)return;
+ renderedWordDiag=std::move(report);
+ SetWindowTextW(wordDiagText,renderedWordDiag.c_str());
+ RedrawWindow(wordDiagText,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE);
 }
 LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
@@ -315,7 +325,7 @@ LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    if(LOWORD(wp)==IdWordDiagClose){DestroyWindow(hwnd);return 0;}
    break;
  case WM_CLOSE:DestroyWindow(hwnd);return 0;
- case WM_DESTROY:KillTimer(hwnd,1);wordDiag.close();wordDiagWindow=wordDiagText=nullptr;return 0;
+ case WM_DESTROY:KillTimer(hwnd,1);wordDiag.close();renderedWordDiag.clear();wordDiagWindow=wordDiagText=nullptr;return 0;
  }
  return DefWindowProcW(hwnd,msg,wp,lp);
 }

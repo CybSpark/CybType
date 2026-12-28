@@ -11,6 +11,7 @@ jobs:
           persist-credentials: false
       - run: g++ -std=c++17 -Wall -Wextra -Werror windows/layout_transition_test.cpp -o /tmp/cybtype-layout-test && /tmp/cybtype-layout-test
       - run: g++ -std=c++17 -Wall -Wextra -Werror windows/shift_taps_test.cpp -o /tmp/cybtype-shift-test && /tmp/cybtype-shift-test
+      - run: g++ -std=c++17 -Wall -Wextra -Werror windows/word_caret_chain_test.cpp -o /tmp/cybtype-word-chain-test && /tmp/cybtype-word-chain-test
       - run: node --test tests/*.test.js
       - run: python -m unittest discover -s tests -p test_server.py -v
       - run: python build_offline.py && git diff --exit-code -- CybType.html

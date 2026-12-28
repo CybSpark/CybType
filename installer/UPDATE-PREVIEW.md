@@ -1,0 +1,8 @@
+# One-step preview updates
+Run a newly verified Windows installer after pausing and closing CybType and selecting a standard keyboard. The installer refuses an occupied destination or conflicting COM registration before doing anything destructive. It recognizes the previous versioned build only from both exact machine registry views, the standard uninstall record, and administrator-controlled filesystem objects. It never interprets a registry value as a command line.
+  
+The update is a full small replacement, not a byte delta. The existing standard uninstaller runs inside the new elevated setup and remains subject to its own validation. Loaded old DLLs are never overwritten and may remain until a normal restart. Uninstall completion is checked before registering the new build. The local personal dictionary and exclusions are not installer-owned data. Reopen test editors to obtain the newly registered module.
+
+This preview does not implement transactional rollback after the old uninstall finishes, scheduled downloads, signed update manifests, or silent elevation. If installation fails, retain the previous verified setup and use it only after confirming the old registrations and target directory are clean. The installer must never clear Windows pending deletion operations or execute an arbitrary registry command.
+
+Hosted Windows acceptance requires: one new installer invocation while both old DLL files are intentionally locked; both newly registered architecture paths and real synthetic typing; identical personal dictionary hash; no new DLL pending deletion; refusal of same or occupied build, foreign registration, and writable old uninstaller; ordinary typing after uninstall. Actual Office/Word behavior is a separate acceptance criterion.

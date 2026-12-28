@@ -22,9 +22,7 @@ document with no fields, form fields or content controls, and no Protected
 View windows. Unknown, contradictory, slow or missing evidence fails closed.
 The query runs outside the TSF edit lock, is not cached between callbacks,
 and must match the same focus, root, and context at the subsequent edit lock.
-No Word object-model edits, document enumeration, filenames, or text extraction are used;
-only own composition. Enter commits the composition and may switch the profile.
-Immediate post-commit Space/F8 is not implemented for Word.
+Word uses a bounded fresh token after Space, with an independent asynchronous TSF read and an exact equal-length native Word Range replacement. It never enumerates document content or reads filenames. No Enter-triggered language switch, F8, double Shift or suggestions are supported on this path; use Word Undo.
 
 ## Session-only Word diagnostics
 
@@ -43,9 +41,7 @@ and x86 module loading but **no correction** for synthetic text. The exact TSF
 rejection was confirmed as missing InputScope in a later isolated test.
 A read-only NativeOM probe distinguished the ordinary blank document from
 synthetic protected documents, form field codes/results and content controls.
-This does not demonstrate editing through the new adapter. Synthetic IDispatch
-and policy tests validate the fixed metadata query; actual Word input latency,
-composition and all negative cases still require interactive acceptance.
+This early read-only trial did not demonstrate editing through the adapter. See the later actual acceptance result below; complete platform and negative-case acceptance remain necessary.
 
 ## Manual acceptance (synthetic text only)
 
@@ -56,14 +52,9 @@ composition and all negative cases still require interactive acceptance.
    switch; do not open existing or real documents. Turn off cloud autosave for
    this synthetic test. Do not disable protected-mode or code-integrity policy.
 2. With Word opt-in disabled, type synthetic ghbdtn and a space and confirm no correction.
-   Enable preview, select English CybType and type the synthetic word again.
-   Check the visible result, then F8 before Enter and confirm exact restoration.
-   Repeat with Enter; verify the document, actual Windows input language,
-   normal subsequent RU typing and reverse conversion. Verify both Smart/Lite,
-   personal rules and displayed Tab acceptance only if their UI is present.
+   Enable preview, select English CybType, type a neutral warm-up word and space, then type the synthetic word again. Check the visible result and physical Ctrl+Z (ordinary Word Undo). Repeat across consecutive words at multiple typing speeds and the Russian CybType profile. Verify the document and profile; the standard Russian/English layouts are intentional pass-through. Enter, automatic language switching, F8, double Shift, and Tab completion are not acceptance claims for the Word path.
 3. Put synthetic sentinel text before and after the test position. Confirm
-   correction touches only the service's own word; F8 after moving caret,
-   selection change, another edit or switching windows must not alter other text.
+   correction touches only the fresh word; moving the caret, changing selection, another edit or switching windows must cancel outstanding corrections rather than modify other text.
    Verify unchanged Word formatting and normal navigation, shortcuts,
    undo/redo and normal typing when paused.
 4. Test synthetic protected/read-only document and unrelated dialog/search/
@@ -81,3 +72,126 @@ composition and all negative cases still require interactive acceptance.
 References: [Word command-line switches](https://support.microsoft.com/en-us/office/lifecycle/command-line-switches-for-microsoft-office-products),
 [Word document window class](https://learn.microsoft.com/en-us/windows/win32/api/oleacc/nf-oleacc-accessibleobjectfromwindow),
 [TSF input scopes](https://learn.microsoft.com/en-us/windows/win32/api/inputscope/ne-inputscope-inputscope).
+
+## Precision diagnostics after the second real Word trial
+
+The subsequent native-adapter build was installed and tested on Word x86.
+The three synthetic inputs remained uncorrected; the aggregate metadata
+rejection was observed. The earlier edit-session diagnostic did not distinguish
+an unavailable synchronous callback from a callback that was entered and itself
+returned an error. This build records those separately, and rejects nominal
+success if the callback did not run. The Word metadata probe distinguishes an
+unavailable NativeOM interface, inconsistent window/document identity,
+unsupported or restrictive metadata, and stale focus/elapsed proof. These
+are ephemeral flags, not text, raw error messages, document names, or timings.
+They do not change the protected-document policy or claim Word compatibility.
+
+## Cold NativeOM initialization
+
+On the isolated Word x86 test PC, three read-only cross-process full
+metadata probes took 123–157 ms on their first run (over the 100 ms policy
+budget), followed by fifteen 30–51 ms warm runs. These are external
+measurements in background synthetic documents, not in-process TSF timings.
+The window/document identities and property types were valid. This suggests
+cold initialization is a possible contributor, not the established cause.
+
+After a stale/native-object failure, a single nonactivating message-only
+window task may retry metadata on Word's UI thread outside the keystroke
+callback. It first rechecks exact focus, active TSF context, preview consent,
+exclusions and all ordinary TSF gates; its result is discarded and the
+next key still requires a completely fresh proof. No document text, keys,
+or previous proof is cached, and no document action is performed by this
+task. It is cancelled on context/focus change or deactivation. Diagnostics
+can distinguish whether native metadata was accessible outside key handling.
+
+## Committed-input Word experimental path
+
+Real Word x86 returned no synchronous callback in six typing trials despite
+successful service activation and the single-step update. The new Word-only
+path does not consume any Word keystroke. It subscribes to ITfTextEditSink,
+records only whether a letter or a space was pressed, and requires one exact
+contiguous one-character range change at the collapsed caret for each fresh
+letter and the final space. Any unmatched edit, moved caret, new key after
+the scheduled boundary, stale epoch, context/focus change, or lost consent
+cancels the candidate. It reads no text until positive ordinary-document
+NativeOM evidence outside the key callback and an asynchronous TSF read
+session confirm the exact anchored span. It handles equal-length known
+layout conversions after a space only; Enter, automatic profile switching,
+F8/double Shift, split-word repair and suggestions are not supported on
+this path yet. Ordinary Word Undo must be verified.
+
+Microsoft states that a TSF service should only modify text it entered
+as part of a composition. The read-only TSF session never writes to host
+text: the final deferred native Word Range operation has to independently
+confirm the same native document, unchanged insertion point, exact range
+text, ordinary document restrictions, uniform common font properties,
+and the final live input generation before changing only the word
+(not the space). No stored history or document content is exported.
+This is experimental until verified in actual Word, including formatting,
+undo, and protected-document tests. 
+
+A separate actual Word x86 NativeOM test (not CybType) replaced exactly
+`ghbdtn` with `привет`, retained the following space and collapsed caret,
+and one Document.Undo(1) restored the prior text. Plain and homogeneous
+bold/italic formatting survived, while mixed bold/italic lost its run
+boundaries. Consequently the native path must refuse mixed or unknown
+formatting, and full native Word acceptance must confirm refusal and
+preservation. Physical Ctrl+Z has not yet been verified.
+
+## Native caret observation (replaces previous OnEndEdit experiment)
+
+The real Word x86 run with the previous backend received some TSF
+OnEndEdit events but did not confirm any full fresh word range. An
+independent read-only ApplicationEvents4 test found zero
+WindowSelectionChange events during three ordinary letters and a space
+(caret positions 0 → 1 → 2 → 3 → 4), but one event each for Left and Right.
+Two more ordinary inputs advanced positions 4 → 5 → 6 with no new event.
+
+The revised preview therefore uses the exact native collapsed caret
+positions after eligible input, in a deferred UI-thread task, and a
+Word.ApplicationEvents4 subscription only to cancel on movements or
+other application events. It reads no event arguments. A starting
+position sample establishes a baseline, not a typed character; the first
+partial word deliberately cannot be modified. Every subsequent character
+must advance exactly one position in the same document. Missed samples,
+rapid input before the preceding observation completed, non-letter input,
+changed focus or document identity, a selection event, an invalid/stale
+proof, or unavailable subscription cancel the candidate. A space boundary
+requires an independently refreshed positive ordinary-document proof,
+asynchronous TSF read scope and exact bounded preceding word plus
+separator. No synchronous TSF write is requested. The native write
+retains a second exact document identity and caret position check,
+compares the word and space, confirms uniform common font properties,
+and does not retain prior document text. The initial incomplete word
+and too-fast or unconfirmed input pass through.
+
+Actual Word acceptance is still required: use an isolated /w blank
+document, first type an ordinary warm-up word and space, then test both
+wrong-layout directions slowly enough for the native snapshots to
+complete, verifying the v5 diagnostics. If there is no async read
+callback or no fresh boundary, do not claim correction or bypass scope.
+Test physical Ctrl+Z, preservation of uniform formatting, and refusal
+of mixed/protected/form-field/read-only documents before enabling
+anything beyond this restricted preview.
+
+## Native transaction diagnostics (internal preview)
+
+The full native Word replacement transaction now returns a fixed stage-only rejection rather than a single generic failure. It distinguishes metadata, identity, caret, range, exact-text, final metadata/caret, uniform font, timeout, context/generation, and the final property put. No typed characters, coordinates, paths, or HRESULT text appear in the diagnostic IPC. Both the initial and final scope, privacy, and 100ms deadline guards remain; the candidate generation is also checked after reentrant context queries.
+
+The native smoke test uses a synthetic IDispatch document to verify the exact production transaction, including one equal-length write with the original space and caret preserved, and no writes on mismatched candidate, different document, stale position, changed policy, mixed formatting, invalid range, timeout or failed property put. This does not substitute for desktop Word acceptance. The independent raw IDispatch test on actual hidden Word x86 passed three times (29–35ms), but the installed TSF preview reached the candidate and rejected the mutation in Word. Do not describe the new diagnostics as a fix or Word as supported until the installed path passes.
+
+## Reconciling an already observed Space
+
+Real desktop Word x86 with the v6 diagnostic reached the exact TSF dictionary candidate but returned the native caret mismatch stage. The posted pre-read boundary sample may precede the host's final commit of the same Space. The candidate must already be a fresh, exact word plus one ASCII space under the independent async TSF read and verified context. NativeOM then independently accepts a fresh collapsed caret at the same position or exactly +1 only. Both native full metadata observations and all subsequent target/caret comparisons must agree on that resolved position. The preceding character must independently be whitespace or start of story; the entire exact word and space and font are checked, and the same generation, focus, event subscription, and deadline are checked before write. No document text search, no larger or reverse offsets, no weakened scope or stale-candidate permission. A successful delayed boundary has its own stage-only flag. Real Word acceptance is still required.
+
+
+## Real Word x86 evidence and integrated preview (2026-12-28)
+
+An earlier installed build from exact source `2689cccfaa6f504500be301181d3faf8060b2748` (Windows installer run 51784405129) was exercised in a new blank Word 16.0.5569.1000 x86 document on Windows 10, with synthetic physical key input and no real documents. With the assistant and the separate Word toggle enabled and the CybType profile actually selected:
+
+- EN-layout to RU: 7/7 known candidates across slow and consecutive typing, including `ghbdtn`, `rfr`, `ljv`.
+- RU-layout to EN: 4/5 known candidates, including `hello` and `world`. One fast `world` attempt was missed; the slower repeat worked. Ordinary Russian profile produced no diagnostic events and passed through, as intended.
+- Physical Ctrl+Z restored the prior incorrect-layout word. Uniform bold formatting remained bold. A word with a formatting change mid-token passed through, as did typing with Word mode off and the assistant paused.
+- Diagnostic flags confirmed actual correction and the one-space NativeOM boundary reconciliation. This does not establish protected-document, full-speed, modern Word, x64 Word or general typing compatibility.
+
+The integrated preview preserves that exact native adapter, combines it with the light/dark/system panel, and corrects one demonstrable state inconsistency: when the native transaction successfully resolves an already-observed Space at +1, the otherwise-empty next-token baseline may still hold the earlier position. Only a successful exact native transaction with unchanged generation, same context, live subscription, exact document and focused window can advance that empty baseline by one. Ordinary fresh scope, contiguous-position, identity, deadline, lexical, formatting, and exact-text checks remain mandatory before the next write. A pending sample superseded by a new key continues to cancel; v8 diagnostics records that fixed stage only. The new chain unit test covers stale, reverse, larger, unset and mid-word offsets. The integrated build needs its own real Word acceptance; the earlier 11/12 measurement is not a result of this change.

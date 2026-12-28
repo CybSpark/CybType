@@ -9,6 +9,11 @@
 #include "settings.hpp"
 #include "word_diagnostics.hpp"
 #include "word_scope_test.hpp"
+#include "word_idle_task.hpp"
+#include "word_native_edit.hpp"
+#include "word_native_transaction_test.hpp"
+#include "word_caret_chain.hpp"
+#include "word_caret_events.hpp"
 using Microsoft::WRL::ComPtr;
 int wmain(int argc,wchar_t**argv){
  if(argc!=2&&argc!=3)return 2;
@@ -79,9 +84,12 @@ int wmain(int argc,wchar_t**argv){
      cybtype::record_word_stage(cybtype::WordStage::Activation);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
      cybtype::record_word_stage(cybtype::WordStage::ScopeMissing);
+     cybtype::record_word_stage(cybtype::WordStage::EditLockDenied);
+     cybtype::record_word_stage(cybtype::WordStage::WordIdleProbeAllowed);
+     cybtype::record_word_stage(cybtype::WordStage::WordSampleSuperseded);
      cybtype::record_word_stage(cybtype::WordStage::Count);
-     const DWORD expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing);
-     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::ScopeMissing)+1))rc=33;
+     const ULONGLONG expected=cybtype::stage_bit(cybtype::WordStage::Activation)|cybtype::stage_bit(cybtype::WordStage::ScopeMissing)|cybtype::stage_bit(cybtype::WordStage::EditLockDenied)|cybtype::stage_bit(cybtype::WordStage::WordIdleProbeAllowed)|cybtype::stage_bit(cybtype::WordStage::WordSampleSuperseded);
+     if(!rc&&(!diag.snapshot(state)||state.flags!=expected||state.last!=static_cast<DWORD>(cybtype::WordStage::WordSampleSuperseded)+1))rc=33;
      diag.reset();
      if(!rc&&(!diag.snapshot(state)||state.flags||state.last))rc=34;
      if(!rc&&!cybtype::set_enabled(word,false))rc=35;
@@ -93,6 +101,51 @@ int wmain(int argc,wchar_t**argv){
      if(!rc)std::cout<<"PASS: Word diagnostic IPC is stage-only, opt-in, no counts, rejects duplicate owners, resets and closes.\n";
    }
  }
+ if(!rc){
+   cybtype::WordIdleTask idle;
+   unsigned calls=0;
+   auto pump=[](){MSG m{};while(PeekMessageW(&m,nullptr,0,0,PM_REMOVE)){TranslateMessage(&m);DispatchMessageW(&m);}};
+   auto* owner=GetModuleHandleW(nullptr);
+   unsigned cancelled=0;
+   if(!idle.post(owner,[&](){++cancelled;})||calls||cancelled||idle.post(owner,[&](){++calls;}))rc=50;
+   idle.cancel();
+   if(!rc&&(!idle.post(owner,[&](){++calls;})||calls))rc=51;
+   // Old posted message is still queued; it cannot dispatch the new task.
+   pump();if(!rc&&(calls!=1||cancelled))rc=52;
+   if(!rc&&!idle.post(owner,[&](){++cancelled;}))rc=53;
+   idle.destroy();pump();if(!rc&&(calls!=1||cancelled))rc=54;
+   if(!rc)std::cout<<"PASS: one-shot Word UI-thread warmup defers work, refuses duplicate, cancels cleanly.\n";
+ }
+ if(!rc&&(!cybtype::word_native_pair(L"ghbdtn ",L"привет ")||
+   cybtype::word_native_pair(L"ghbdtn ",L"прив ")||
+   cybtype::word_native_pair(L"gh bdtn ",L"приветx ")||
+   cybtype::word_native_pair(L"ghbdtn",L"привет")||
+   cybtype::word_native_pair(L"word ",L"word ")||
+   cybtype::word_native_pair(L"word ",L"work ")||
+   cybtype::word_native_pair(L"ghбdtn ",L"привет ")))rc=55;
+ if(!rc)std::cout<<"PASS: native Word candidate guard admits only exact equal-length changed single word plus space.\n";
+ if(!rc){
+   cybtype::WordCaretChain chain;
+   if(chain.letter(1)||chain.count()!=0||!chain.letter(2)||chain.space(3)!=0)rc=56;
+   if(!rc&&(!chain.letter(4)||!chain.letter(5)||chain.space(6)!=2))rc=57;
+   chain.reset();chain.baseline(20);chain.letter(21);
+   if(!rc&&(chain.letter(23)||chain.count()!=0||chain.space(24)!=0))rc=58;
+   chain.baseline(0);
+   for(long i=1;i<=40&&!rc;++i)if(!chain.letter(i))rc=59;
+   if(!rc&&(chain.letter(41)||chain.space(42)!=0))rc=60;
+   unsigned cancellations=0;
+   auto* sink=new cybtype::WordCaretEventSink([&](){++cancellations;});
+   void* iface=nullptr;
+   if(!rc&&(sink->QueryInterface(cybtype::WordApplicationEvents4,&iface)!=S_OK||!iface))rc=61;
+   if(iface)static_cast<IDispatch*>(iface)->Release();
+   if(!rc&&(sink->Invoke(12,IID_NULL,0,DISPATCH_METHOD,nullptr,nullptr,nullptr,nullptr)!=S_OK||cancellations!=1))rc=62;
+   sink->disarm();sink->Invoke(12,IID_NULL,0,DISPATCH_METHOD,nullptr,nullptr,nullptr,nullptr);
+   if(!rc&&cancellations!=1)rc=63;
+   sink->Release();
+   if(!rc)std::cout<<"PASS: native caret chain requires consecutive positions and baseline; gaps/overflow reset; Word event cancels and disarms.\n";
+ }
+ if(!rc&&!cybtype::test::test_word_native_transaction())rc=64;
+ if(!rc)std::cout<<"PASS: exact Word COM transaction, same or one forward boundary position only, separate lexical boundary; rejects reverse, larger drift, mismatched text, unsafe prefix and stale candidate.\n";
  if(!rc&&!cybtype::test::test_word_native_model())rc=44;
  if(!rc){
    std::cout<<"PASS: native metadata adapter property types, document identity and protected/unknown contexts verified with synthetic IDispatch.\n";
