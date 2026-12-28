@@ -469,3 +469,19 @@ failure from an actual nonseparator character. The latter remains a hard
 refusal; neither cause is bypassed. All 16,684 deterministic cases are now
 included in the repository regression test. A real Word short-Enter test
 is required before claiming that this remaining case is resolved.
+
+## Reusable synthetic acceptance fixtures
+
+Generate a fresh suite with `python windows/word_fixtures.py <new-directory>`.
+The generator refuses existing output directories and reads no existing files.
+It creates seven plain DOCX packages (ordinary, table, PAGE field, content
+control, document protection, mixed-format sentinel, header story), plus a
+manifest containing SHA-256 and the explicit test scenario for each. All
+content is fixed synthetic text; there are no macros, external links or
+network calls. The standard library test suite validates package CRCs,
+relationships, content types, exact structures, no overwrite and
+reproducibility within the same generator/runtime. An independent python-docx
+reader also opened all seven packages locally; actual desktop Word
+acceptance remains a separate requirement. Do not copy real documents into
+the test suite. Before and after each manual trial, compare the original
+fixture hash to the manifest and close without saving synthetic inputs.
