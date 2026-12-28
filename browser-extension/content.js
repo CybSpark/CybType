@@ -10,7 +10,27 @@
   })});
   const letter=/^[A-Za-zА-Яа-яЁё]$/u;
   const fragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+)? ?$/u;
-  const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
+  const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|one[\s_-]*time[\s_-]*code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
+  // HTML autocomplete is a case-insensitive list of space-delimited tokens,
+  // not a single field type; section/billing prefixes are routine.
+  const sensitiveAutocomplete=value=>value.length>512||value.toLowerCase().trim().split(/\s+/u).some(t=>
+    t==='one-time-code'||t==='current-password'||t==='new-password'||t.startsWith('cc-')||t.startsWith('transaction-'));
+  function sensitiveForm(form){
+    if(!form)return false;
+    if(!(form instanceof HTMLFormElement))return true;
+    // Use the prototype getter: named controls can shadow form.elements.
+    // This collection also covers controls associated via a form attribute.
+    // Inspect descriptors only, never neighboring values or form content.
+    try{
+      const controls=Object.getOwnPropertyDescriptor(HTMLFormElement.prototype,'elements').get.call(form);
+      if(!controls||controls.length>512)return true;
+      for(const field of controls){
+        if(field instanceof HTMLInputElement&&field.type==='password')return true;
+        if(sensitiveAutocomplete(field.getAttribute('autocomplete')||''))return true;
+      }
+      return false;
+    }catch{return true;}
+  }
   let session=null;
   function plain(el){
     return el instanceof HTMLElement&&el.getAttribute('contenteditable')==='plaintext-only'&&el.isContentEditable&&
@@ -50,11 +70,11 @@
        style.webkitTextSecurity&&style.webkitTextSecurity!=='none')return false;
     // Inspect descriptors of the field and its containers, not neighboring values.
     for(let ancestor=el;ancestor&&ancestor!==document.body;ancestor=ancestor.parentElement){
-      if(ancestor.matches('[autocomplete="one-time-code"],[autocomplete*="password"],[autocomplete^="cc-"]'))return false;
+      if(sensitiveAutocomplete(ancestor.getAttribute('autocomplete')||''))return false;
       for(const attr of ['id','name','autocomplete','aria-label','placeholder'])
         if(sensitive.test(ancestor.getAttribute(attr)||''))return false;
     }
-    if((el.form||el.closest('form'))?.querySelector('input[type="password"],input[autocomplete="one-time-code"],input[autocomplete^="cc-"]'))return false;
+    if(sensitiveForm(el.form||el.closest('form')))return false;
     return true;
   }
   function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(quillHost(s.el)&&quillBlock(s.el,s.block)));}

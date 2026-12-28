@@ -19,6 +19,12 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <input id=credential type=password><textarea id=privateNote data-sensitive></textarea>
 <textarea id=readonly readonly></textarea><textarea id=masked style="-webkit-text-security:disc"></textarea>
 <form><input type=password><textarea id=authnote></textarea></form>
+<textarea id=fieldA autocomplete="section-auth one-time-code"></textarea>
+<textarea id=fieldB autocomplete="SECTION-PAY BILLING CC-NUMBER"></textarea>
+<textarea id=fieldC aria-label="one time code"></textarea>
+<form><input autocomplete="section-pay billing cc-csc"><textarea id=fieldD></textarea></form>
+<form id=fExternal><textarea id=fieldE></textarea></form><input form=fExternal autocomplete="section-pay cc-exp">
+<form id=fNamed><input name=elements autocomplete="section-auth one-time-code"><textarea id=fieldF></textarea></form>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -142,10 +148,17 @@ def main():
                     for selector in ("#credential","#privateNote","#authnote","#readonly","#masked","#rich","#privatePlain","#markedPlain","#loginPlain"):
                         page.locator(selector).click();action("!")
                     page.locator("#credential").fill("");type_text("ghbdtn ");expect_value("#credential","ghbdtn ")
+                    # Standard tokenized/case-insensitive autofill hints and associated
+                    # form controls must refuse even when IDs do not hint at sensitivity.
+                    for selector in ("#fieldA","#fieldB","#fieldC","#fieldD","#fieldE","#fieldF"):
+                        page.locator(selector).click();action("!");type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
                     # Dynamic sensitivity stops an armed field before any more processing.
                     prime();page.locator("#main").evaluate("(e)=>e.setAttribute('data-sensitive','')")
                     type_text("ghbdtn ");expect_value("#main","ghbdtn ")
                     page.locator("#main").evaluate("(e)=>e.removeAttribute('data-sensitive')")
+                    prime();page.locator("#main").evaluate("(e)=>e.setAttribute('autocomplete','SECTION-AUTH ONE-TIME-CODE')")
+                    type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    page.locator("#main").evaluate("(e)=>e.removeAttribute('autocomplete')")
                     # Explicit plaintext-only editing host; preserve its text-node identity.
                     plain=page.locator("#plain")
                     def plain_value(value):

@@ -1,7 +1,7 @@
 name: Browser extension preview
 on:
   push:
-    branches: [main]
+    branches: [main, preview/word-unified]
     paths:
       - 'browser-extension/**'
       - 'web/engine.js'

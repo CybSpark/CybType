@@ -511,3 +511,33 @@ regressions cover this and both layout directions. Two Shift timing tests
 also explicitly cover invalid releases and exact hold/gap edges. These
 changes are independent of Word paragraph handling and are consolidated
 into the next preview package, without installing on the user's PC.
+
+## Hosted native acceptance and browser privacy gate
+
+Cross-editor commit `10236ddfb9a1a6f8f602e58fc18da63610f69187` passed
+Tests 52312850291, Windows installer 52312855816, and actual interactive
+Windows TSF synthetic UI workflow 52312850262. Its isolated, real classic
+Notepad run explicitly verified correction, F8, double Shift, pause, and no
+unsafe Space-triggered profile switch. The synthetic TSF hosts also verified
+both Enter and supported instant profile transitions, private/URL/default
+scope refusal, moved-caret safety, protected fields, exact per-application
+exclusion and restoration. Word executable was absent on the hosted runner;
+this is not a real Word acceptance for v12. The user's PC was not used.
+
+The browser audit found that the old sensitive-field gate matched only
+unprefixed autofill hints. Standard [HTML autocomplete detail tokens](https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#autofill)
+may carry section/billing prefixes and case variations, such as a prefixed
+one-time-code or payment hint. The old literal and regex predicates did
+not reject these synthetic descriptors. The new check tokenizes hints
+case-insensitively and rejects payment, password and one-time-code hints;
+form-owned controls are checked via the prototype collection, including
+externally associated controls and named-control shadowing. It checks
+attributes only, never neighboring values, and refuses large/unknown forms.
+The real extension regression adds six isolated synthetic denied fields plus
+an already-armed field whose autocomplete hint becomes sensitive. Normal
+ordinary-field correction/undo tests remain unchanged. The local predicate
+and packaging checks passed; the actual extension suite will run in hosted
+Chromium because the cloud runtime lacks its browser executable. Both the
+native Chrome/Edge pass-through workflow and the extension workflow now
+run automatically for relevant preview branch changes. No change to extension
+permissions, network collection or installed software on the user's PC.
