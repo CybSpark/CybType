@@ -43,32 +43,34 @@
   const unsafeDescriptor=value=>value.length>512||sensitive.test(value)||personalDescriptor.test(value)||personalIdentifier.test(value)||labelPersonal.test(value);
   const inlineLabelTags=new Set(['SPAN','B','STRONG','I','EM','SMALL','ABBR','SUP','SUB','BR']);
   const rootLabelTags=new Set(['LABEL','LEGEND','SPAN','DIV','P','H1','H2','H3','H4','H5','H6','STRONG','B','EM','SMALL']);
-  function ordinaryLabel(root,selected){
+  function labelDescriptor(root,selected){
     if(!(root instanceof HTMLElement)||root===selected||!rootLabelTags.has(root.tagName)||
-       (root.contains(selected)&&root.tagName!=='LABEL'))return false;
+       (root.contains(selected)&&root.tagName!=='LABEL'))return null;
     let budget=64,descriptor='';
     const stack=[root];
     while(stack.length){
-      if(--budget<0)return false;
+      if(--budget<0)return null;
       const node=stack.pop();
       if(node===selected)continue; // a wrapping <label> may contain the selected control
       if(node.nodeType===Node.COMMENT_NODE)continue;
       if(node.nodeType===Node.TEXT_NODE){
-        if(node.length+descriptor.length>512)return false;
+        if(node.length+descriptor.length>512)return null;
         descriptor+=node.data;
         continue;
       }
       if(!(node instanceof HTMLElement)||node.isContentEditable||node.hasAttribute('contenteditable')||
          node.hasAttribute('aria-labelledby')||node.hasAttribute('data-sensitive')||
-         (node!==root&&!inlineLabelTags.has(node.tagName)))return false;
+         (node!==root&&!inlineLabelTags.has(node.tagName)))return null;
       for(const attr of ['id','name','aria-label','title'])
-        if(unsafeDescriptor(node.getAttribute(attr)||''))return false;
+        if(unsafeDescriptor(node.getAttribute(attr)||''))return null;
       if(node.tagName==='BR')descriptor+=' ';
-      if(node.childNodes.length>budget||descriptor.length>512)return false;
+      if(node.childNodes.length>budget||descriptor.length>512)return null;
       for(let i=node.childNodes.length-1;i>=0;i--)stack.push(node.childNodes[i]);
     }
     const normalized=descriptor.replace(/\s+/gu,' ').trim();
-    return !!(normalized||root.getAttribute('aria-label')?.trim())&&!unsafeDescriptor(normalized);
+    const explicit=root.getAttribute('aria-label')?.trim()||'';
+    const combined=[normalized,explicit].filter(Boolean).join(' ');
+    return combined&&!unsafeDescriptor(combined)?combined:null;
   }
   function ordinaryAccessibleLabels(el){
     try{
@@ -76,7 +78,13 @@
       if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement){
         const labels=el.labels;
         if(!labels||labels.length>8)return false;
-        for(const label of labels)if(!ordinaryLabel(label,el))return false;
+        let combined='';
+        for(const label of labels){
+          const descriptor=labelDescriptor(label,el);
+          if(descriptor===null)return false;
+          combined+=(combined?' ':'')+descriptor;
+          if(unsafeDescriptor(combined))return false;
+        }
       }
       // A labelled group/editor ancestor can also carry a sensitive descriptor.
       // Bound the walk and the aggregate number of explicit references.
@@ -88,8 +96,13 @@
         if(!value||value.length>512)return false;
         const ids=value.trim().split(/\s+/u);
         if(!ids[0]||(refs+=ids.length)>8)return false;
+        let combined='';
         for(const id of ids){
-          if(unsafeDescriptor(id)||!ordinaryLabel(document.getElementById(id),el))return false;
+          if(unsafeDescriptor(id))return false;
+          const descriptor=labelDescriptor(document.getElementById(id),el);
+          if(descriptor===null)return false;
+          combined+=(combined?' ':'')+descriptor;
+          if(unsafeDescriptor(combined))return false;
         }
       }
       return true;

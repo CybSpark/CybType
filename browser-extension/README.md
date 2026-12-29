@@ -161,3 +161,13 @@ of other controls' values, and no label text is retained. A sensitive
 relabel ends the session before the next edit; returning to an ordinary
 label does not rearm it automatically. These are explicit labels, not
 detection of confidential information in unlabeled ordinary text.
+
+
+### 0.2.9 combined label descriptors
+
+Multiple explicit HTML labels or multiple IDs in `aria-labelledby` are
+also checked as a single bounded descriptor. A phrase such as "Full name"
+or "Date of birth" cannot bypass the check by splitting its words between
+two labels. The aggregate length stays bounded; only the selected
+field's associated descriptor is inspected, not neighboring control
+values. Ordinary multi-label fields continue to work.

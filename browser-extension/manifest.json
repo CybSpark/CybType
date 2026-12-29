@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CybType — Browser Preview",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "Local RU/EN text repair in one explicitly selected supported editor.",
   "permissions": [
     "activeTab",

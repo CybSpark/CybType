@@ -56,6 +56,9 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <label>Ordinary message <textarea id=fieldY></textarea></label>
 <label for=fieldZ aria-label="Private token">Comment</label><textarea id=fieldZ></textarea>
 <label for=fieldAA><span>First</span> <em>name</em></label><input id=fieldAA type=text>
+<span id=captionAB1>Full</span><span id=captionAB2>name</span><textarea id=fieldAB aria-labelledby="captionAB1 captionAB2"></textarea>
+<label for=fieldAC>Date of</label><label for=fieldAC>birth</label><textarea id=fieldAC></textarea>
+<span id=captionAD1>Ordinary</span><span id=captionAD2>message</span><textarea id=fieldAD aria-labelledby="captionAD1 captionAD2"></textarea>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -375,13 +378,13 @@ def main():
                     # Associated labels are independent descriptors, even when
                     # the selected field's own attributes are ordinary. No
                     # neighboring field's text may participate in correction.
-                    for selector in ("#fieldO","#fieldP","#fieldQ","#fieldV","#fieldW","#fieldX","#fieldZ","#fieldAA"):
+                    for selector in ("#fieldO","#fieldP","#fieldQ","#fieldV","#fieldW","#fieldX","#fieldZ","#fieldAA","#fieldAB","#fieldAC"):
                         page.locator(selector).click();action("!")
                         type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
                     expect_value("#otherLabelControl","Neighbor text")
                     page.locator("#fieldR").click();action("!")
                     type_text("ghbdtn ");expect(page.locator("#fieldR")).to_have_text("ghbdtn")
-                    for selector in ("#fieldS","#fieldT","#fieldU","#fieldY"):
+                    for selector in ("#fieldS","#fieldT","#fieldU","#fieldY","#fieldAD"):
                         prime(selector);type_text("ghbdtn ");expect_value(selector,"Привет ");off()
                     # Relabel an armed field before the boundary: the previously
                     # typed range and continuation remain literal after disarm.
