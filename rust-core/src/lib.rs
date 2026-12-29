@@ -172,8 +172,8 @@ fn convert(s: &str, source: u8) -> Option<String> {
     Some(out)
 }
 fn comma(a: &str,b: &str) -> bool {
-    let before_chto = ["знаю","думаю","думал","сказал","сказала","спросил","сообщила","сообщил","понял","понимаю","вижу","слышу"];
-    let before_no = ["хотел","хотела","хочу","пытался","попытался","думал","думала"];
+    let before_chto = ["знаю","думаю","думал","сказал","сказала","спросил","сообщила","сообщил","понял","понимаю","вижу","слышу","надеюсь","уверен","уверена","помню","решил","решила","заметил","проверил","объяснил"];
+    let before_no = ["хотел","хотела","хочу","пытался","попытался","думал","думала","пробовал","старался","пыталась"];
     let before_if = ["спросил","спросила","приду","позвоню","помогу"];
     let relative = ["дом","человек","файл","документ","программа","город","люди","слово","окно"];
     (b == "что" && before_chto.contains(&a))
@@ -665,6 +665,37 @@ mod tests {
                               format!("{raw}@example.com ")] {
                 assert_eq!(smart(&protected).text, protected);
             }
+        }
+    }
+    #[test]
+    fn expanded_spelling_and_word_policy() {
+        for line in include_str!("../../tests/spelling-vocabulary.tsv").lines() {
+            let (raw, word)=line.split_once('\t').expect("synthetic spelling pair");
+            let input=format!("{raw} ");
+            let expected=format!("{word} ");
+            let p=Personal::default();
+            for mode in [Mode::Smart,Mode::Lite] {
+                assert_eq!(correct_boundary(&input,mode,&p).text,expected,"{raw}");
+                let after=correct_word_boundary(&input,mode,&p).text;
+                assert_eq!(after.as_str(),if input.encode_utf16().count()==expected.encode_utf16().count(){expected.as_str()}else{input.as_str()},"Word {raw}");
+            }
+            assert_eq!(correct_boundary(&input,Mode::Off,&p).text,input);
+            for exception in [raw,word] {
+                let mut p=Personal::default();
+                assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            let mut p=Personal::default();
+            assert!(p.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            for protected in [format!("{raw}99 "),format!("{raw}@example.com ")] {
+                assert_eq!(smart(&protected).text,protected);
+            }
+        }
+        let p=Personal::default();
+        for (input,expected) in [("уверен что ","уверен, что "),("пыталась но ","пыталась, но ")] {
+            assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
+            assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
         }
     }
     #[test]

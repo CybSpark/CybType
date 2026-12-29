@@ -131,3 +131,25 @@ test('expanded everyday vocabulary: both layouts and protected tokens',()=>{
    assert.equal(correctTail('const x = "'+raw+'"; ',settings).text,'const x = "'+raw+'"; ');
  }
 });
+test('expanded curated spelling corpus and protections',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'spelling-vocabulary.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ const settings={rules:{capitals:false}};
+ for(const [raw,word] of rows){
+   const input=raw+' ',expected=word+' ';
+   for(const mode of ['smart','lite']) assert.equal(correctTail(input,{...settings,mode}).text,expected,raw);
+   assert.equal(correctTail(input,{...settings,mode:'off'}).text,input);
+   for(const exception of [raw,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input,raw);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.com ',settings).text,raw+'@example.com ');
+   assert.equal(correctTail('const x = "'+raw+'"; ',settings).text,'const x = "'+raw+'"; ');
+ }
+});
+test('additional unambiguous comma contexts preserve lite and personal exceptions',()=>{
+ const settings={rules:{capitals:false}};
+ for(const [input,expected] of [['уверен что ','уверен, что '],['пыталась но ','пыталась, но ']]){
+   assert.equal(correctTail(input,settings).text,expected);
+   assert.equal(correctTail(input,{...settings,mode:'lite'}).text,input);
+   assert.equal(correctTail(input,{...settings,exceptions:[input.split(' ')[0]]}).text,input);
+ }
+});
