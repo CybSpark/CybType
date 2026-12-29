@@ -36,9 +36,39 @@ failure or correction. "No events" is not proof of incompatibility: check
 profile activation, helper/system consent, installed module version and exact
 package first; only synthetic test output establishes an actual repair.
 
+## First-word capitalization: separate synthetic acceptance
+
+The reported issue was a lowercase first word in the desktop ChatGPT
+composer. Do not equate wrong-layout repair with capitalization. In the
+same exact verified Windows preview, with the helper permitted and the
+CybType profile active, start each case in a freshly empty **unsent** test
+composer. Use physical typing, no paste, and check the visible draft:
+
+| Case | Expected if the field is eligible |
+| --- | --- |
+| `hello ` | `Hello ` |
+| `привет ` | `Привет ` |
+| `hello world. next ` | `Hello world. Next ` |
+| `ghbdtn ` | `Привет ` |
+| `git checkout ghbdtn ` | literal unchanged |
+| F8 after a supported last replacement | the precise prior fragment, no other edit |
+
+If the exact package refuses the composer, the unchanged literal input is
+the safe outcome, **not an acceptance pass**. Do not weaken scope checks.
+In a separate fresh draft with ordinary RU/EN profiles or paused helper,
+literal input must remain unchanged. Clear the synthetic draft after each
+case; never submit it or modify real chats. Record app/Windows version,
+build commit, helper/diagnostic status and pass/fail only. No raw user text.
+
 ## Verification
 
 The COM smoke test verifies the exact identity predicate, separate mappings,
 duplicate owner rejection, generic-only stages, absence of writes on disabled
 or paused consent, clearing and closure. Windows build and synthetic tests
 do not establish compatibility of the real ChatGPT composer.
+
+An independent browser extension test using a pinned official React 18.3.1
+controlled textarea/input passed model parity, first/sentence capitals, exact
+undo after rerender and refusal after an external model update or sensitive
+relabel in [hosted Chromium](https://github.com/CybSpark/CybType/actions/runs/52613074898).
+This does not test the actual ChatGPT site or ChatGPT Desktop.
