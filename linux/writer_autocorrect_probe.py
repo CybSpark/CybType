@@ -162,13 +162,33 @@ def writer_case(root, profile, trial):
         controller.getFrame().getContainerWindow().setFocus()
         editor = test.getTopFocusWindow().getChild("writer_edit")
         stage("OWN_BLANK_WRITER_UI_READY")
-        # Each actual UI object TYPE action is one known synthetic character;
-        # never use paste, process-wide hooks or an arbitrary keyboard target.
-        for ch in "hello ghbdtn cybfixture cybother ":
+        def assert_own():
             if desktop.getCurrentComponent() != doc or doc.getURL() != "":
                 raise RuntimeError("OWN_WRITER_MODEL_CHANGED")
-            editor.executeAction("TYPE", (property_value(uno, "TEXT", ch),))
-        value = doc.getText().getString()
+
+        def type_known(text):
+            # Each actual UI object TYPE action is one known synthetic
+            # character; no paste, hooks or arbitrary keyboard target.
+            for ch in text:
+                assert_own()
+                editor.executeAction("TYPE", (property_value(uno, "TEXT", ch),))
+            assert_own()
+            return doc.getText().getString()
+
+        def reset_own_doc():
+            # Only this exact generated unsaved fixture document.
+            assert_own()
+            doc.getText().setString("")
+            view = controller.getViewCursor()
+            view.gotoStart(False)
+            view.CharLocale = locale
+            if doc.getText().getString() != "":
+                raise RuntimeError("SYNTHETIC_RESET_FAILED")
+
+        def possible_sentence_start(text):
+            return {text, text[0].upper() + text[1:]}
+
+        value = type_known("hello ghbdtn cybfixture cybother ")
         expected = ("hello привет cybspark fixture cybother " if trial
                     else "hello ghbdtn cybfixture cybother ")
         accepted = {expected, expected[0].upper() + expected[1:]}
@@ -180,6 +200,42 @@ def writer_case(root, profile, trial):
                 stage("UNEXPECTED_SYNTHETIC_MODEL")
             raise RuntimeError("WRITER_FIXTURE_MODEL_MISMATCH")
         stage("TRIAL_EXACT_APP_LOCAL_CORRECTION" if trial else "BASELINE_LITERAL")
+
+        # Compare actual built-in Undo and intentionally risky contexts,
+        # not a promise that a replacement table is a safe smart adapter.
+        if trial:
+            reset_own_doc()
+            if type_known("hello ghbdtn ") not in possible_sentence_start("hello привет "):
+                raise RuntimeError("TRIAL_IMMEDIATE_CORRECTION_NOT_REPRODUCED")
+            stage("TRIAL_IMMEDIATE_CORRECTION_REPRODUCED")
+            assert_own()
+            if test.executeCommand(".uno:Undo"):
+                assert_own()
+                undone = doc.getText().getString()
+                raw_undo = possible_sentence_start("hello ghbdtn ") | possible_sentence_start("hello ghbdtn")
+                if undone in raw_undo:
+                    stage("TRIAL_NATIVE_UNDO_RESTORED_EXACT_RAW")
+                else:
+                    stage("TRIAL_SINGLE_EDIT_UNDO_NOT_ESTABLISHED")
+            else:
+                stage("TRIAL_NATIVE_UNDO_COMMAND_UNAVAILABLE")
+
+        # Every probe starts in the same known blank test document. A
+        # dangerous replacement in technical text is a production blocker,
+        # even though we are only checking synthetic material here.
+        for key, raw, repaired in (
+            ("TECHNICAL", "git ghbdtn ", "git привет "),
+            ("URL", "https://example.invalid/ghbdtn ", "https://example.invalid/привет "),
+            ("EMAIL", "ghbdtn@example.invalid ", "привет@example.invalid "),
+        ):
+            reset_own_doc()
+            outcome = type_known(raw)
+            if outcome in possible_sentence_start(raw):
+                stage(("TRIAL_" if trial else "BASELINE_") + key + "_LITERAL")
+            elif trial and outcome in possible_sentence_start(repaired):
+                stage("TRIAL_" + key + "_CORRECTION_BLOCKER")
+            else:
+                stage(("TRIAL_" if trial else "BASELINE_") + key + "_UNVERIFIED_MODEL")
         doc.setModified(False)
         doc.close(True)
         doc = None
