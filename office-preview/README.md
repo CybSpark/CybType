@@ -47,3 +47,20 @@ confirmed additions are restored. No Windows layout settings are modified. The r
 
 The plan and transaction logic can be tested using the fake adapter. Real
 Office behavior still requires the isolated test above.
+
+### Inspect before installing
+
+On a disposable profile only, with all Office applications closed, use
+`.OfficeTrial.ps1 -Action Inspect -DisposableProfile -ProofingLanguage 1033`
+(or 1049). This opens an unsaved blank document to query the fixed rules and
+reports Missing, AlreadyMatching or Conflict. It never outputs existing
+replacement values, changes the list, or creates recovery state. Plan is
+still entirely independent of Office and does not launch it.
+
+Install/Restore holds a same-recovery-path exclusive lock for the entire
+transaction; keep the zero-length `.lock` file alongside the recovery
+record. An entry that appears after the initial check is recorded Skipped
+and is not removed on rollback. This does not make Word's COM API atomic
+against external editors or separate recovery paths; use a single disposable
+user/profile and run one trial at a time. Do not use this experiment in a
+real Office profile.

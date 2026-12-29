@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Plan','Install','Restore')][string]$Action='Plan',
+    [ValidateSet('Plan','Inspect','Install','Restore')][string]$Action='Plan',
     [switch]$DisposableProfile,
     [string]$StatePath,
     [ValidateSet(1033,1049)][int]$ProofingLanguage=1033
@@ -8,9 +8,9 @@ param(
 $ErrorActionPreference='Stop'
 Import-Module (Join-Path $PSScriptRoot 'OfficeRules.psm1') -Force
 if ($Action -eq 'Plan') { Get-TrialRules | Format-Table Raw,Value; return }
-if (-not $DisposableProfile -or -not $StatePath) { throw 'Install/Restore requires a disposable Office profile and explicit state path.' }
+if (-not $DisposableProfile -or ($Action -ne 'Inspect' -and -not $StatePath)) { throw 'Inspect/Install/Restore requires a disposable Office profile; Install/Restore requires explicit state path.' }
 if (Get-Process WINWORD,EXCEL,POWERPNT,OUTLOOK,MSACCESS,MSPUB,ONENOTE -ErrorAction SilentlyContinue) { throw 'Close Office applications before running the trial.' }
-$StatePath=[IO.Path]::GetFullPath($StatePath)
+if ($StatePath) {$StatePath=[IO.Path]::GetFullPath($StatePath)}
 $word=$null;$entries=$null;$auto=$null;$doc=$null;$selection=$null
 try {
     $word=New-Object -ComObject Word.Application
@@ -59,10 +59,11 @@ try {
         }
     }
     foreach($key in @('Get','Add','Delete')) {$adapter[$key]=$adapter[$key].GetNewClosure()}
+    if ($Action -eq 'Inspect') { Get-TrialInspection $adapter $ProofingLanguage | Format-Table Raw,Value,Status,Language; return }
     $state=if ($Action -eq 'Install') { Invoke-TrialInstall $adapter $StatePath $ProofingLanguage } else { Invoke-TrialRestore $adapter $StatePath $ProofingLanguage }
     $state.Entries | Select-Object Raw,Status | Format-Table
     if ($state.Entries | Where-Object Status -eq 'Pending') { Write-Warning 'Pending entry: review manually; it has not been claimed for automatic deletion.' }
-    if ($Action -eq 'Restore' -and ($state.Entries | Where-Object Status -ne 'Restored')) { Write-Warning 'Some entries remain unclaimed or modified; review the recovery file.' }
+    if ($Action -eq 'Restore' -and ($state.Entries | Where-Object {$_.Status -notin @('Restored','Skipped')})) { Write-Warning 'Some entries remain unclaimed or modified; review the recovery file.' }
 } finally {
     if ($null -ne $entries) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($entries) }
     if ($null -ne $auto) { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($auto) }
