@@ -132,6 +132,30 @@ def main():
         page.locator("#dict-export").click()
         expect(page.locator("#dict-transfer-feedback")).to_contain_text("Файл не создан")
         print("DICTIONARY TRANSFER: actual compatible download/import merge, text/mode/rules preserved, conflict/invalid/oversize and lossy export refused.")
+        # Native TXT bridge supports punctuation and longer explicit phrases,
+        # but never writes an external personal.txt or changes editor content.
+        before_native=page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")
+        with page.expect_download() as downloaded:
+            page.locator("#native-export").click()
+        native_txt=Path(downloaded.value.path()).read_text(encoding="utf-8")
+        assert downloaded.value.suggested_filename=="CybType-native-draft.txt"
+        assert "shortcut | длин | Раз два три" in native_txt
+        assert "SyntheticSecret" not in native_txt
+        with page.expect_file_chooser() as picker:
+            page.locator("#native-choose").click()
+        picker.value.set_files({"name":"native.txt","mimeType":"text/plain","buffer":"word | нативный\nshortcut | ссылка | Пара слов, текст\n".encode()})
+        expect(page.locator("#dict-apply")).to_be_enabled()
+        assert page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")==before_native
+        page.locator("#dict-apply").click();expect(page.locator("#dict-transfer-feedback")).to_contain_text("Добавлено записей: 2")
+        after_native=page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")
+        assert after_native["words"]==before_native["words"]+["нативный"]
+        assert after_native["shortcuts"]=={**before_native["shortcuts"],"ссылка":"Пара слов, текст"}
+        assert after_native["mode"]==before_native["mode"] and after_native["rules"]==before_native["rules"] and editor.input_value()==old_text
+        page.locator("#dict-file").set_input_files({"name":"bad.txt","mimeType":"text/plain","buffer":"shortcut | ссылка | Другое\n".encode()})
+        expect(page.locator("#dict-transfer-feedback")).to_contain_text("другим значением")
+        assert page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")==after_native
+        print("NATIVE DICTIONARY TRANSFER: actual TXT download and staged merge, punctuation/long phrase preservation, conflict refused; no external file write.")
+
         page.locator("[data-tab=editor]").click()
         editor.fill("ghbdtn")
         editor.press("Space")

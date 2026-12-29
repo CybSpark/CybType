@@ -45,9 +45,41 @@ function exportBrowserDictionary(settings){
  if(!portable)return null;
  return portable.encodeBackup({mode:settings.mode,exceptions:settings.exceptions,words:settings.words,shortcuts:Object.entries(settings.shortcuts)});
 }
-function mergeBrowserDictionary(settings,prefs){
- if(!portable||!prefs)return {error:"format"};
- const incoming=portable.normalize(prefs);
+const NATIVE_BACKUP_BYTES=64*1024;
+function parseNativeDictionary(text){
+ if(typeof text!=="string"||text.length>NATIVE_BACKUP_BYTES||new TextEncoder().encode(text).length>NATIVE_BACKUP_BYTES)return null;
+ const words=new Set(),exceptions=new Set(),shortcuts=new Map();
+ for(const raw of text.replace(/^\ufeff/u,"").split(/\n/u)){
+  const line=raw.trim();
+  if(!line||line.startsWith("#"))continue;
+  if(line.length>256||/[\x00-\x1f\x7f-\x9f]/u.test(line))return null;
+  const fields=line.split("|").map(p=>p.trim()),tag=fields[0];
+  if((tag==="word"||tag==="слово"||tag==="exception"||tag==="запрет")&&fields.length===2){
+   if(!validWord(fields[1]))return null;
+   const target=tag==="word"||tag==="слово"?words:exceptions;
+   target.add(fields[1].toLowerCase());if(target.size>512)return null;
+  }else if((tag==="shortcut"||tag==="сокращение")&&fields.length===3){
+   const key=fields[1].toLowerCase(),value=fields[2];
+   if(!validShortcut(key,value)||shortcuts.has(key)&&shortcuts.get(key)!==value)return null;
+   shortcuts.set(key,value);if(shortcuts.size>512)return null;
+  }else return null;
+ }
+ return {words:[...words],exceptions:[...exceptions],shortcuts:[...shortcuts]};
+}
+function exportNativeDictionary(settings){
+ if(settings.words.length>512||settings.exceptions.length>512||Object.keys(settings.shortcuts).length>512||
+    !settings.words.every(validWord)||!settings.exceptions.every(validWord)||
+    !Object.entries(settings.shortcuts).every(([key,value])=>validShortcut(key,value)&&!value.includes("|")))return null;
+ const rows=["# CybType explicit personal dictionary",
+  ...settings.words.map(word=>"word | "+word),...settings.exceptions.map(word=>"exception | "+word),
+  ...Object.entries(settings.shortcuts).map(([key,value])=>"shortcut | "+key+" | "+value)];
+ const text=rows.join("\n")+"\n";
+ const parsed=parseNativeDictionary(text);
+ return parsed&&JSON.stringify(parsed.words)===JSON.stringify(settings.words)&&
+     JSON.stringify(parsed.exceptions)===JSON.stringify(settings.exceptions)&&
+     JSON.stringify(parsed.shortcuts)===JSON.stringify(Object.entries(settings.shortcuts))?text:null;
+}
+function mergeValidatedDictionary(settings,incoming){
  if(!incoming)return {error:"format"};
  const exceptions=[...new Set([...settings.exceptions,...incoming.exceptions])];
  const words=[...new Set([...settings.words,...incoming.words])];
@@ -60,6 +92,8 @@ function mergeBrowserDictionary(settings,prefs){
  return {settings:{...settings,exceptions,words,shortcuts},
   added:exceptions.length-settings.exceptions.length+words.length-settings.words.length+Object.keys(shortcuts).length-Object.keys(settings.shortcuts).length};
 }
+function mergeBrowserDictionary(settings,prefs){return mergeValidatedDictionary(settings,portable&&prefs?portable.normalize(prefs):null)}
+function mergeNativeDictionary(settings,text){return mergeValidatedDictionary(settings,parseNativeDictionary(text))}
 function makeTransaction(before,after,caret){
  let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
  while(right<before.length-left&&right<after.length-left&&before[before.length-1-right]===after[after.length-1-right])right++;
@@ -85,7 +119,7 @@ function journalPair(change){
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,exportNativeDictionary,parseNativeDictionary,mergeNativeDictionary,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -299,9 +333,9 @@ $("add-exception").addEventListener("click",()=>addWord("exception-input","excep
 $("add-word").addEventListener("click",()=>addWord("word-input","words"));
 $("add-shortcut").addEventListener("click",addShortcut);
 for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
-const dictFile=$("dict-file"),dictChoose=$("dict-choose"),dictApply=$("dict-apply"),dictExport=$("dict-export"),dictTransfer=$("dict-transfer-feedback");
-let imported=null,transferBusy=false;
-const transferState=busy=>{transferBusy=busy;dictChoose.disabled=busy;dictFile.disabled=busy;dictExport.disabled=busy;dictApply.disabled=busy||!imported;};
+const dictFile=$("dict-file"),dictChoose=$("dict-choose"),dictApply=$("dict-apply"),dictExport=$("dict-export"),nativeChoose=$("native-choose"),nativeExport=$("native-export"),dictTransfer=$("dict-transfer-feedback");
+let imported=null,transferBusy=false,importKind="browser";
+const transferState=busy=>{transferBusy=busy;dictChoose.disabled=busy;dictFile.disabled=busy;dictExport.disabled=busy;nativeExport.disabled=busy;nativeChoose.disabled=busy;dictApply.disabled=busy||!imported;};
 dictExport.addEventListener("click",()=>{
  if(transferBusy)return;
  const text=exportBrowserDictionary(settings);
@@ -309,17 +343,28 @@ dictExport.addEventListener("click",()=>{
  download("CybType-settings.json",text,"application/json;charset=utf-8");
  dictTransfer.textContent="Словарь экспортирован. Файл содержит ваши явно заданные слова и сокращения; храните его локально.";
 });
-dictChoose.addEventListener("click",()=>{if(!transferBusy)dictFile.click()});
+nativeExport.addEventListener("click",()=>{
+ if(transferBusy)return;
+ const text=exportNativeDictionary(settings);
+ if(!text){dictTransfer.textContent="Словарь не полностью совместим с нативной панелью или превышает 64 КиБ. Файл не создан, ничего не потеряно.";return;}
+ download("CybType-native-draft.txt",text,"text/plain;charset=utf-8");
+ dictTransfer.textContent="TXT готов. Скопируйте его правила в черновик нативной панели и сохраните после проверки.";
+});
+const chooseTransfer=kind=>{if(transferBusy)return;importKind=kind;dictFile.accept=kind==="native"?".txt,text/plain":".json,application/json";dictFile.click();};
+dictChoose.addEventListener("click",()=>chooseTransfer("browser"));
+nativeChoose.addEventListener("click",()=>chooseTransfer("native"));
 dictFile.addEventListener("change",async()=>{
  if(transferBusy)return;
  imported=null;const file=dictFile.files?.[0];transferState(true);
  try{
-  if(!file||!portable||file.size>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл не выбран или превышает 128 КиБ.";return;}
+  const limit=importKind==="native"?NATIVE_BACKUP_BYTES:portable?.BACKUP_MAX_BYTES;
+  if(!file||!limit||file.size>limit){dictTransfer.textContent="Файл не выбран или превышает "+(limit/1024)+" КиБ.";return;}
   const bytes=await file.arrayBuffer();
-  if(bytes.byteLength>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл превышает 128 КиБ.";return;}
-  const prefs=portable.parseBackup(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  if(bytes.byteLength>limit){dictTransfer.textContent="Файл превышает "+(limit/1024)+" КиБ.";return;}
+  const text=new TextDecoder("utf-8",{fatal:true}).decode(bytes);
+  const prefs=importKind==="native"?parseNativeDictionary(text):portable.parseBackup(text);
   if(!prefs){dictTransfer.textContent="Некорректный файл словаря.";return;}
-  const preview=mergeBrowserDictionary(settings,prefs);
+  const preview=mergeValidatedDictionary(settings,prefs);
   if(preview.error){dictTransfer.textContent=preview.error==="conflict"?"Найдено сокращение с другим значением. Словарь не изменён.":"Достигнут лимит словаря. Словарь не изменён.";return;}
   imported=prefs;dictTransfer.textContent="Файл проверен. Новых записей: "+preview.added+". Для применения нажмите «Добавить к словарю».";
  }catch{dictTransfer.textContent="Не удалось прочитать файл словаря."}
@@ -327,7 +372,7 @@ dictFile.addEventListener("change",async()=>{
 });
 dictApply.addEventListener("click",()=>{
  if(transferBusy||!imported)return;
- const preview=mergeBrowserDictionary(settings,imported);
+ const preview=mergeValidatedDictionary(settings,imported);
  if(preview.error){imported=null;transferState(false);dictTransfer.textContent="Словарь изменился или найден конфликт. Ничего не добавлено; проверьте файл заново.";return;}
  try{
   // Preserve another tab's detectable settings changes; no atomic localStorage CAS.

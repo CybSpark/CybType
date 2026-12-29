@@ -82,3 +82,22 @@ test("dictionary transfer refuses conflicting or lossy export and oversized merg
  assert.deepEqual(app.mergeBrowserDictionary(full,{mode:"smart",words:["новое"],exceptions:[],shortcuts:[]}),{error:"limit"});
  assert.equal(full.words.length,500);
 });
+test("native TXT transfer matches Rust fixture, preserves punctuation and rejects conflicts or lossy export",()=>{
+ const fs=require('node:fs'),path=require('node:path');
+ const fixture=fs.readFileSync(path.join(__dirname,'native-transfer.txt'),'utf8');
+ const state=app.sanitizeSettings({words:["cybtype"],exceptions:["ghbdtn"],shortcuts:{дбр:"Добрый день",link:"Пара слов, текст"},mode:"lite"});
+ assert.equal(app.exportNativeDictionary(state),fixture);
+ const parsed=app.parseNativeDictionary(fixture);
+ assert.deepEqual(parsed,{words:["cybtype"],exceptions:["ghbdtn"],shortcuts:[["дбр","Добрый день"],["link","Пара слов, текст"]]});
+ assert.deepEqual(app.parseNativeDictionary("\ufeff"+fixture.replaceAll("\n","\r\n")),parsed);
+ assert.equal(app.parseNativeDictionary("shortcut | link | a\nshortcut | LINK | b"),null);
+ assert.equal(app.parseNativeDictionary("word | aб"),null);
+ assert.equal(app.parseNativeDictionary("bad | a"),null);
+ assert.equal(app.parseNativeDictionary("x".repeat(65537)),null);
+ assert.equal(app.exportNativeDictionary(app.sanitizeSettings({shortcuts:{дбр:"а|б"}})),null);
+ assert.equal(app.exportNativeDictionary(app.sanitizeSettings({shortcuts:{дбр:"  добрый день  "}})),null);
+ const merged=app.mergeNativeDictionary(app.sanitizeSettings({mode:"off",rules:{typo:false}}),fixture);
+ assert.equal(merged.added,4);assert.equal(merged.settings.mode,"off");assert.equal(merged.settings.rules.typo,false);
+ assert.equal(merged.settings.shortcuts.link,"Пара слов, текст");
+ assert.deepEqual(app.mergeNativeDictionary(app.sanitizeSettings({shortcuts:{дбр:"Другое"}}),fixture),{error:"conflict"});
+});

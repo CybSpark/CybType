@@ -1,0 +1,5 @@
+# CybType explicit personal dictionary
+word | cybtype
+exception | ghbdtn
+shortcut | дбр | Добрый день
+shortcut | link | Пара слов, текст
