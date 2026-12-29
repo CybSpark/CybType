@@ -182,8 +182,12 @@ try{
    }
    if($dialog -eq [IntPtr]::Zero){throw 'Expected conflict warning did not appear.'}
    if((Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $fixtureHash){throw 'External synthetic dictionary was overwritten.'}
-   $ok=Own-Control $dialog 1;$answer=[UIntPtr]::Zero
-   if([CybTypePanelCapture]::SendMessageTimeout($ok,0xF5,[UIntPtr]::Zero,[IntPtr]::Zero,2,1000,[ref]$answer) -eq [IntPtr]::Zero){throw 'Could not dismiss exact conflict warning.'}
+   # MB_OK may be rendered with different internal child IDs on the hosted
+   # desktop. Close only the positively identified owned warning window,
+   # exactly as the user closing the informational dialog; no Save bypass.
+   $owner=[uint32]0
+   if([CybTypePanelCapture]::GetWindowThreadProcessId($dialog,[ref]$owner) -eq 0 -or $owner -ne $p.Id -or
+      ![CybTypePanelCapture]::PostMessage($dialog,0x10,[UIntPtr]::Zero,[IntPtr]::Zero)){throw 'Could not close exact conflict warning.'}
    for($i=0;$i -lt 30;$i++){
       if([CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'#32770') -eq [IntPtr]::Zero){break}
       Start-Sleep -Milliseconds 100
