@@ -1,7 +1,7 @@
 /* One selected editor and bounded typing range. No document-wide input listeners. */
 (() => {
   'use strict';
-  if(globalThis.CybTypeBrowserPreview) return globalThis.CybTypeBrowserPreview.toggle();
+  if(globalThis.CybTypeBrowserPreview) return 'ready';
   const engine=globalThis.CybTypeEngine;
   const MAX=80, UNDO_MS=10000;
   const settings=Object.freeze({mode:'lite',rules:Object.freeze({
@@ -14,7 +14,7 @@
   const proseSettings=Object.freeze({mode:'smart',rules:Object.freeze({
     ...settings.rules,duplicates:true,grammar:true,punctuation:true,yo:true
   })});
-  const capitalsSettings=Object.freeze({mode:'smart',rules:Object.freeze({...proseSettings.rules,capitals:true})});
+
   const letter=/^[A-Za-zА-Яа-яЁё]$/u;
   const fragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+)? ?$/u;
   const commaFragment=/^[A-Za-zА-Яа-яЁё]+, [A-Za-zА-Яа-яЁё]+ $/u;
@@ -234,7 +234,7 @@
     if(prose&&s.lineSafe&&event.inputType==='insertText'&&typeof c==='string'&&/^[.!?]$/.test(c)
        &&s.start>=0&&s.buffer&&!s.buffer.endsWith(' ')&&s.buffer.length<MAX-1&&exact(s,s.start,s.buffer)){
       const last=s.buffer.split(' ').pop();
-      if(last.length>=3&&engine.proseWord(last,settings)){
+      if(last.length>=3&&engine.proseWord(last,s.activeSettings)){
         s.pending={punct:true,start:s.start,next:s.buffer+c,c};return;
       }
     }
@@ -293,7 +293,7 @@
       // confirmed. Preserve the punctuation byte-for-byte and own exact undo.
       const m=s.initial?p.next.match(/^([A-Za-zА-Яа-яЁё]+)([.!?] )$/u):null;
       let u=null;
-      if(m&&engine.proseWord(m[1],settings)){
+      if(m&&engine.proseWord(m[1],s.activeSettings)){
         const cap=m[1][0].toUpperCase()+m[1].slice(1)+m[2];
         const rawBefore=view(s)?.raw(p.start,p.start+p.next.length);
         if(cap!==p.next&&replace(s,p.start,p.next,cap))
@@ -307,15 +307,15 @@
     // Do not treat a shifted two-word buffer as the start of a sentence.
     // Avoid capitalizing ambiguous code keywords on the first Space.
     const prose=!(s.el instanceof HTMLInputElement);
-    const activeSettings=prose?proseSettings:settings;
+    const activeSettings=s.activeSettings;
     const ordinary=engine.correctTail(p.next,activeSettings);
     const candidate=ordinary.text.trim().split(' ')[0];
     const allowCaps=s.initial&&prose&&engine.proseWord(candidate,activeSettings);
-    const corrected=allowCaps?engine.correctTail(p.next,capitalsSettings):ordinary;
+    const corrected=allowCaps?engine.correctTail(p.next,s.capitalsSettings):ordinary;
     if(corrected.text===p.next)return;
     const comma=prose&&commaFragment.test(corrected.text)&&
       corrected.changes.filter(x=>x.rule==='punctuation').length===1;
-    const allowed=prose?['layout','typo','join','capitals','duplicates','grammar','yo','punctuation']:['layout','typo','join'];
+    const allowed=prose?(activeSettings.mode==='smart'?['layout','typo','join','capitals','duplicates','grammar','yo','punctuation']:['layout','typo','join','capitals']):['layout','typo','join'];
     if((!fragment.test(corrected.text)&&!comma)||corrected.text.length>MAX||
        !corrected.changes.length||!corrected.changes.every(x=>allowed.includes(x.rule))||
        (corrected.changes.some(x=>x.rule==='punctuation')&&!comma)){
@@ -377,13 +377,19 @@
     if(last&&last.code===press.code&&press.at-last.at<=450){undo(s);return;}
     s.lastShift={code:press.code,at:now};
   }
-  function toggle(){
+  function toggle(preferences){
     if(session)return stop(false);
+    const config=preferences===undefined?null:globalThis.CybTypePreferences?.normalize(preferences);
+    if(!config||config.mode==='off')return 'paused';
     const el=document.activeElement;
     if(!engine||!eligible(el))return 'denied';
     const adapter=hostType(el),block=adapter?richStart(el):null;
     if(adapter&&!block)return 'denied';
-    const s={el,block,adapter,abort:new AbortController(),writing:false,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
+    const prose=!(el instanceof HTMLInputElement),base=prose&&config.mode==='smart'?proseSettings:settings;
+    const activeSettings={...base,words:config.words,exceptions:config.exceptions};
+    const capitalsSettings={...activeSettings,rules:{...activeSettings.rules,capitals:true}};
+    const s={el,block,adapter,abort:new AbortController(),writing:false,
+      activeSettings,capitalsSettings,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
     const on=(target,type,fn)=>target.addEventListener(type,fn,{signal:s.abort.signal,capture:true});
     on(el,'beforeinput',e=>before(s,e));on(el,'input',e=>input(s,e));
     on(el,'keydown',e=>keydown(s,e));on(el,'keyup',e=>keyup(s,e));
@@ -394,5 +400,5 @@
     return 'on';
   }
   globalThis.CybTypeBrowserPreview=Object.freeze({toggle});
-  return toggle();
+  return 'ready';
 })();

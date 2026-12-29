@@ -1,7 +1,9 @@
 'use strict';
-// No persistent host or tabs permission, storage, network, or text messages.
+// No persistent host or tabs permission, network, or editor text messages.
+importScripts("settings.js");
 const labels = {
   on: ['ON', 'CybType: active in the selected field only. Click to stop.'],
+  paused: ['OFF', 'CybType: disabled in local settings'],
   off: ['', 'CybType: select an eligible editor, then click to enable'],
   denied: ['!', 'CybType: only eligible text fields and fresh supported paragraphs can be enabled']
 };
@@ -14,11 +16,20 @@ async function action(tab) {
   if (!Number.isInteger(tab?.id)) return;
   const tabId=tab.id;
   try {
-    const results=await chrome.scripting.executeScript({
-      target:{tabId,frameIds:[0]},files:['engine.js','content.js']
-    });
+    const target={tabId,frameIds:[0]};
+    await chrome.scripting.executeScript({target,files:['engine.js','settings.js','content.js']});
+    // A settings failure must never block the user's explicit Stop action.
+    let config={mode:'off',exceptions:[],words:[]};
+    try{
+      await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+      const stored=await chrome.storage.local.get('preferences');
+      config=CybTypePreferences.normalize(stored.preferences)??config;
+    }catch{/* refuse new activation, but toggle below can always stop */}
+
+    const results=await chrome.scripting.executeScript({target,
+      func:preferences=>globalThis.CybTypeBrowserPreview?.toggle(preferences),args:[config]});
     const result=results.length===1 ? results[0].result : null;
-    await badge(tabId,result==='on'||result==='off'?result:'denied');
+    await badge(tabId,['on','off','paused'].includes(result)?result:'denied');
   } catch { try { await badge(tabId,'denied'); } catch {} }
 }
 chrome.action.onClicked.addListener(action);

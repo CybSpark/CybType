@@ -1,12 +1,13 @@
 {
   "manifest_version": 3,
   "name": "CybType — Browser Preview",
-  "version": "0.1.5",
+  "version": "0.1.6",
   "description": "Local RU/EN text repair in one explicitly selected supported editor.",
   "permissions": [
     "activeTab",
-    "scripting"
+    "scripting", "storage"
   ],
+  "options_page": "options.html",
   "background": {
     "service_worker": "background.js"
   },

@@ -96,7 +96,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="cybtype-browser-fixture-") as work:
         work=Path(work);ext=builder.build(work/"extension")
         manifest=json.loads((ext/"manifest.json").read_text())
-        assert set(manifest["permissions"])=={"activeTab","scripting"}
+        assert set(manifest["permissions"])=={"activeTab","scripting","storage"}
         assert "host_permissions" not in manifest and "content_scripts" not in manifest
         quill_dir=os.environ.get("CYBTYPE_QUILL_DIST")
         if quill_dir:
@@ -164,6 +164,48 @@ def main():
                         action("ON")
                     def off():
                         action("")
+                    # The options page is extension-owned; only explicitly entered
+                    # preferences persist. Ordinary content cannot read storage.local.
+                    def options_page():
+                        opt=context.new_page()
+                        opt.goto(f"chrome-extension://{ext_id}/options.html")
+                        expect(opt.locator("#save")).to_be_enabled()
+                        return opt
+                    opt=options_page()
+                    opt.locator("#mode").select_option("lite")
+                    opt.locator("#exceptions").fill("ghbdtn\nПрЕвЕт")
+                    opt.locator("#words").fill("руддщ")
+                    opt.locator("#save").click()
+                    expect(opt.locator("#status")).to_have_text("Сохранено.")
+                    expect(opt.locator("#exceptions")).to_have_value("ghbdtn\nпревет")
+                    opt.locator("#exceptions").fill("aб")
+                    opt.locator("#save").click()
+                    expect(opt.locator("#status")).to_contain_text("Допустимы")
+                    opt.close();page.bring_to_front()
+                    prime();type_text("ghbdtn руддщ ")
+                    expect_value("#main","ghbdtn руддщ ")
+                    assert worker.evaluate("""async ()=>{
+                      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+                      const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
+                        func:async()=>{try{await chrome.storage.local.get('preferences');return false}catch{return true}}});
+                      return r.result===true;
+                    }"""),"content scripts must not read local preferences"
+                    off();prime();type_text("знаю что ")
+                    expect_value("#main","Знаю что ")
+                    assert worker.evaluate("async ()=>Object.keys(await chrome.storage.local.get(null)).join(',')")== "preferences"
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences.exceptions.join(',')+':'+preferences.words.join(',')}")== "ghbdtn,превет:руддщ"
+                    opt=options_page()
+                    expect(opt.locator("#mode")).to_have_value("lite")
+                    opt.locator("#mode").select_option("off");opt.locator("#save").click()
+                    expect(opt.locator("#status")).to_have_text("Сохранено.")
+                    opt.close();page.bring_to_front()
+                    page.locator("#main").click();page.locator("#main").fill("");action("OFF")
+                    type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    opt=options_page();opt.locator("#reset").click()
+                    expect(opt.locator("#status")).to_have_text("Настройки сброшены.")
+                    opt.close();page.bring_to_front()
+                    assert worker.evaluate("async ()=>Object.keys(await chrome.storage.local.get(null)).length")==0
+                    page.locator("#main").fill("")
                     # No corrections without a user action granting activeTab.
                     page.locator("#main").click();type_text("ghbdtn ")
                     expect_value("#main","ghbdtn ")

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CybType — Настройки</title>
+  <link rel="stylesheet" href="options.css">
+  <script defer src="settings.js"></script>
+  <script defer src="options.js"></script>
+</head>
+<body>
+  <main>
+    <header><span class="overline">CybType · Browser</span><h1>Настройки ввода</h1>
+      <p>Параметры применяются, когда вы в следующий раз включаете помощник в выбранном поле.</p></header>
+    <form id="preferences">
+      <section>
+        <label for="mode">Режим</label>
+        <select id="mode">
+          <option value="smart">Умный — раскладка, опечатки, правила текста</option>
+          <option value="lite">Лёгкий — только основные исправления</option>
+          <option value="off">Выключен</option>
+        </select>
+        <small>В строках поиска всегда применяются только основные исправления.</small>
+      </section>
+      <section>
+        <label for="exceptions">Не исправлять</label>
+        <textarea id="exceptions" rows="5" maxlength="22000" spellcheck="false" autocomplete="off" placeholder="Например: cybtype"></textarea>
+        <small>Одно слово на строку. Не более 512 слов, до 40 букв каждое.</small>
+        <label for="words">Мои слова</label>
+        <textarea id="words" rows="5" maxlength="22000" spellcheck="false" autocomplete="off" placeholder="Например: киберзащита"></textarea>
+        <small>Слова, которые помощник должен считать правильными.</small>
+      </section>
+      <div class="actions"><button type="submit" id="save">Сохранить</button><button type="button" id="reset">Сбросить</button></div>
+      <p id="status" role="status" aria-live="polite"></p>
+    </form>
+    <footer>Настройки хранятся только в этом профиле браузера. CybType не сохраняет набранный текст и не отправляет словарь в сеть.</footer>
+  </main>
+</body>
+</html>

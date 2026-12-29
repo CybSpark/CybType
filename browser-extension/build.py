@@ -8,12 +8,12 @@ def build(output: Path):
     target=output.resolve()
     if target.exists(): raise ValueError("Choose a new, empty output path")
     target.mkdir(parents=True)
-    names=("manifest.json","background.js","content.js")
+    names=("manifest.json","background.js","content.js","settings.js","options.html","options.css","options.js")
     for name in names: shutil.copyfile(source/name,target/name)
     shutil.copyfile(ROOT/"web/engine.js",target/"engine.js")
     shutil.copyfile(ROOT/"LICENSE",target/"LICENSE")
     manifest=json.loads((target/"manifest.json").read_text())
-    assert set(manifest["permissions"])=={"activeTab","scripting"}
+    assert set(manifest["permissions"])=={"activeTab","scripting","storage"}
     assert not any(key in manifest for key in ("host_permissions","optional_host_permissions","content_scripts","externally_connectable","web_accessible_resources"))
     assert (target/"engine.js").read_bytes()==(ROOT/"web/engine.js").read_bytes()
     return target
