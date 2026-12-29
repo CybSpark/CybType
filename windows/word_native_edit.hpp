@@ -15,12 +15,12 @@ inline unsigned word_native_alphabet(std::wstring_view word) noexcept {
  }
  return result;
 }
-inline bool word_native_pair(std::wstring_view before,std::wstring_view after) noexcept {
+inline bool word_native_pair(std::wstring_view before,std::wstring_view after,bool layout=true) noexcept {
  if(before.size()<3||before.size()>41||before.size()!=after.size()||
     before.back()!=L' '||after.back()!=L' '||before==after)return false;
  const auto a=word_native_alphabet(before.substr(0,before.size()-1));
  const auto b=word_native_alphabet(after.substr(0,after.size()-1));
- return a&&b&&a!=b;
+ return a&&b&&((a!=b)==layout);
 }
 inline bool word_invoke_method(IDispatch* object,const wchar_t* name,VARIANT* args,UINT count) noexcept {
  if(!object)return false;
@@ -89,10 +89,10 @@ enum class WordNativeResult {
 template<class StillCurrent, class Clock>
 WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch* expectedDoc,
  long expectedPos, std::wstring_view before, std::wstring_view after,
- StillCurrent still_current, Clock elapsed) {
+ StillCurrent still_current, Clock elapsed,bool layout=true) {
  using R=WordNativeResult;
  // The production wrapper has already proved current focus and consent.
- if(!window||!root||!expectedDoc||expectedPos<0||!word_native_pair(before,after))return R::Precondition;
+ if(!window||!root||!expectedDoc||expectedPos<0||!word_native_pair(before,after,layout))return R::Precondition;
  WordDispatch doc,selection,caret,range,rangeDoc,checkSelection,checkRange,checkDoc;
  WordEvidence evidence;WordDispatch verifiedDoc;long verifiedPos=-1;
  if(!word_document_metadata(window,root,evidence,&verifiedDoc,&verifiedPos))return R::Metadata;
@@ -145,11 +145,11 @@ WordNativeResult word_native_transaction(IDispatch* window, HWND root, IDispatch
 }
 template<class StillCurrent>
 WordNativeResult word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc,long expectedPos,
- std::wstring_view before,std::wstring_view after,StillCurrent still_current) {
+ std::wstring_view before,std::wstring_view after,StillCurrent still_current,bool layout=true) {
  using R=WordNativeResult;
  const auto focused_current=[&](){return GetFocus()==focus&&GetForegroundWindow()==root&&still_current()&&
     GetFocus()==focus&&GetForegroundWindow()==root;};
- if(!expectedDoc||expectedPos<0||!word_native_pair(before,after)||word_metadata_busy||
+ if(!expectedDoc||expectedPos<0||!word_native_pair(before,after,layout)||word_metadata_busy||
     !focus||!root||!focused_current())return R::Precondition;
  const ULONGLONG started=GetTickCount64();
  WordProbeGuard guard;
@@ -157,6 +157,6 @@ WordNativeResult word_native_replace(HWND focus,HWND root,IDispatch* expectedDoc
  if(AccessibleObjectFromWindow(focus,OBJID_NATIVEOM,IID_IDispatch,
            reinterpret_cast<void**>(window.GetAddressOf()))!=S_OK||!window)return R::NativeObject;
  return word_native_transaction(window.Get(),root,expectedDoc,expectedPos,before,after,focused_current,
-                                  [&](){return GetTickCount64()-started;});
+                                  [&](){return GetTickCount64()-started;},layout);
 }
 }

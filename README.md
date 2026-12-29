@@ -66,7 +66,7 @@ The native Windows preview now uses the local personal-rule file and displays ex
 off until explicitly enabled. The exact preview `52ce3d0` passed 6/6 short-pause
 paragraph-entry corrections, 4/4 ordinary-word transitions, 20/20 consecutive
 words at an additional 65 ms key-call delay, Ctrl+Z and content-control
-refusal in Word x86. Unpaced stress was 17/20; other versions are unverified. This is not general Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).
+refusal in Word x86. Unpaced stress was 17/20; other versions are unverified. The next candidate adds equal-length spelling, ё and selected capitalization after Space with the same guarded NativeOM path; actual Word acceptance for these new rules is pending. This is not general Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).
 
 **System-wide candidate:** a separately opt-in TSF mode permits explicitly
 ordinary text contexts in previously unlisted applications, with exact

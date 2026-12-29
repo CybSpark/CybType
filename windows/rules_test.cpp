@@ -36,5 +36,18 @@ int main(){
  assert(correct_boundary(L"дбр ",cybtype::Mode::Smart,&personal).text==L"Добрый день ");
  personal.clear();
  assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Smart,&personal).text==L"привет ");
- std::cout<<"31 native rules assertions passed\n";
+ using cybtype::correct_word_boundary;
+ assert(correct_word_boundary(L"ghbdtn ").layout_changed);
+ assert(correct_word_boundary(L"превет ").text==L"привет ");
+ assert(!correct_word_boundary(L"превет ").layout_changed);
+ assert(correct_word_boundary(L"recieve ").text==L"receive ");
+ assert(correct_word_boundary(L"зеленый ").text==L"зелёный ");
+ assert(correct_word_boundary(L"ПРивет ").text==L"Привет ");
+ assert(correct_word_boundary(L"helllo ").text==L"helllo ");
+ assert(correct_word_boundary(L"здра вствуйте ").text==L"здра вствуйте ");
+ assert(correct_word_boundary(L"teh ",cybtype::Mode::Off).text==L"teh ");
+ assert(personal.assign(u8"exception|привет\nshortcut|teh|fox\n",err));
+ assert(correct_word_boundary(L"превет ",cybtype::Mode::Smart,&personal).text==L"превет ");
+ assert(correct_word_boundary(L"teh ",cybtype::Mode::Smart,&personal).text==L"teh ");
+ std::cout<<"Native rules and Word equal-length policy passed\n";
 }

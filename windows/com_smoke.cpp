@@ -163,6 +163,11 @@ int wmain(int argc,wchar_t**argv){
    cybtype::word_native_pair(L"ghbdtn",L"привет")||
    cybtype::word_native_pair(L"word ",L"word ")||
    cybtype::word_native_pair(L"word ",L"work ")||
+   !cybtype::word_native_pair(L"превет ",L"привет ",false)||
+   !cybtype::word_native_pair(L"recieve ",L"receive ",false)||
+   cybtype::word_native_pair(L"ghbdtn ",L"привет ",false)||
+   cybtype::word_native_pair(L"helllo ",L"hello ",false)||
+   cybtype::word_native_pair(L"ghбdtn ",L"ghbdtn ",false)||
    cybtype::word_native_pair(L"ghбdtn ",L"привет ")))rc=55;
  if(!rc)std::cout<<"PASS: native Word candidate guard admits only exact equal-length changed single word plus space.\n";
  if(!rc){

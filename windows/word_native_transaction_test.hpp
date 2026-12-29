@@ -44,6 +44,15 @@ inline bool test_word_native_transaction(){
  {NativeTransactionFixture f;if(f.run()!=R::Success||f.range.puts!=1||f.range.setRanges!=3||
     f.text!=L"test привет "||f.caret.property(L"Start").number!=NativeTransactionFixture::pos||
     f.caret.property(L"End").number!=NativeTransactionFixture::pos||!f.clean())return false;}
+ {NativeTransactionFixture f;f.text=L"test превет ";
+    const auto run=[&](){return word_native_transaction(&f.win,f.hwnd,&f.doc,12,L"превет ",L"привет ",
+       [&](){return f.fresh;},[&](){return f.ms;},false);};
+    if(run()!=R::Success||f.text!=L"test привет "||f.range.puts!=1||
+       f.caret.property(L"Start").number!=12||!f.clean())return false;}
+ {NativeTransactionFixture f;f.text=L"test превет ";f.font.property(L"Bold").number=9999999;
+    if(word_native_transaction(&f.win,f.hwnd,&f.doc,12,L"превет ",L"привет ",
+      [&](){return f.fresh;},[&](){return f.ms;},false)!=R::Font||
+      f.text!=L"test превет "||f.range.puts||!f.clean())return false;}
  {NativeTransactionFixture f;f.doc.property(L"ReadOnly").number=-1;if(!f.refused(f.run(),R::Metadata))return false;}
  {NativeTransactionFixture f;if(!f.refused(f.run(12,&f.foreignDoc),R::Identity))return false;}
  {NativeTransactionFixture f;if(f.run(11)!=R::SuccessBoundary||f.range.puts!=1||

@@ -630,11 +630,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(word_chain_doc.Get()==expectedDoc.Get())word_chain.verify_observed_space(expectedPos);
      auto* dictionary=personal.refresh();
      if(!dictionary){word_stage(WordStage::WordAsyncRuleDenied);return S_FALSE;}
-     const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
-     if(!corrected.layout_changed||!cybtype::word_native_pair(before,corrected.text)||
+     const auto corrected=cybtype::correct_word_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
+     if(!cybtype::word_native_pair(before,corrected.text,corrected.layout_changed)||
         !cybtype::plain_word(std::wstring_view(corrected.text).substr(0,count))){word_stage(WordStage::WordAsyncRuleDenied);return S_FALSE;}
      word_stage(WordStage::WordAsyncCandidate);
-     if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text](){
+     if(!word_commit_idle.post(module,[this,seq,focus,root,deadline,context,expectedDoc,expectedPos,before,after=corrected.text,layout=corrected.layout_changed](){
        ComPtr<ITfTextInputProcessorEx> alive(static_cast<ITfTextInputProcessorEx*>(this));
        const auto current=[&](){
          if(word_generation!=seq||GetTickCount64()>deadline){word_stage(WordStage::WordNativeGeneration);return false;}
@@ -646,7 +646,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
          return true;
        };
        using R=cybtype::WordNativeResult;
-       auto result=current()?cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current):R::Precondition;
+       auto result=current()?cybtype::word_native_replace(focus,root,expectedDoc.Get(),expectedPos,before,after,current,layout):R::Precondition;
        if(result==R::Success||result==R::SuccessBoundary){
          if(result==R::SuccessBoundary){
            word_stage(WordStage::WordNativeBoundaryResolved);
@@ -660,7 +660,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
               GetForegroundWindow()==root&&expectedPos>=0&&expectedPos<2147483647L)
              word_chain.reconcile_space(expectedPos,expectedPos+1);
          }
-         word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Layout);
+         word_stage(WordStage::Correction);cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);
        }else{
          word_stage(WordStage::WordNativeEditDenied);
          switch(result){

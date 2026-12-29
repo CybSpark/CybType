@@ -266,6 +266,27 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
+/// Word's native editing path has a stricter, equal-length single-token
+/// contract. It admits dictionary layout, spelling, ё, and capitalization
+/// repairs, but never expands shortcuts or rewrites neighboring text.
+pub fn correct_word_boundary(input: &str, mode: Mode, personal: &Personal) -> Correction {
+    let unchanged = || Correction { text: input.to_owned(), layout_changed: false };
+    let Some(word) = input.strip_suffix(' ') else { return unchanged() };
+    if !(2..=40).contains(&word.encode_utf16().count()) || !plain_word(word) {
+        return unchanged();
+    }
+    let folded = fold(word);
+    if personal.shortcuts.iter().any(|(key,_)| key==&folded) { return unchanged(); }
+    let corrected = correct_boundary(input,mode,personal);
+    let Some(after) = corrected.text.strip_suffix(' ') else { return unchanged() };
+    if corrected.text.encode_utf16().count()!=input.encode_utf16().count()
+        || !plain_word(after) || corrected.text==input {
+        return unchanged();
+    }
+    let crossed = word.chars().next().map(alphabet)!=after.chars().next().map(alphabet);
+    if crossed!=corrected.layout_changed { return unchanged(); }
+    corrected
+}
 /// Conservative local prefix suggestions only. The caller must display a
 /// suggestion and require an explicit acceptance; this never edits text.
 pub fn suggest(prefix: &str, personal: &Personal) -> Vec<String> {
@@ -299,11 +320,11 @@ pub unsafe extern "C" fn cybtype_correct_utf16(
     flags: *mut u32,
 ) -> i32 {
     // SAFETY: this wrapper passes the caller's validated ABI buffers through.
-    unsafe { correct_ffi(input,input_len,output,output_capacity,mode,flags,&Personal::default()) }
+    unsafe { correct_ffi(input,input_len,output,output_capacity,mode,flags,&Personal::default(),false) }
 }
 unsafe fn correct_ffi(
     input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
-    flags:*mut u32,personal:&Personal,
+    flags:*mut u32,personal:&Personal,word_only:bool,
 )->i32 {
     if input.is_null() || output.is_null() || flags.is_null()
         || input_len as usize > MAX_OWNED_UTF16
@@ -319,7 +340,7 @@ unsafe fn correct_ffi(
         // SAFETY: caller provides readable aligned input per ABI contract.
         let source = unsafe { std::slice::from_raw_parts(input,input_len as usize) };
         let text = String::from_utf16(source).ok()?;
-        let corrected = correct_boundary(&text,mode,personal);
+        let corrected = if word_only { correct_word_boundary(&text,mode,personal) } else { correct_boundary(&text,mode,personal) };
         let changed = corrected.text != text;
         let mut units = [0u16; MAX_OWNED_UTF16];
         let mut n = 0usize;
@@ -383,7 +404,19 @@ pub unsafe extern "C" fn cybtype_correct_personal_utf16(
     let empty=Personal::default();
     // SAFETY: caller guarantees the opaque handle is valid for this call.
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
-    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p)}
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,false)}
+}
+/// Equal-length, one-word repair for the guarded Word adapter only.
+/// # Safety
+/// Same buffer and immutable dictionary contract as cybtype_correct_personal_utf16.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_correct_word_utf16(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
+    flags:*mut u32,personal:*const Personal,
+)->i32 {
+    let empty=Personal::default();
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,true)}
 }
 /// Returns the first displayable prefix completion, zero if none, -1 on
 /// invalid input. No completion is applied here.
@@ -443,6 +476,36 @@ mod tests {
         assert!(!smart("спосибо ").layout_changed);
         let oversized = format!("{} ","a".repeat(81));
         assert_eq!(smart(&oversized).text,oversized);
+    }
+    #[test]
+    fn word_equal_length_policy() {
+        let p=Personal::default();
+        for mode in [Mode::Smart,Mode::Lite] {
+            for (raw,expected,layout) in [
+                ("ghbdtn ","привет ",true),("руддщ ","hello ",true),
+                ("превет ","привет ",false),("спосибо ","спасибо ",false),
+                ("teh ","the ",false),("recieve ","receive ",false),
+                ("зеленый ","зелёный ",false),("ПРивет ","Привет ",false),
+                ("москва ","Москва ",false),
+            ] {
+                let r=correct_word_boundary(raw,mode,&p);
+                assert_eq!(r.text,expected,"{raw}");
+                assert_eq!(r.layout_changed,layout,"{raw}");
+                assert_eq!(correct_word_boundary(raw,Mode::Off,&p).text,raw);
+            }
+            for raw in ["helllo ","здра вствуйте ","ихний ","компютер ",
+                        "ghbdtn42 ","ghbdtn@example.com ","GHBDTN ","ghбdtn ",
+                        " unknown ","word ","привет","привет  ","е "] {
+                assert_eq!(correct_word_boundary(raw,mode,&p).text,raw,"{raw}");
+            }
+        }
+        let mut p=Personal::default();
+        assert!(p.add_shortcut("teh","fox")); // even same-length shortcut is excluded
+        assert!(p.add_exception("привет"));
+        assert!(p.add_word("recieve"));
+        for raw in ["teh ","ghbdtn ","превет ","recieve "] {
+            assert_eq!(correct_word_boundary(raw,Mode::Smart,&p).text,raw);
+        }
     }
     #[test]
     fn modes_and_personal_rules() {
