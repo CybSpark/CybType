@@ -191,3 +191,17 @@ and Off do not parse those strings; a previously used Smart index can
 remain in memory. The actual TSV source files and rule decisions are
 unchanged. This is a startup/memory optimization, not a claim about
 end-to-end keyboard latency in every app.
+
+### 0.2.12 explicit accessible descriptions
+
+The same conservative, bounded field guard checks aria-description and
+explicit aria-describedby references, including ancestors and combined label/
+description phrases. Unknown or nested references, complex descriptor nodes
+and excessive aggregate text are refused. No arbitrary page-text search,
+neighboring control values, descriptor persistence or new permissions. A
+description that becomes sensitive disarms the current typing session.
+
+The pinned React 18.3.1 controlled textarea/input fixture verifies model
+parity, forced re-render, exact F8, external model-update refusal, sentence
+capitals, blur and sensitive relabel in hosted Chromium. This is not a test
+of the actual ChatGPT site or Desktop app.

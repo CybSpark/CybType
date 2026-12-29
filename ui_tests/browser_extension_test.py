@@ -59,6 +59,15 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <span id=captionAB1>Full</span><span id=captionAB2>name</span><textarea id=fieldAB aria-labelledby="captionAB1 captionAB2"></textarea>
 <label for=fieldAC>Date of</label><label for=fieldAC>birth</label><textarea id=fieldAC></textarea>
 <span id=captionAD1>Ordinary</span><span id=captionAD2>message</span><textarea id=fieldAD aria-labelledby="captionAD1 captionAD2"></textarea>
+<span id=helpAE>Patient record</span><textarea id=fieldAE aria-describedby=helpAE></textarea>
+<textarea id=fieldAF aria-description="Date of birth"></textarea>
+<span id=helpAG>name</span><label for=fieldAG>Full</label><textarea id=fieldAG aria-describedby=helpAG></textarea>
+<textarea id=fieldAH aria-describedby=missingHelp></textarea>
+<span id=helpAI>Notes<textarea id=otherHelpControl>Neighbor draft</textarea></span><textarea id=fieldAI aria-describedby=helpAI></textarea>
+<span id=helpAJ>Ordinary notes</span><textarea id=fieldAJ aria-describedby=helpAJ></textarea>
+<span id=helpAK>Clinical record</span><div aria-describedby=helpAK><textarea id=fieldAK></textarea></div>
+<span id=helpAL>Ordinary help</span><span id=helpAM aria-describedby=helpAL>Nested help</span><textarea id=fieldAL aria-describedby=helpAM></textarea>
+<textarea id=fieldAN aria-label="Ordinary note" aria-description="Free text"></textarea>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -440,6 +449,25 @@ def main():
                     type_text("ghbdtn ");expect_value("#fieldS","ghbdtn ")
                     page.locator("#captionS").evaluate("(e)=>e.textContent='Ordinary prose'")
                     print("LABEL GUARDS: explicit label and aria-labelledby, nested/wrapping labels, unknown/complex refs, relabel disarm, ordinary rearm; no neighboring values changed.")
+                    # Associated descriptions use the same bounded descriptor guard.
+                    for selector in ("#fieldAE","#fieldAF","#fieldAG","#fieldAH","#fieldAI","#fieldAK","#fieldAL"):
+                        page.locator(selector).click();action("!")
+                        type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
+                    expect_value("#otherHelpControl","Neighbor draft")
+                    for selector in ("#fieldAJ","#fieldAN"):
+                        prime(selector);type_text("ghbdtn ");expect_value(selector,"Привет ");off()
+                    prime("#fieldAJ");type_text("ghbdtn")
+                    page.locator("#helpAJ").evaluate("(e)=>e.textContent='Medical record'")
+                    type_text(" ");expect_value("#fieldAJ","ghbdtn ")
+                    page.locator("#helpAJ").evaluate("(e)=>e.textContent='Ordinary notes'")
+                    type_text("ghbdtn ");expect_value("#fieldAJ","ghbdtn ghbdtn ")
+                    prime("#fieldAJ");type_text("ghbdtn ");expect_value("#fieldAJ","Привет ");off()
+                    prime("#fieldAN");type_text("ghbdtn")
+                    page.locator("#fieldAN").evaluate("(e)=>e.setAttribute('aria-description','Patient record')")
+                    type_text(" ");expect_value("#fieldAN","ghbdtn ")
+                    page.locator("#fieldAN").evaluate("(e)=>e.setAttribute('aria-description','Free text')")
+                    prime("#fieldAN");type_text("ghbdtn ");expect_value("#fieldAN","Привет ");off()
+                    print("DESCRIPTION GUARDS: explicit description and describedby, aggregate label/description, nested/missing refusal, dynamic disarm, ordinary rearm; neighbor unchanged.")
                     # Explicit plaintext-only editing host; preserve its text-node identity.
                     plain=page.locator("#plain")
                     def plain_value(value):

@@ -6,7 +6,7 @@ Use only synthetic text in a disposable Windows/browser profile.
 | Path | Ordinary system RU/EN only? | Verified evidence and limitations |
 |---|---|---|
 | Offline `CybType.html` | Yes | Own editor and 12 typing lessons only; no OS layout switching. |
-| Chromium browser extension | Yes | Explicit toolbar activation in one selected ordinary field; local RU/EN repair, safe punctuation and undo. Real Chromium with local textarea, Quill 2.0.3 and ProseMirror 1.40.0 was verified; Trix and unsupported/sensitive fields pass through. Actual ChatGPT website and branded browser compatibility require separate test. |
+| Chromium browser extension | Yes | Explicit toolbar activation in one selected ordinary field; local RU/EN repair, safe punctuation and undo. Real Chromium with local textarea, Quill 2.0.3, ProseMirror 1.40.0 and React 18.3.1 controlled textarea/input model parity were verified; Trix and unsupported/sensitive fields pass through. Actual ChatGPT website and branded browser compatibility require separate test. |
 | Windows TSF developer installer | **No**: two additional CybType profiles | The service is registered as a separate Windows text service. It runs only with its selected profile and live panel consent. Existing/default RU/EN are not changed. Four entries may be visible; hiding the CybType profiles does not turn them into standard keyboards. |
 | Classic system Notepad | CybType profile | Actual hosted classic Notepad test: composition, F8/double Shift, pause, final commit on Enter. No automatic Space profile switch. Modern packaged Notepad not established. |
 | Explicit ordinary RichEdit | CybType profile | Actual hosted synthetic control: layout, first-word and observed sentence capitals, exact F8 and safe refusal. No arbitrary document range or unknown scope access. |
@@ -25,7 +25,10 @@ the Windows input language. The Office trial is not a replacement for a
 general-purpose system keyboard. There is intentionally no global keyboard
 hook, clipboard monitor or background text collection to bridge this gap.
 
-## Verified baseline references (preview, 29 December 2026)
+## Verified baseline references (preview, 29–30 December 2026)
+
+- [Native c013e60 synthetic UI and actual classic Notepad](https://github.com/CybSpark/CybType/actions/runs/52606081594) and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52606081583): exact candidate, isolated install/upgrade/uninstall and normal keyboard preservation; real Word unavailable in the runner.
+- [Browser aa9ea56](https://github.com/CybSpark/CybType/actions/runs/52613074898): pinned React controlled inputs with exact model parity, rerender/F8, external model-change refusal, sentence capitals, sensitive relabel; prior Quill/ProseMirror/Trix and privacy regressions pass. Actual ChatGPT site and Desktop remain unverified.
 
 - [Windows 3382c81 synthetic UI acceptance](https://github.com/CybSpark/CybType/actions/runs/52554988651):
   one-word and observed .!?+Space sentence starts, exact undo, ordinary

@@ -59,50 +59,53 @@
         continue;
       }
       if(!(node instanceof HTMLElement)||node.isContentEditable||node.hasAttribute('contenteditable')||
-         node.hasAttribute('aria-labelledby')||node.hasAttribute('data-sensitive')||
+         node.hasAttribute('aria-labelledby')||node.hasAttribute('aria-describedby')||node.hasAttribute('data-sensitive')||
          (node!==root&&!inlineLabelTags.has(node.tagName)))return null;
-      for(const attr of ['id','name','aria-label','title'])
+      for(const attr of ['id','name','aria-label','aria-description','title'])
         if(unsafeDescriptor(node.getAttribute(attr)||''))return null;
       if(node.tagName==='BR')descriptor+=' ';
       if(node.childNodes.length>budget||descriptor.length>512)return null;
       for(let i=node.childNodes.length-1;i>=0;i--)stack.push(node.childNodes[i]);
     }
     const normalized=descriptor.replace(/\s+/gu,' ').trim();
-    const explicit=root.getAttribute('aria-label')?.trim()||'';
-    const combined=[normalized,explicit].filter(Boolean).join(' ');
+    const combined=[normalized,root.getAttribute('aria-label')?.trim(),root.getAttribute('aria-description')?.trim()].filter(Boolean).join(' ');
     return combined&&!unsafeDescriptor(combined)?combined:null;
   }
   function ordinaryAccessibleLabels(el){
     try{
+      // Aggregate only explicit associated descriptors, with one shared
+      // bound. A sensitive phrase may be split across label and description.
+      let combined='';
+      function append(descriptor){
+        if(descriptor===null)return false;
+        if(!descriptor)return true;
+        combined+=(combined?' ':'')+descriptor;
+        return !unsafeDescriptor(combined);
+      }
       // The DOM labels collection resolves both for= and wrapping labels.
       if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement){
         const labels=el.labels;
         if(!labels||labels.length>8)return false;
-        let combined='';
-        for(const label of labels){
-          const descriptor=labelDescriptor(label,el);
-          if(descriptor===null)return false;
-          combined+=(combined?' ':'')+descriptor;
-          if(unsafeDescriptor(combined))return false;
-        }
+        for(const label of labels)
+          if(!append(labelDescriptor(label,el)))return false;
       }
-      // A labelled group/editor ancestor can also carry a sensitive descriptor.
-      // Bound the walk and the aggregate number of explicit references.
+      // Explicit accessible descriptions can be the only indication of a
+      // sensitive field. Only inspect the same bounded static descriptors,
+      // never arbitrary page text, nested references or other control values.
       let depth=0,refs=0;
       for(let node=el;node&&node!==document.body;node=node.parentElement){
         if(++depth>48)return false;
-        if(!node.hasAttribute('aria-labelledby'))continue;
-        const value=node.getAttribute('aria-labelledby');
-        if(!value||value.length>512)return false;
-        const ids=value.trim().split(/\s+/u);
-        if(!ids[0]||(refs+=ids.length)>8)return false;
-        let combined='';
-        for(const id of ids){
-          if(unsafeDescriptor(id))return false;
-          const descriptor=labelDescriptor(document.getElementById(id),el);
-          if(descriptor===null)return false;
-          combined+=(combined?' ':'')+descriptor;
-          if(unsafeDescriptor(combined))return false;
+        for(const name of ['aria-label','aria-description'])
+          if(!append(node.getAttribute(name)?.trim()||''))return false;
+        for(const name of ['aria-labelledby','aria-describedby']){
+          if(!node.hasAttribute(name))continue;
+          const value=node.getAttribute(name);
+          if(!value||value.length>512)return false;
+          const ids=value.trim().split(/\s+/u);
+          if(!ids[0]||(refs+=ids.length)>8)return false;
+          for(const id of ids){
+            if(unsafeDescriptor(id)||!append(labelDescriptor(document.getElementById(id),el)))return false;
+          }
         }
       }
       return true;
@@ -202,7 +205,7 @@
     // Inspect descriptors of the field and its containers, not neighboring values.
     for(let ancestor=el;ancestor&&ancestor!==document.body;ancestor=ancestor.parentElement){
       if(sensitiveAutocomplete(ancestor.getAttribute('autocomplete')||''))return false;
-      for(const attr of ['id','name','autocomplete','aria-label','placeholder','title']){
+      for(const attr of ['id','name','autocomplete','aria-label','aria-description','placeholder','title']){
         const descriptor=ancestor.getAttribute(attr)||'';
         if(unsafeDescriptor(descriptor))return false;
       }
