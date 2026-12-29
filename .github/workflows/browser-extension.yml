@@ -9,6 +9,14 @@ on:
       - 'data/**'
       - 'ui_tests/browser_extension_test.py'
       - 'ui_tests/fetch_pm_fixture.py'
+      - 'CybType.html'
+      - 'web/index.html'
+      - 'web/style.css'
+      - 'web/app.js'
+      - 'web/trainer.js'
+      - 'docs/STANDARD-LAYOUTS.md'
+      - 'tools/build_standard_bundle.py'
+      - 'build_offline.py'
       - '.github/workflows/browser-extension.yml'
   workflow_dispatch:
 permissions:
@@ -69,6 +77,20 @@ jobs:
           python browser-extension/build.py package/CybType-Browser-preview > package/SHA256SUMS.txt
           (cd package && sha256sum -c SHA256SUMS.txt)
           printf 'source_commit=%s\nrun_id=%s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" > package/BUILD-ENVIRONMENT.txt
+      - name: Verify ordinary-layout offline editor and build no-install bundle
+        run: |
+          python build_offline.py
+          git diff --exit-code -- CybType.html
+          python ui_tests/browser_test.py
+          python tools/build_standard_bundle.py package/CybType-Browser-preview package/CybType-Standard-RU-EN.zip --commit "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" > package/STANDARD-SHA256.txt
+          (cd package && sha256sum -c STANDARD-SHA256.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-Standard-RU-EN-Preview
+          path: |
+            package/CybType-Standard-RU-EN.zip
+            package/STANDARD-SHA256.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: CybType-Browser-Preview
