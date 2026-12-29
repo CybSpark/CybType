@@ -82,6 +82,15 @@ struct Counters{
  ~Counters(){if(data)UnmapViewOfFile(data);}
  LONG value(Counter c)const{return data?InterlockedCompareExchange(data+c,0,0):0;}
 };
+bool step(const char* label,HRESULT hr){
+ if(FAILED(hr)){std::cerr<<"WEBVIEW2_STAGE_FAILURE "<<label<<" HRESULT=0x"<<std::hex<<static_cast<unsigned long>(hr)<<std::dec<<std::endl;return false;}
+ return true;
+}
+bool local_fixture_uri(LPCWSTR uri){
+ if(!uri)return false;
+ const std::wstring_view value(uri);
+ return value==L"about:blank"||value.rfind(L"data:text/html",0)==0;
+}
 struct Result{bool done=false;HRESULT hr=E_PENDING;std::wstring value;};
 struct Host{
  HINSTANCE hinst=GetModuleHandleW(nullptr);HWND window=nullptr,bootstrap=nullptr;ATOM cls=0;HMODULE rich=nullptr;
@@ -132,39 +141,46 @@ struct Host{
      if(FAILED(creation))created=true;
      return S_OK;
     }).Get());
-  if(FAILED(creation)||!await_for([&]{return created;},30000)||FAILED(creation)||!view||!browserPid)return false;
+  if(!step("environment_request",creation))return false;
+  if(!await_for([&]{return created;},30000)){std::cerr<<"WEBVIEW2_STAGE_TIMEOUT environment_controller"<<std::endl;return false;}
+  if(!step("environment_controller",creation)||!view||!browserPid){std::cerr<<"WEBVIEW2_STAGE_NO_VIEW_OR_PID"<<std::endl;return false;}
+  std::cout<<"WEBVIEW2_ENV_CONTROLLER_READY"<<std::endl;
   ShowWindow(bootstrap,SW_HIDE);
   ComPtr<ICoreWebView2Settings> settings;
-  if(FAILED(view->get_Settings(settings.GetAddressOf()))||!settings||
-     FAILED(settings->put_AreDevToolsEnabled(FALSE))||FAILED(settings->put_IsWebMessageEnabled(FALSE))||
-     FAILED(settings->put_AreHostObjectsAllowed(FALSE))||FAILED(settings->put_AreDefaultContextMenusEnabled(FALSE)))return false;
+  if(!step("settings",view->get_Settings(settings.GetAddressOf()))||!settings||
+     !step("devtools_off",settings->put_AreDevToolsEnabled(FALSE))||!step("webmessage_off",settings->put_IsWebMessageEnabled(FALSE))||
+     !step("hostobjects_off",settings->put_AreHostObjectsAllowed(FALSE))||!step("contextmenus_off",settings->put_AreDefaultContextMenusEnabled(FALSE)))return false;
   EventRegistrationToken token{};
-  if(FAILED(view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
+  if(!step("navigation_guard",view->add_NavigationStarting(Callback<ICoreWebView2NavigationStartingEventHandler>(
     [](ICoreWebView2*,ICoreWebView2NavigationStartingEventArgs* args)->HRESULT{
      LPWSTR uri=nullptr;HRESULT h=args->get_Uri(&uri);
-     bool allowed=SUCCEEDED(h)&&uri&&wcscmp(uri,L"about:blank")==0;
+     bool allowed=SUCCEEDED(h)&&local_fixture_uri(uri);
+     if(!allowed)std::cerr<<"WEBVIEW2_NONLOCAL_NAV_BLOCKED"<<std::endl;
      if(uri)CoTaskMemFree(uri);
      return allowed?S_OK:args->put_Cancel(TRUE);
     }).Get(),&token)))return false;
-  if(FAILED(view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
+  if(!step("newwindow_guard",view->add_NewWindowRequested(Callback<ICoreWebView2NewWindowRequestedEventHandler>(
      [](ICoreWebView2*,ICoreWebView2NewWindowRequestedEventArgs* a)->HRESULT{return a->put_Handled(TRUE);}).Get(),&token)))return false;
-  if(FAILED(view->AddWebResourceRequestedFilter(L"*",COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)))return false;
-  if(FAILED(view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
+  if(!step("resource_filter",view->AddWebResourceRequestedFilter(L"*",COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)))return false;
+  if(!step("resource_guard",view->add_WebResourceRequested(Callback<ICoreWebView2WebResourceRequestedEventHandler>(
     [this](ICoreWebView2*,ICoreWebView2WebResourceRequestedEventArgs* a)->HRESULT{
      ComPtr<ICoreWebView2WebResourceRequest> req;LPWSTR uri=nullptr;
-     bool local=SUCCEEDED(a->get_Request(req.GetAddressOf()))&&req&&SUCCEEDED(req->get_Uri(&uri))&&uri&&wcscmp(uri,L"about:blank")==0;
+     bool local=SUCCEEDED(a->get_Request(req.GetAddressOf()))&&req&&SUCCEEDED(req->get_Uri(&uri))&&local_fixture_uri(uri);
      if(uri)CoTaskMemFree(uri);
      if(local)return S_OK;
      ComPtr<ICoreWebView2WebResourceResponse> response;
      HRESULT hr=env->CreateWebResourceResponse(nullptr,403,L"Blocked",L"Content-Type: text/plain",response.GetAddressOf());
      return SUCCEEDED(hr)&&response?a->put_Response(response.Get()):E_FAIL;
     }).Get(),&token)))return false;
-  if(FAILED(view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
+  if(!step("navigation_completed_handler",view->add_NavigationCompleted(Callback<ICoreWebView2NavigationCompletedEventHandler>(
     [this](ICoreWebView2*,ICoreWebView2NavigationCompletedEventArgs* a)->HRESULT{
       BOOL ok=FALSE;navOk=SUCCEEDED(a->get_IsSuccess(&ok))&&ok;navigated=true;return S_OK;
     }).Get(),&token)))return false;
   const wchar_t* html=LR"HTML(<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><title>CybType CI WebView2 Fixture</title><style>body{font:18px system-ui;padding:20px}label{display:block;margin:10px}textarea,input{font:18px system-ui;width:340px}</style><h1>Synthetic local typing test</h1><label>Ordinary<textarea id="ordinary" inputmode="text" spellcheck="false"></textarea></label><label>Dummy password<input id="password" type="password" autocomplete="new-password"></label><label>Email<input id="email" type="email" inputmode="email" autocomplete="off"></label><label>URL<input id="url" type="url" inputmode="url" autocomplete="off"></label></body>)HTML";
-  return SUCCEEDED(view->NavigateToString(html))&&await_for([&]{return navigated;},15000)&&navOk;
+  if(!step("navigate_fixture",view->NavigateToString(html)))return false;
+  if(!await_for([&]{return navigated;},15000)){std::cerr<<"WEBVIEW2_STAGE_TIMEOUT navigation"<<std::endl;return false;}
+  std::cout<<(navOk?"WEBVIEW2_LOCAL_NAV_READY":"WEBVIEW2_LOCAL_NAV_FAILED")<<std::endl;
+  return navOk;
  }
  bool literal_script(const std::wstring& script){
   auto r=std::make_shared<Result>();
