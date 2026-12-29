@@ -21,7 +21,9 @@ jobs:
           - os: ubuntu-22.04-arm
             name: CybType-Portable-Linux-arm64
             arch: aarch64
-          - os: macos-15
+          # macos-15 ARM did not start in the earlier matrix; use the
+          # actual available hosted ARM image and record its precise OS.
+          - os: macos-latest
             name: CybType-Portable-macOS-arm64
             arch: arm64
           - os: macos-15-intel
