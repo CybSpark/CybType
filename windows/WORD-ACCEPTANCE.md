@@ -648,3 +648,38 @@ automatic language-profile change in Word, grammar/punctuation in Word
 and high-load input remain unverified or unsupported. Retain the opt-in
 preview and conservative refusal; avoid repeated installations simply to
 chase the unpaced stress case.
+
+
+## Actual Word x86 equal-length spelling acceptance — 2026-12-29
+
+Exact runtime `6874660162f23bccc85e165cb07c57b32e4f7034`, installer
+`52521365065-1-1` (EXE SHA256
+`d253f2c5f39390ed58d44d1136fd17d8e75172a8e1322ecb4a1f586f70e87130`).
+Tests 52521365006, synthetic TSF UI 52521364943, browser pass-through
+52521364942 and dual-architecture installer 52521365065 passed. The old
+panel was closed and the update installed without reboot on the authorized
+Windows test PC. Actual local Word x86, synthetic `01-ordinary.docx`, Word
+preview enabled, physical keys with 140 ms additional delay per key.
+
+| Input | Result | CybType diagnostic |
+| --- | --- | --- |
+| ghbdtn | Привет | Correction |
+| превет | привет | Correction |
+| зеленый | зелёный | Correction |
+| спосибо | спасибо | Correction |
+| руддщ | hello | Correction |
+| москва | Москва | Correction |
+| recieve | receive | Rule denied; likely native Office AutoCorrect, not counted |
+| keybaord | keyboard | Rule denied; likely native Office AutoCorrect, not counted |
+
+Ctrl+Z restored `руддщ` from the last layout repair. The exact six
+confirmed CybType corrections include both layout directions, two same-language
+spelling repairs, ё and name capitalization. The English spelling outcomes
+are not credited to CybType because the fresh dictionary decision was denied.
+No protected-document test in this run; prior evidence applies only to its
+identified runtimes. Closed without saving, original synthetic document SHA256
+`2ccd0d1f5a584bc14d54ddc35e652ca83be9610a2a133bcc45b7aa748e72d2b7`
+unchanged, Word closed, diagnostics closed, helper paused and Word/System modes
+off. No Office AutoCorrect changes or standard keyboard configuration changes.
+This still requires an active CybType keyboard profile; ordinary-layout Office
+trial is a separate prototype and remains unverified in a real Office profile.
