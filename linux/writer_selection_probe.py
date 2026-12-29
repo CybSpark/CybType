@@ -67,9 +67,22 @@ class ExactCore:
         return value
 
 
+def plain_document_metadata(doc):
+    # Conservative document-level refusal: metadata presence only, never
+    # enumerate/read other ranges, field contents, sections or table cells.
+    try:
+        for collection in (doc.getTextSections(), doc.getTextTables(),
+                           doc.getTextFields(), doc.getTextFrames()):
+            if collection is None or collection.hasElements():
+                return False
+    except Exception:
+        return False
+    return True
+
+
 def selected_range(doc, controller, desktop):
     if (desktop.getCurrentComponent() != doc or doc.getURL() != "" or
-        doc.isReadonly() or controller.getModel() != doc):
+        doc.isReadonly() or controller.getModel() != doc or not plain_document_metadata(doc)):
         return None
     # Nothing reads the rest of the document. The actual selection must be
     # one exact range in the same main body and agree with the view cursor.
@@ -219,4 +232,51 @@ def run_selection_fixture(doc, controller, desktop):
     if body.getString() != "before ghbdtn after" or link.HyperLinkURL != "https://example.invalid/":
         raise RuntimeError("HYPERLINK_SELECTION_MODEL_CHANGED")
     stage("SELECTION_HYPERLINK_LITERAL")
+
+    # Separate actual Writer object fixtures. Refuse on metadata presence
+    # before reading even the selected text. Do not query their contents.
+    set_fixture("ghbdtn")
+    body = doc.getText()
+    append = body.createTextCursor()
+    append.gotoEnd(False)
+    field = doc.createInstance("com.sun.star.text.TextField.PageNumber")
+    body.insertTextContent(append, field, False)
+    before = body.getString()  # our synthetic fixture only
+    if not doc.getTextFields().hasElements() or plain_document_metadata(doc):
+        raise RuntimeError("FIELD_METADATA_NOT_OBSERVED")
+    if try_explicit_selection(doc, controller, desktop, core) or body.getString() != before:
+        raise RuntimeError("FIELD_DOCUMENT_CHANGED")
+    stage("SELECTION_FIELD_DOCUMENT_REFUSED")
+    body.removeTextContent(field)
+
+    set_fixture("ghbdtn")
+    append = body.createTextCursor()
+    append.gotoEnd(False)
+    table = doc.createInstance("com.sun.star.text.TextTable")
+    table.initialize(1, 1)
+    body.insertTextContent(append, table, False)
+    cell = table.getCellByName("A1")
+    cell.setString("ghbdtn")
+    before = body.getString()
+    if not doc.getTextTables().hasElements() or plain_document_metadata(doc):
+        raise RuntimeError("TABLE_METADATA_NOT_OBSERVED")
+    if try_explicit_selection(doc, controller, desktop, core) or body.getString() != before or cell.getString() != "ghbdtn":
+        raise RuntimeError("TABLE_DOCUMENT_CHANGED")
+    stage("SELECTION_TABLE_DOCUMENT_REFUSED")
+    body.removeTextContent(table)
+
+    set_fixture("ghbdtn")
+    target = body.createTextCursor()
+    target.gotoStart(False)
+    target.goRight(len("before "), False)
+    target.goRight(6, True)
+    section = doc.createInstance("com.sun.star.text.TextSection")
+    body.insertTextContent(target, section, True)
+    section.IsProtected = True
+    before = body.getString()
+    if not doc.getTextSections().hasElements() or not section.IsProtected or plain_document_metadata(doc):
+        raise RuntimeError("PROTECTED_SECTION_METADATA_NOT_OBSERVED")
+    if try_explicit_selection(doc, controller, desktop, core) or body.getString() != before or not section.IsProtected:
+        raise RuntimeError("PROTECTED_SECTION_DOCUMENT_CHANGED")
+    stage("SELECTION_PROTECTED_SECTION_DOCUMENT_REFUSED")
     stage("WRITER_EXPLICIT_SELECTION_FIXTURE_COMPLETE")
