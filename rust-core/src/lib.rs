@@ -124,6 +124,15 @@ fn upper(c: char) -> char {
 fn fold(s: &str) -> String {
     s.chars().map(lower).collect()
 }
+// The owned-input hot path normally receives lowercase letters. Keep a
+// borrowed view in that case, preserving exactly the same RU/EN folding.
+fn fold_view(s: &str) -> std::borrow::Cow<'_,str> {
+    if s.chars().all(|c| lower(c)==c) {
+        std::borrow::Cow::Borrowed(s)
+    } else {
+        std::borrow::Cow::Owned(fold(s))
+    }
+}
 fn alphabet(c: char) -> u8 {
     match lower(c) {
         'a'..='z' => 1,
@@ -239,7 +248,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if !plain_word(b) || (!a.is_empty() && !plain_word(a)) {
         return unchanged();
     }
-    let (p,w) = (fold(a),fold(b));
+    let (p,w) = (fold_view(a),fold_view(b));
     if personal.locked(&w) {
         return unchanged();
     }
@@ -263,10 +272,11 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     let mut next = b.to_owned();
     let mut layout = false;
     // Independently measured ambiguous source forms must remain literal.
-    let source_veto=matches!(w.as_str(),"рук"|"tot"|"nen");
-    if !source_veto && !is_known(&w,personal) && w.chars().count() >= 3 {
+    let source_veto=matches!(w.as_ref(),"рук"|"tot"|"nen");
+    let source_known = is_known(&w,personal);
+    if !source_veto && !source_known && w.chars().count() >= 3 {
         if let Some(conv) = convert(b,w.chars().next().map_or(0,alphabet)) {
-            let f = fold(&conv);
+            let f = fold_view(&conv);
             if plain_word(&conv) && is_known(&f,personal) && !personal.has_exception(&f) {
                 next = conv;
                 layout = true;
@@ -287,7 +297,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     }
     // Independent frequency pairs are an optional conservative Smart-mode
     // tail: they never supersede an exact existing rule or direct raw typo.
-    if mode==Mode::Smart&&!source_veto&&!layout&&!is_known(&w,personal)&&find(TYPO,&w).is_none(){
+    if mode==Mode::Smart&&!source_veto&&!layout&&!source_known&&find(TYPO,&w).is_none(){
         if let Some(t)=frequency_layout(&w){
             if plain_word(t)&&t.chars().next().map(alphabet)!=w.chars().next().map(alphabet)
                 && find(TYPO,t).is_none()&&!personal.has_exception(t){
@@ -295,32 +305,36 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
             }
         }
     }
-    let w = fold(&next);
+    let w = fold_view(&next);
     if let Some(t) = find(TYPO,&w) {
         if !personal.locked(&w) && !personal.has_exception(t) { next = case_like(&next,t); }
-    } else if mode==Mode::Smart&&!layout&&!source_veto&&!is_known(&w,personal)&&!frequency_target(&w) {
+    } else if mode==Mode::Smart&&!layout&&!source_veto&&!is_known(&w,personal) {
         // Only a unique adjacent-swap candidate prevalidated against the
         // full independent same-language corpus and our curated dictionary.
         if let Some(t)=frequency_transposition(&w){
-            if contains(KNOWN,t)&&!personal.has_exception(t)&&!personal.locked(&w)
+            if !frequency_target(&w)&&contains(KNOWN,t)&&!personal.has_exception(t)&&!personal.locked(&w)
                 && t.chars().next().map(alphabet)==w.chars().next().map(alphabet) {
                 next=case_like(&next,t);
             }
         }
     }
-    let w = fold(&next);
+    let w = fold_view(&next);
     if mode == Mode::Smart && !personal.locked(&w) {
-        if let Some(g) = find(GRAMMAR,&format!("{p} {w}")) {
-            if !personal.locked(&p) && !personal.has_exception(g) { next = case_like(&next,g); }
+        let their = w == "ихний";
+        if !a.is_empty() {
+            if let Some(g) = find(GRAMMAR,&format!("{p} {w}")) {
+                if !personal.locked(&p) && !personal.has_exception(g) { next = case_like(&next,g); }
+            }
         }
-        if w == "ихний" && !personal.has_exception("их") {
+        if their && !personal.has_exception("их") {
             next = case_like(&next,"их");
         }
     }
-    if let Some(y) = find(YO,&fold(&next)) {
-        if !personal.locked(&fold(&next)) && !personal.has_exception(y) { next = case_like(&next,y); }
+    let y_fold = fold_view(&next);
+    if let Some(y) = find(YO,&y_fold) {
+        if !personal.locked(&y_fold) && !personal.has_exception(y) { next = case_like(&next,y); }
     }
-    let f = fold(&next);
+    let f = fold_view(&next);
     let mut chars = next.chars();
     let awkward = match (chars.next(),chars.next(),chars.next()) {
         (Some(a),Some(b),Some(c)) => upper(a)==a && upper(b)==b && lower(c)==c && chars.all(|ch| lower(ch)==ch) && is_known(&f,personal),
@@ -329,7 +343,8 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if !personal.locked(&f) && (contains(NAMES,&f) || awkward) {
         next = capitalize(&f);
     }
-    let sep = if mode == Mode::Smart && !personal.locked(&p) && !personal.locked(&fold(&next)) && comma(&p,&fold(&next)) { ", " } else { " " };
+    let final_fold = fold_view(&next);
+    let sep = if mode == Mode::Smart && !personal.locked(&p) && !personal.locked(&final_fold) && comma(&p,&final_fold) { ", " } else { " " };
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
