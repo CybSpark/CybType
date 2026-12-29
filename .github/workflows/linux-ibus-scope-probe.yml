@@ -1,0 +1,30 @@
+name: Linux IBus scope-only prototype
+on:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'linux/**'
+      - '.github/workflows/linux-ibus-scope-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install system IBus test dependencies on disposable runner
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libibus-1.0-dev ibus xvfb xauth dbus-x11
+      - name: Run private Xvfb and D-Bus scope-only fixture
+        run: xvfb-run -a dbus-run-session -- bash linux/run_ibus_probe.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CybType-IBus-Scope-Probe
+          path: ibus-probe-results/
+          if-no-files-found: warn
