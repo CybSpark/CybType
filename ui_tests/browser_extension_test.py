@@ -35,6 +35,14 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <form><input autocomplete="section-pay billing cc-csc"><textarea id=fieldD></textarea></form>
 <form id=fExternal><textarea id=fieldE></textarea></form><input form=fExternal autocomplete="section-pay cc-exp">
 <form id=fNamed><input name=elements autocomplete="section-auth one-time-code"><textarea id=fieldF></textarea></form>
+<textarea id=fieldG inputmode=numeric></textarea>
+<textarea id=fieldH autocomplete="shipping street-address"></textarea>
+<textarea id=fieldI aria-label="&#1060;&#1048;&#1054;"></textarea>
+<textarea id=fieldJ aria-label="&#1057;&#1053;&#1048;&#1051;&#1057;"></textarea>
+<textarea id=fieldK aria-label="&#1048;&#1053;&#1053;"></textarea>
+<textarea id=fieldL name=patient_note></textarea>
+<div contenteditable=plaintext-only id=fieldM aria-label="Clinical record" style="min-height:40px"></div>
+<form><input autocomplete="email"><textarea id=fieldN></textarea></form>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -339,6 +347,18 @@ def main():
                     prime();page.locator("#main").evaluate("(e)=>e.setAttribute('autocomplete','SECTION-AUTH ONE-TIME-CODE')")
                     type_text("ghbdtn ");expect_value("#main","ghbdtn ")
                     page.locator("#main").evaluate("(e)=>e.removeAttribute('autocomplete')")
+                    # Explicit PII/autofill/medical descriptors are refused for
+                    # multiline and plaintext surfaces, not just single-line inputs.
+                    for selector in ("#fieldG","#fieldH","#fieldI","#fieldJ","#fieldK","#fieldL","#fieldN"):
+                        page.locator(selector).click();action("!")
+                        type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
+                    page.locator("#fieldM").click();action("!")
+                    type_text("ghbdtn ");expect(page.locator("#fieldM")).to_have_text("ghbdtn")
+                    prime();page.locator("#main").evaluate("(e)=>e.setAttribute('aria-label','Patient record')")
+                    type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    page.locator("#main").evaluate("(e)=>e.setAttribute('aria-label','Ordinary prose')")
+                    prime();type_text("ghbdtn ");expect_value("#main","Привет ");off()
+                    print("SENSITIVE DESCRIPTORS: explicit personal/medical/autofill, multiline numeric, dynamic refusal; ordinary prose still works.")
                     # Explicit plaintext-only editing host; preserve its text-node identity.
                     plain=page.locator("#plain")
                     def plain_value(value):

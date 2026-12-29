@@ -17,19 +17,23 @@ async function action(tab) {
   const tabId=tab.id;
   try {
     const target={tabId,frameIds:[0]};
-    await chrome.scripting.executeScript({target,files:['frequency-data.js','engine.js','settings.js','content.js']});
-    // A settings failure must never block the user's explicit Stop action.
-    let config={mode:'off',exceptions:[],words:[]};
+    // Restrict local preference access before injecting into the selected
+    // isolated world. A failed restriction never creates a new content
+    // listener; an already-running session can still receive explicit Stop.
+    let restricted=false,config={mode:'off',exceptions:[],words:[]};
     try{
       await chrome.storage.local.setAccessLevel({accessLevel:'TRUSTED_CONTEXTS'});
+      restricted=true;
       const stored=await chrome.storage.local.get('preferences');
       config=CybTypePreferences.normalize(stored.preferences)??config;
-    }catch{/* refuse new activation, but toggle below can always stop */}
+    }catch{/* new activation denied; existing toggle may stop */}
+    if(restricted&&config.mode!=='off')
+      await chrome.scripting.executeScript({target,files:['frequency-data.js','engine.js','settings.js','content.js']});
 
     const results=await chrome.scripting.executeScript({target,
       func:preferences=>globalThis.CybTypeBrowserPreview?.toggle(preferences),args:[config]});
     const result=results.length===1 ? results[0].result : null;
-    const state=config.mode==='off'&&['off','paused'].includes(result)?'paused':result;
+    const state=config.mode==='off'&&(result==null||['off','paused'].includes(result))?'paused':result;
     await badge(tabId,['on','off','paused'].includes(state)?state:'denied');
   } catch { try { await badge(tabId,'denied'); } catch {} }
 }

@@ -22,8 +22,17 @@
   const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|one[\s_-]*time[\s_-]*code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
   // HTML autocomplete is a case-insensitive list of space-delimited tokens,
   // not a single field type; section/billing prefixes are routine.
+  const personalAutocomplete=new Set(['username','name','given-name','additional-name','family-name',
+    'nickname','email','impp','sex','bday','street-address','postal-code','country','country-name']);
   const sensitiveAutocomplete=value=>value.length>512||value.toLowerCase().trim().split(/\s+/u).some(t=>
-    t==='one-time-code'||t==='current-password'||t==='new-password'||t.startsWith('cc-')||t.startsWith('transaction-'));
+    t==='one-time-code'||t==='current-password'||t==='new-password'||t.startsWith('cc-')||
+    t.startsWith('transaction-')||personalAutocomplete.has(t)||t==='tel'||t.startsWith('tel-')||
+    t.startsWith('address-')||t.startsWith('bday-')||t.startsWith('honorific-'));
+  // Identifier and medical-record descriptors apply to every eligible text
+  // surface, including textarea and contenteditable. Check attributes only:
+  // do not search page text, neighboring input values or existing documents.
+  const personalDescriptor=/(?:patient|medical[\s_-]*(?:record|note)|clinical[\s_-]*(?:record|note)|user[\s_-]*name|login|account[\s_-]*number|e[\s_-]*mail|phone|mobile|address|iban|passport|birth[\s_-]*date|пациент|медицинск[а-яё]*[\s_-]*(?:карт|запис)|клиническ[а-яё]*[\s_-]*запис|логин|почт[а-яё]*|телефон|адрес|паспорт|дата[\s_-]*рожд)/iu;
+  const personalIdentifier=/(?:^|[\s_:.\/-])(?:фио|инн|снилс|ssn|tin|dob)(?=$|[\s_:.\/-])/iu;
   function sensitiveForm(form){
     if(!form)return false;
     if(!(form instanceof HTMLFormElement))return true;
@@ -112,13 +121,16 @@
        el.getClientRects().length===0||
        window!==window.top||!/^https?:$/.test(location.protocol)) return false;
     const style=getComputedStyle(el);
-    if(style.visibility!=='visible'||style.display==='none'||
+    const inputMode=(el.getAttribute('inputmode')||'').trim().toLowerCase();
+    if(!['','text','search'].includes(inputMode)||style.visibility!=='visible'||style.display==='none'||
        style.webkitTextSecurity&&style.webkitTextSecurity!=='none')return false;
     // Inspect descriptors of the field and its containers, not neighboring values.
     for(let ancestor=el;ancestor&&ancestor!==document.body;ancestor=ancestor.parentElement){
       if(sensitiveAutocomplete(ancestor.getAttribute('autocomplete')||''))return false;
-      for(const attr of ['id','name','autocomplete','aria-label','placeholder'])
-        if(sensitive.test(ancestor.getAttribute(attr)||''))return false;
+      for(const attr of ['id','name','autocomplete','aria-label','placeholder','title']){
+        const descriptor=ancestor.getAttribute(attr)||'';
+        if(sensitive.test(descriptor)||personalDescriptor.test(descriptor)||personalIdentifier.test(descriptor))return false;
+      }
     }
     if(sensitiveForm(el.form||el.closest('form')))return false;
     return true;

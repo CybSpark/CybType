@@ -126,3 +126,15 @@ Smart adds 250 authored exact two-word comma contexts, such as
 does not infer arbitrary grammar or insert a comma in `потому что`,
 `так как`, `знаю как`, or a technical line. Existing owned-range,
 per-rule, personal exception and exact undo guards still apply.
+
+### 0.2.6 explicit sensitive descriptors
+
+All supported surfaces now refuse numeric/contact input modes, standard
+personal-address/contact/name/birth autofill tokens, and explicit personal
+identifier or patient/clinical-record descriptors (including Russian
+ФИО, СНИЛС, ИНН). A descriptor becoming sensitive during an armed session
+ends it; no page content or neighboring field values are searched.
+The extension restricts preference access before injecting into a field;
+failure cannot create new input listeners. Existing explicit Stop remains
+available. These are conservative descriptor guards, not a guarantee of
+identifying confidential text in an unlabeled ordinary field.
