@@ -72,3 +72,19 @@ controlled textarea/input passed model parity, first/sentence capitals, exact
 undo after rerender and refusal after an external model update or sensitive
 relabel in [hosted Chromium](https://github.com/CybSpark/CybType/actions/runs/52613074898).
 This does not test the actual ChatGPT site or ChatGPT Desktop.
+
+## Isolated WebView2 evidence (not the ChatGPT application)
+
+An independent disposable Windows host using the pinned official Microsoft
+WebView2 SDK 1.0.3800.47 and runtime 158.0.4370.61 ran a local inline synthetic
+fixture. The [exact CI run](https://github.com/CybSpark/CybType/actions/runs/52626702498)
+initialized the controller and local page, then verified baseline and System
+mode physical input in its owned ordinary, password, email and URL fields.
+The ordinary examples `ghbdtn` and `hello` stayed literal
+(`SYNTHETIC_LAYOUT_LITERAL_TSF_DELIVERY_UNVERIFIED` and
+`SYNTHETIC_CAPITAL_LITERAL_TSF_DELIVERY_UNVERIFIED`); all three protected fields
+remained literal. No native correction or TSF delivery in the WebView2 field
+was established. This is safe pass-through evidence only: do not infer
+actual ChatGPT Desktop behavior, a supported browser extension, or a new
+production adapter. No actual user account, service, network navigation or
+real editor was involved. The diagnostic scope and focus gates remain intact.

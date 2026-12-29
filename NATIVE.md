@@ -13,8 +13,9 @@ truth for supported routes, not a general claim of system-wide input.
 | --- | --- |
 | Ordinary Russian/English keyboards | Standalone HTML editor and independent, explicitly activated Chromium extension. These do not modify OS keyboard lists. |
 | Windows 10/11 native preview | User-selected TSF service; x64 and x86 components in one x64 Windows installer. Classic Notepad and synthetic ordinary RichEdit tested; separate restricted Word candidate with older x86 evidence; recent Word and ChatGPT Desktop unverified. |
-| Linux native input | Actual private IBus protocol fixture with both Rust layout repairs and scope/focus safeguards; no native correction package and no real desktop client acceptance. Fcitx5 is an alternative framework, not an installed dependency. |
+| Linux native input | Actual private IBus protocol fixture with both Rust layout repairs and scope/focus safeguards; one real synthetic GTK3 entry correction and exact old-widget preedit transfer. Re-focus stayed literal; no native correction package or real desktop acceptance. Fcitx5 is an alternative framework, not an installed dependency. |
 | macOS native input | Possible user-enabled InputMethodKit source; no implementation or live acceptance yet. |
+| Linux/macOS portable editor | [Exact tested hosts and architectures](docs/PORTABLE-DESKTOP.md), own local editor/trainer only. Not a native input method. |
 
 ### Why ordinary system keyboard profiles matter
 
@@ -55,9 +56,16 @@ a global keyboard observer or synthetic key injector.
   accessibility or event-tap permission with permission to rewrite text.
 
 The first Linux milestone is a private synthetic IBus metadata-only probe:
-`linux/` does not install an engine on a user's desktop. A separate [synthetic composition fixture](https://github.com/CybSpark/CybType/actions/runs/52624189835) verified actual IBus preedit and Rust correction in its own private context, including both layout directions and old-context raw focus-loss commit. It is not a distributable IME. Real toolkit tests and proof of input ownership,
-commit/cancel behavior, secure scopes, focus transitions and user opt-in must
-precede any actual native correction implementation. A custom source may
+`linux/` does not install an engine on a user's desktop. A separate [synthetic composition fixture](https://github.com/CybSpark/CybType/actions/runs/52624189835) verified actual IBus preedit and Rust correction in its own private context, including both layout directions and old-context raw focus-loss commit. A separate [private GTK3 fixture](https://github.com/CybSpark/CybType/actions/runs/52627437316)
+verified one ordinary correction, old-widget raw preedit commit and protected
+field pass-through; re-focus stayed literal with metadata unverified. An
+[explicit host-only metadata change](https://github.com/CybSpark/CybType/actions/runs/52628236092)
+kept no-spellcheck literal and rearmed correction after a fresh ordinary hint
+and boundary; no permission can be manufactured on re-focus. Dynamic
+scope changes can cancel a raw pending word. It is not a distributable IME.
+Broader toolkit/compositor tests and proof of input ownership, commit/cancel
+behavior, secure scopes, focus transitions and user opt-in must precede any
+actual native correction implementation. A custom source may
 still add a source to the system selector; ordinary-layout-only operation
 must be tested separately rather than assumed.
 

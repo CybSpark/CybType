@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52620199511) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/de1cb5f705c4d73e71c19e721f9b365be8291eef/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
 | **Browser extension 0.2.14** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52620199511) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
+| **Portable desktop editor** | [Linux/macOS builds and exact architectures](docs/PORTABLE-DESKTOP.md) | Own local editor/trainer launcher, not native system typing. |
 | **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52620199567) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
 
 The no-install bundle includes the offline file, unpacked experimental extension, Russian quick-start guide, data notices and checksum manifest; no native installer or keyboard profiles. [Guide](docs/STANDARD-LAYOUTS.md).
@@ -91,7 +92,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | Native Chrome / Edge via TSF | Safe pass-through only; independent browser extension is a different path. |
 | ChatGPT Desktop | Exact-process, opt-in stage-only diagnostic; actual composer repair not established. |
 | Stock Windows RU/EN | Both exact ordinary layouts preserve literal input before install, after install and activation, after upgrade, and after uninstall; extra CybType profiles still required for native correction. |
-| Native Linux / macOS | Not released. Offline file remains available. |
+| Native Linux / macOS | Not released. Private Linux IBus/GTK correction proof only; portable own editor builds verified separately. |
 
 [Full compatibility matrix](windows/COMPATIBILITY.md) · [Word acceptance](windows/WORD-ACCEPTANCE.md) · [ChatGPT diagnostic](windows/CHATGPT-ACCEPTANCE.md) · [Ordinary-layout Office experiment](office-preview/README.md)
 
