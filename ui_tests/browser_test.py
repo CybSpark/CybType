@@ -76,6 +76,7 @@ def main():
         page.locator("#check-selection").click()
         expect(editor).to_have_value("ghbdtn привет ghbdtn")
         assert editor.evaluate("(el) => [el.selectionStart,el.selectionEnd]")==[7,13]
+        page.screenshot(path=str(ROOT/"screenshots/readme-selection.png"),full_page=True)
         page.locator("#undo").click()
         expect(editor).to_have_value("ghbdtn ghbdtn ghbdtn")
         editor.fill("git ghbdtn")
@@ -90,6 +91,7 @@ def main():
         expect(page.locator("#check-selection")).to_be_disabled()
         page.locator("#pause").click()
         editor.fill("Здравствуйте")
+        print("EXPLICIT SELECTION: exact bounded correction, surrounding text, selected range, Undo, technical/partial literal and paused refusal verified.")
         page.locator("[data-tab=journal]").click()
         expect(page.locator("#journal-list")).to_contain_text("Журнал пуст")
         page.locator("[data-tab=rules]").click()
