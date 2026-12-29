@@ -405,8 +405,22 @@ def main():
                         page.wait_for_function("pmText()==='Bold Italic\\nHello world. Next word '")
                         assert page.evaluate("pmMarks()")==prefix
                         off();page.evaluate("pmReset()")
-                        action("ON");type_text("я уверен что ")
-                        page.wait_for_function("pmText()==='Bold Italic\\nЯ уверен, что '")
+                        action("ON")
+                        # Capture only events from the synthetic local model, on failure.
+                        page.evaluate("""() => {
+                          window.cybSmartTrace=[];const ids=new WeakMap();let next=1;
+                          const id=n=>{if(!n)return 0;if(!ids.has(n))ids.set(n,next++);return ids.get(n)};
+                          const add=e=>{const p=pm.dom.lastChild;const n=p?.firstChild;const sel=getSelection();
+                            cybSmartTrace.push([e.type,e.inputType,e.data,e.isTrusted,id(n),p?.textContent,
+                              id(sel?.anchorNode),sel?.anchorOffset])};
+                          for(const kind of ['beforeinput','input'])pm.dom.addEventListener(kind,add,true);
+                        }""")
+                        type_text("я уверен что ")
+                        try:
+                            page.wait_for_function("pmText()==='Bold Italic\\nЯ уверен, что '",timeout=5000)
+                        except Exception:
+                            print("SYNTHETIC PM SMART TRACE",page.evaluate("cybSmartTrace"),"MODEL",repr(page.evaluate("pmText()")),"BADGE",badge(),flush=True)
+                            raise
                         page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
                         page.wait_for_function("pmText()==='Bold Italic\\nЯ уверен что '")
                         assert page.evaluate("pmMarks()")==prefix
