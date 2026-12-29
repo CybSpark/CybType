@@ -6,11 +6,14 @@ set -euo pipefail
 root="$(mktemp -d "${RUNNER_TEMP}/cybtype-ibus-compose.XXXXXX")"
 chmod 700 "$root"
 export CYBTYPE_IBUS_TEST_DIR="$root"
+# Preserve the runner's Rust toolchain location before isolating HOME for
+# the actual IBus processes. Build only in this temporary target directory.
+export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 export HOME="$root/home" XDG_CONFIG_HOME="$root/config" XDG_CACHE_HOME="$root/cache"
 export XDG_DATA_HOME="$root/data" XDG_RUNTIME_DIR="$root/runtime"
 mkdir -p "$HOME" "$XDG_CONFIG_HOME" "$XDG_CACHE_HOME" "$XDG_DATA_HOME" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR"
-export IBUS_ADDRESS="unix:path=$root/ibus.sock" IBUS_ADDRESS_FILE="$root/ibus-address" GSETTINGS_BACKEND=memory
+export IBUS_ADDRESS="unix:path=$root/ibus.sock" IBUS_ADDRESS_FILE="$root/ibus-address" GSETTINGS_BACKEND=memory CARGO_TERM_COLOR=never
 engine_pid=
 daemon_pid=
 cleanup() {
@@ -21,9 +24,13 @@ cleanup() {
 trap cleanup EXIT
 mkdir -p ibus-composition-results
 export CARGO_TARGET_DIR="$root/rust-target"
-cargo rustc --locked --release --manifest-path rust-core/Cargo.toml --lib -- --print native-static-libs > "$root/rust-link.log" 2>&1
+echo 'Building exact Rust core for synthetic fixture.'
+rustc --version
+if ! cargo rustc --locked --release --manifest-path rust-core/Cargo.toml --lib -- --print native-static-libs > "$root/rust-link.log" 2>&1; then
+  cat "$root/rust-link.log"; exit 1
+fi
 rust_libs="$(sed -n 's/^note: native-static-libs: //p' "$root/rust-link.log" | tail -1)"
-[[ -n "$rust_libs" ]]
+if [[ -z "$rust_libs" ]]; then cat "$root/rust-link.log"; exit 1; fi
 # The static Rust core is the exact repository implementation, not a second model.
 gcc -std=c17 -Wall -Wextra -Werror -Wno-deprecated-declarations linux/ibus_composition_probe.c \
   $(pkg-config --cflags ibus-1.0) "$CARGO_TARGET_DIR/release/libcybtype_core.a" \
