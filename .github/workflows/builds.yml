@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'web/**'
+      - 'data/**'
       - 'CybType.html'
       - 'cybtype.py'
       - 'build_offline.py'
@@ -30,6 +31,9 @@ jobs:
             LICENSE
             README.md
             README.ru.md
+            data/README.md
+            data/CC-BY-SA-4.0.txt
+            data/frequency-layout.tsv
           if-no-files-found: error
   launcher:
     strategy:

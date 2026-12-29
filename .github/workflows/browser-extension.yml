@@ -5,6 +5,8 @@ on:
     paths:
       - 'browser-extension/**'
       - 'web/engine.js'
+      - 'web/frequency-data.js'
+      - 'data/**'
       - 'ui_tests/browser_extension_test.py'
       - 'ui_tests/fetch_pm_fixture.py'
       - '.github/workflows/browser-extension.yml'

@@ -1,0 +1,85 @@
+"""Generate separately CC BY-SA 4.0 licensed, exact layout pairs.
+
+This is original CybType code, not derived from Axel Keys. Inputs are
+FrequencyWords 2018, downloaded directly from the pinned upstream revision.
+No source code or model from Axel Keys is used.
+"""
+from pathlib import Path
+import argparse, hashlib, json, re
+
+ROOT = Path(__file__).resolve().parents[1]
+PIN = "525f9b560de45753a5ea01069454e72e9aa541c6"
+HASH = {
+    "en": "5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458",
+    "ru": "6095f507cc167488ec66ada5a85ac50433503a08ad24a07c6eabdf54352c4e7f",
+}
+KEYS_EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./"
+KEYS_RU = "ёйцукенгшщзхъфывапролджэячсмитьбю."
+MAPS = {"en": str.maketrans(KEYS_EN, KEYS_RU), "ru": str.maketrans(KEYS_RU, KEYS_EN)}
+PATTERNS = {"en": re.compile(r"[a-z]{5,24}"), "ru": re.compile(r"[а-яё]{5,24}")}
+LIMIT = 3000
+
+def load_words(directory, lang):
+    path = directory / f"{lang}_50k.txt"
+    data = path.read_bytes()
+    if hashlib.sha256(data).hexdigest() != HASH[lang]:
+        raise ValueError(f"{path.name}: source digest does not match pinned revision")
+    words = []
+    for line in data.decode("utf-8").splitlines():
+        word, sep, count = line.rpartition(" ")
+        if not sep or not word or not count.isdecimal():
+            raise ValueError("Unexpected upstream format")
+        words.append(word)
+    if len(words) != 50_000:
+        raise ValueError("Unexpected source size")
+    return words
+
+def generate(directory):
+    sources = {lang: load_words(directory, lang) for lang in ("en", "ru")}
+    all_words = {lang: {word.lower() for word in words} for lang, words in sources.items()}
+    pairs = {}
+    for lang in ("en", "ru"):
+        opposite = "ru" if lang == "en" else "en"
+        eligible = [w for w in sources[lang] if PATTERNS[lang].fullmatch(w)][:LIMIT]
+        for target in eligible:
+            raw = target.translate(MAPS[lang])
+            if not PATTERNS[opposite].fullmatch(raw) or raw in all_words[opposite]:
+                continue  # never add an apparent valid word in the other source corpus
+            if raw in pairs and pairs[raw] != target:
+                raise ValueError("Ambiguous inverse layout candidate")
+            pairs[raw] = target
+    return sorted(pairs.items())
+
+def render(pairs):
+    text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
+    js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
+ * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+ * Adaptation: bounded frequent words, inverse layouts, other-corpus collision exclusion.
+ * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
+ * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
+(function(root){
+  const pairs=[
+"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in pairs)+"""
+  ];
+  if(typeof module==='object'&&module.exports)module.exports=pairs;
+  root.CybTypeFrequencyPairs=pairs;
+})(typeof globalThis!=='undefined'?globalThis:this);
+"""
+    return text, js
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("source", type=Path)
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    pairs = generate(args.source)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"web/frequency-data.js"), render(pairs)):
+        if args.check:
+            if path.read_text(encoding="utf-8") != content:
+                raise SystemExit(f"Generated data mismatch: {path.name}")
+        else:
+            path.write_text(content, encoding="utf-8")
+    print(f"{len(pairs)} derived exact pairs; source English/Russian each checked against 50,000 entries")
+
+if __name__ == "__main__":
+    main()

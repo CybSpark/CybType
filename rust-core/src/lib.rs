@@ -192,6 +192,24 @@ fn result(text: String, layout_changed: bool, input: &str) -> Correction {
     }
     Correction { text, layout_changed }
 }
+// Separate independently licensed data, not application code. See data/README.md.
+type FrequencyPair=(&'static str,&'static str);
+fn frequency_pairs()->&'static [FrequencyPair] {
+    static DATA:std::sync::OnceLock<Vec<FrequencyPair>>=std::sync::OnceLock::new();
+    DATA.get_or_init(||include_str!("../../data/frequency-layout.tsv").lines()
+        .filter_map(|line|line.split_once('\t')).collect())
+}
+fn frequency_layout(word:&str)->Option<&'static str>{
+    let pairs=frequency_pairs();
+    pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
+}
+fn frequency_target(word:&str)->bool{
+    static TARGETS:std::sync::OnceLock<Vec<&'static str>>=std::sync::OnceLock::new();
+    TARGETS.get_or_init(||{
+        let mut words:Vec<_>=frequency_pairs().iter().map(|(_,target)|*target).collect();
+        words.sort_unstable();words.dedup();words
+    }).binary_search(&word).is_ok()
+}
 /// Explicit technical first tokens, case-sensitive to avoid guessing prose.
 pub fn technical_prefix(word:&str)->bool {
     matches!(word,"ssh"|"scp"|"sftp"|"rsync"|"git"|"kubectl"|"docker"|"sudo"|"systemctl"|"journalctl"|"chmod"|"chown"|"iptables"|"apt-get"|"dnf"|"pip3"|"npm"|"npx"|"rustc"|"python3"|"pwsh"|"powershell"|"netsh"|"ipconfig"|"tracert"|"curl"|"wget"|"psql"|"mysql"|"sqlite3"|"regedit"|"robocopy"|"icacls"|"certutil"|"gpg"|"openssl"|"ansible"|"ansible-playbook"|"terraform"|"helm"|"cmake"|"gcc"|"clang"|"SELECT"|"INSERT"|"UPDATE"|"DELETE"|"DROP"|"ALTER"|"TRUNCATE")
@@ -238,7 +256,9 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     }
     let mut next = b.to_owned();
     let mut layout = false;
-    if !is_known(&w,personal) && w.chars().count() >= 3 {
+    // Independently measured ambiguous source forms must remain literal.
+    let source_veto=matches!(w.as_str(),"рук"|"tot"|"nen");
+    if !source_veto && !is_known(&w,personal) && w.chars().count() >= 3 {
         if let Some(conv) = convert(b,w.chars().next().map_or(0,alphabet)) {
             let f = fold(&conv);
             if plain_word(&conv) && is_known(&f,personal) && !personal.has_exception(&f) {
@@ -256,6 +276,16 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
                         next=case_like(&conv,t);layout=true;
                     }
                 }
+            }
+        }
+    }
+    // Independent frequency pairs are an optional conservative Smart-mode
+    // tail: they never supersede an exact existing rule or direct raw typo.
+    if mode==Mode::Smart&&!source_veto&&!layout&&!is_known(&w,personal)&&find(TYPO,&w).is_none(){
+        if let Some(t)=frequency_layout(&w){
+            if plain_word(t)&&t.chars().next().map(alphabet)!=w.chars().next().map(alphabet)
+                && find(TYPO,t).is_none()&&!personal.has_exception(t){
+                next=case_like(b,t);layout=true;
             }
         }
     }
@@ -295,7 +325,7 @@ pub fn sentence_prose_word(word:&str,personal:&Personal)->bool {
     if !plain_word(word)||word.encode_utf16().count()>40||technical_prefix(word){return false;}
     let f=fold(word);
     !personal.locked(&f)&&personal.shortcut(&f).is_none()
-        &&is_known(&f,personal)&&!matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
+        &&(is_known(&f,personal)||frequency_target(&f))&&!matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
         "import"|"export"|"def"|"from"|"return"|"select"|"insert"|"update"|"delete"|
         "public"|"private"|"static"|"print"|"type"|"use")
 }
@@ -731,6 +761,41 @@ mod tests {
         for (input,expected) in [("уверен что ","уверен, что "),("пыталась но ","пыталась, но ")] {
             assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
             assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
+        }
+    }
+    #[test]
+    fn separate_frequency_data_exact_pairs_and_smart_only_new_coverage(){
+        let pairs=frequency_pairs();
+        assert_eq!(pairs.len(),5103);
+        assert!(pairs.windows(2).all(|p|p[0].0<p[1].0));
+        let p=Personal::default();
+        let mut new_pairs=0;
+        for &(raw,word) in pairs {
+            assert_eq!(frequency_layout(raw),Some(word));
+            assert!(plain_word(raw)&&plain_word(word));
+            assert_eq!(convert(raw,raw.chars().next().map_or(0,alphabet)).as_deref(),Some(word));
+            let input=format!("{raw} ");let expected=format!("{word} ");
+            let lite=correct_boundary(&input,Mode::Lite,&p);
+            let smart=correct_boundary(&input,Mode::Smart,&p);
+            if lite.text==input&&smart.text==expected{
+                assert!(smart.layout_changed);
+                new_pairs+=1;
+                for ex in [raw,word]{
+                    let mut personal=Personal::default();assert!(personal.add_exception(ex));
+                    assert_eq!(correct_boundary(&input,Mode::Smart,&personal).text,input);
+                }
+                let mut personal=Personal::default();assert!(personal.add_word(raw));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&personal).text,input);
+                assert_eq!(correct_boundary(&format!("git {input}"),Mode::Smart,&p).text,format!("git {input}"));
+                for protected in [format!("{raw}99 "),format!("{raw}@example.invalid "),format!("{} ",raw.to_uppercase())]{
+                    assert_eq!(correct_boundary(&protected,Mode::Smart,&p).text,protected);
+                }
+            }
+        }
+        assert!(new_pairs>=4500,"new conservative pairs {new_pairs}");
+        for word in ["рук ","tot ","nen "] {
+            assert_eq!(correct_boundary(word,Mode::Smart,&p).text,word);
+            assert_eq!(correct_boundary(word,Mode::Lite,&p).text,word);
         }
     }
     #[test]

@@ -49,3 +49,7 @@ browser extension (explicit selected field, no OS layout switch); the Office
 ordinary-layout trial is disposable-profile only.
 
 Security preview: rejects unsafe installation directory ownership/ACLs and unverified or conflicting registrations. Classic Notepad no longer switches profiles on Space; fresh scope is required before RichEdit committed-range access.
+
+Independent frequency-derived lexical data: Hermit Dave / FrequencyWords
+2018, CC BY-SA 4.0, adapted exact pairs. See installed data/README.md and
+data/CC-BY-SA-4.0.txt. CybType code remains MIT. No Axel Keys material.

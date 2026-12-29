@@ -1,0 +1,48 @@
+# Licensed frequency-derived lexical data
+
+`frequency-layout.tsv` and the generated `../web/frequency-data.js` contain
+an independently prepared adaptation of **FrequencyWords 2018** by
+**Hermit Dave**, under **Creative Commons Attribution-ShareAlike 4.0
+International (CC BY-SA 4.0)**. The source project licenses its code under MIT
+and its content separately under CC BY-SA 4.0. No third-party generator code
+or Axel Keys material is included.
+
+- Source project: https://github.com/hermitdave/FrequencyWords
+- Exact source revision: `525f9b560de45753a5ea01069454e72e9aa541c6`
+- Source licensing statement: https://github.com/hermitdave/FrequencyWords/blob/525f9b560de45753a5ea01069454e72e9aa541c6/README.md#license
+- The upstream source describes data from OpenSubtitles2018:
+  https://opus.nlpl.eu/OpenSubtitles2018.php
+- Original English:
+  https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/en/en_50k.txt
+  SHA-256 `5351ff405b1126ef555791dd4d9798a48e3e9a501a9fc481a9da957752cfb458`
+- Original Russian:
+  https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018/ru/ru_50k.txt
+  SHA-256 `6095f507cc167488ec66ada5a85ac50433503a08ad24a07c6eabdf54352c4e7f`
+- License: https://creativecommons.org/licenses/by-sa/4.0/
+  (full text in [CC-BY-SA-4.0.txt](CC-BY-SA-4.0.txt)).
+
+## Adaptation by CybSpark
+
+From the two ranked lists, select the first 3,000 lowercase pure-script
+words of length 5–24 per language. Convert each to the exact opposite
+physical layout, reject punctuation-bearing or mixed-script results, exclude
+every resulting raw form appearing in the full 50,000-entry opposite source
+list, reject ambiguous keys, and sort the remaining pairs. This produces 5,103
+distinct **exact candidates**, not a fuzzy spell checker. Counts and ranking
+are not redistributed. The source wordlists can contain mistakes and informal
+language: the corpus exclusion reduces collisions but cannot guarantee
+every real word will be preserved.
+
+Reproduce with the independently authored
+`python tools/generate_frequency_pairs.py SOURCE_DIRECTORY --check`. Source
+files are pinned and SHA-256 checked. The derived data is available in this
+directory, under the same CC BY-SA 4.0 license. CybType application code
+and its independent curated rules remain MIT; this separate data is not MIT.
+The data is bundled locally into the offline HTML, browser extension and
+native build with this attribution. No runtime network access.
+
+The additional pairs act only in Smart mode, after existing exact layout and
+curated typo rules; exceptions, known source words, direct typos, code-like
+input, all-caps and unknown scope protections take precedence. Lite retains
+the original compact rules. Source data is not a guarantee of correction
+accuracy, a trained model, or a contextual grammar checker.

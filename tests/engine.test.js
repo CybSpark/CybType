@@ -190,3 +190,26 @@ test('combined opposite layout plus exact curated typo, with both policy switche
    assert.equal(correctTail('git checkout '+input,settings).text,'git checkout '+input);
  }
 });
+test('separately licensed frequency layout data expands Smart mode without expanding Lite',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/frequency-layout.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,5103);
+ const settings={rules:{capitals:false,grammar:false,punctuation:false,yo:false,names:false}};
+ let added=0;
+ for(const [raw,word] of rows){
+   const input=raw+' ',expected=word+' ';
+   const lite=correctTail(input,{...settings,mode:'lite'}),smart=correctTail(input,settings);
+   if(lite.text!==input||smart.text!==expected)continue;
+   added++;
+   assert(smart.changes.some(c=>c.rule==='layout'));
+   for(const exception of [raw,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(input,{...settings,mode:'off'}).text,input);
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.invalid ',settings).text,raw+'@example.invalid ');
+   assert.equal(correctTail(raw.toUpperCase()+' ',settings).text,raw.toUpperCase()+' ');
+ }
+ assert(added>=4500,added);
+ for(const input of ['рук ','tot ','nen ']){
+   for(const mode of ['smart','lite'])assert.equal(correctTail(input,{...settings,mode}).text,input);
+ }
+});

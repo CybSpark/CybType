@@ -17,7 +17,7 @@ async function action(tab) {
   const tabId=tab.id;
   try {
     const target={tabId,frameIds:[0]};
-    await chrome.scripting.executeScript({target,files:['engine.js','settings.js','content.js']});
+    await chrome.scripting.executeScript({target,files:['frequency-data.js','engine.js','settings.js','content.js']});
     // A settings failure must never block the user's explicit Stop action.
     let config={mode:'off',exceptions:[],words:[]};
     try{

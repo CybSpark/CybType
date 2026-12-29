@@ -195,7 +195,10 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"ghtdtn ")||!equals(normal,L"привет ")||!send_key(w,VK_F8)||!equals(normal,L"ghtdtn "))
    return report(50,"FAIL: combined wrong layout and curated typo, or exact undo failed.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"yjhvfkmyj ")||!equals(normal,L"нормально ")||!send_key(w,VK_F8)||!equals(normal,L"yjhvfkmyj "))
+   return report(51,"FAIL: independent Smart frequency layout correction or exact undo failed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);

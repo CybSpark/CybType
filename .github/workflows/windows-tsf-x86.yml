@@ -5,6 +5,7 @@ on:
     paths:
       - 'windows/**'
       - 'rust-core/**'
+      - 'data/**'
       - '.github/workflows/windows-tsf-x86.yml'
       - 'CybType.html'
   workflow_dispatch:

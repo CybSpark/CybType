@@ -6,6 +6,7 @@ on:
     paths:
       - 'windows/**'
       - 'rust-core/**'
+      - 'data/**'
       - 'installer/**'
       - 'CybType.html'
       - '.github/workflows/windows-installer.yml'
@@ -62,8 +63,15 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item installer/output/CybType-Windows-x64-x86-Preview-Setup.exe,installer/INSTALL-NOTICE.txt,LICENSE package
+          New-Item -ItemType Directory -Force package/data |Out-Null
+          Copy-Item data/README.md,data/CC-BY-SA-4.0.txt,data/frequency-layout.tsv package/data
           $hash=(Get-FileHash package/CybType-Windows-x64-x86-Preview-Setup.exe -Algorithm SHA256).Hash.ToLower()
-          "$hash  CybType-Windows-x64-x86-Preview-Setup.exe" | Set-Content -Encoding ascii package/SHA256SUMS.txt
+          $checks=@("$hash  CybType-Windows-x64-x86-Preview-Setup.exe")
+          foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv'){
+            $dataHash=(Get-FileHash "package/data/$name" -Algorithm SHA256).Hash.ToLower()
+            $checks+="${dataHash}  data/$name"
+          }
+          $checks | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
           $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\\ISCC.exe'
           @("source_commit=$env:GITHUB_SHA", "build_id=$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT-1", "run_id=$env:GITHUB_RUN_ID", "run_attempt=$env:GITHUB_RUN_ATTEMPT", "runner_os=$env:RUNNER_OS", "runner_arch=$env:RUNNER_ARCH", "image_os=$env:ImageOS", "image_version=$env:ImageVersion", (rustc --version), (cargo --version), "Inno Setup $((Get-Content installer-compiler-version.txt -Raw).Trim())", "inno_compiler_sha256=$((Get-FileHash -LiteralPath $iscc -Algorithm SHA256).Hash.ToLowerInvariant())") | Set-Content -Encoding ascii package/BUILD-ENVIRONMENT.txt

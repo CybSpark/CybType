@@ -1,0 +1,40 @@
+name: Independent frequency corpus acceptance
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified, main]
+    paths:
+      - 'data/**'
+      - 'web/frequency-data.js'
+      - 'web/engine.js'
+      - 'tools/generate_frequency_pairs.py'
+      - 'tools/evaluate_frequency.js'
+      - '.github/workflows/frequency-data.yml'
+permissions:
+  contents: read
+jobs:
+  reproducible:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: baseline
+          ref: 82475def612b89b6b94a9ccf5e03469b64dbbcf8
+      - name: Fetch and verify pinned independently licensed corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/words"
+          BASE=https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+          for lang in en ru; do
+            curl --fail --silent --show-error --location --max-time 60 "$BASE/$lang/${lang}_50k.txt" -o "$RUNNER_TEMP/words/${lang}_50k.txt"
+          done
+          python candidate/tools/generate_frequency_pairs.py "$RUNNER_TEMP/words" --check
+      - name: Compare new exact candidates and preservation of original source words
+        run: node candidate/tools/evaluate_frequency.js baseline "$RUNNER_TEMP/words"

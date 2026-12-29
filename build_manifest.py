@@ -17,6 +17,10 @@ def main():
         f"Platform: {platform.platform()}\nArchitecture: {platform.machine()}\nPython: {platform.python_version()}\nPyInstaller: {distribution('pyinstaller').version}\n", encoding="utf-8")
     notices = out / "third-party-licenses"
     notices.mkdir(exist_ok=True)
+    lexical = notices / "frequency-data"
+    lexical.mkdir(exist_ok=True)
+    for name in ("README.md", "CC-BY-SA-4.0.txt", "frequency-layout.tsv"):
+        shutil.copyfile(Path("data") / name, lexical / name)
     for pkg in ("pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "packaging", "setuptools"):
         try:
             dist = distribution(pkg)

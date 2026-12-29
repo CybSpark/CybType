@@ -5,6 +5,7 @@ on:
     paths:
       - 'windows/**'
       - 'rust-core/**'
+      - 'data/**'
       - '.github/workflows/windows-tsf-browser.yml'
   workflow_dispatch:
   workflow_call:

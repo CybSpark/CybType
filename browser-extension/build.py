@@ -11,6 +11,10 @@ def build(output: Path):
     names=("manifest.json","background.js","content.js","settings.js","options.html","options.css","options.js")
     for name in names: shutil.copyfile(source/name,target/name)
     shutil.copyfile(ROOT/"web/engine.js",target/"engine.js")
+    shutil.copyfile(ROOT/"web/frequency-data.js",target/"frequency-data.js")
+    shutil.copyfile(ROOT/"data/README.md",target/"DATA-NOTICE.md")
+    for name in ("CC-BY-SA-4.0.txt","frequency-layout.tsv"):
+        shutil.copyfile(ROOT/"data"/name,target/name)
     shutil.copyfile(ROOT/"LICENSE",target/"LICENSE")
     manifest=json.loads((target/"manifest.json").read_text())
     assert set(manifest["permissions"])=={"activeTab","scripting","storage"}

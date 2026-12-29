@@ -79,6 +79,17 @@ function Test-Registered {
         }
     }
     Write-Host 'PASS: installed acceptance and compatibility instructions match source.'
+    foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv'){
+        $source=Join-Path 'data' $name
+        $installedData=Join-Path $base "data\$name"
+        if(!(Test-Path -LiteralPath $installedData -PathType Leaf) -or
+           (Get-FileHash -LiteralPath $installedData -Algorithm SHA256).Hash -ne
+           (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash){
+            throw "Missing or mismatched installed licensed data: $name"
+        }
+    }
+    Write-Host 'PASS: independent data, attribution and CC BY-SA license match source.'
+
     foreach($arch in @('x64','x86')) {
         $view=if($arch -eq 'x64'){'Registry64'}else{'Registry32'}
         $entry=Read-Registration $view

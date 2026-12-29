@@ -5,6 +5,7 @@ on:
     branches: [preview/word-unified]
     paths:
       - 'rust-core/**'
+      - 'data/**'
       - '.github/workflows/rust-core-performance.yml'
 permissions:
   contents: read

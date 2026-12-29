@@ -79,3 +79,11 @@ The original, intermediate spelling and final word are checked for exceptions;
 known source words, direct typo rules, personal shortcuts, all-caps and
 technical input remain conservative. The shared synthetic corpus is generated
 from CybType's own curated spelling pairs, not another project's code/data.
+
+### 0.2.0 independent frequency data
+
+Smart mode uses a separately licensed, reproducible exact candidate list derived from
+[FrequencyWords 2018](../data/README.md), CC BY-SA 4.0 for the data, not for
+the MIT CybType code. Lite retains the original compact rules. Source words
+that occur in the full opposite-language corpus are excluded from new candidates.
+No general fuzzy correction, no cloud, no imported Axel Keys code or data.

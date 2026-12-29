@@ -6,6 +6,7 @@ on:
     paths:
       - 'windows/**'
       - 'rust-core/**'
+      - 'data/**'
       - '.github/workflows/windows-tsf-interactive.yml'
   workflow_dispatch:
 permissions:

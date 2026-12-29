@@ -101,4 +101,4 @@ Open `CybType.html` directly or run `python cybtype.py` for the local loopback e
 
 To report a problem, include app/OS version, exact preview build, a synthetic example, expected and actual output, and whether the assistant was enabled. Never attach credentials, actual documents or personal typing traces.
 
-**CybSpark · [MIT License](LICENSE)** · original implementation, independent of other input assistants.
+**CybSpark · [MIT code](LICENSE)** · separately licensed [FrequencyWords-derived data, CC BY-SA 4.0](data/README.md) · original independent implementation.

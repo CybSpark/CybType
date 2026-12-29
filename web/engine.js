@@ -1,10 +1,14 @@
 /* CybType: conservative, offline text rules; no input tracking or storage. */
 (function (root, factory) {
-  const api = factory();
+  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : root.CybTypeFrequencyPairs;
+  const api = factory(data||[]);
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.CybTypeEngine = api;
-})(typeof globalThis !== 'undefined' ? globalThis : this, function () {
+})(typeof globalThis !== 'undefined' ? globalThis : this, function (frequencyData) {
   'use strict';
+  const frequencyPairs=new Map(frequencyData);
+  const frequencyTargets=new Set(frequencyPairs.values());
+  const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
   const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
   const ru = new Set(('проверка переключение настройка сделать отправить получить запись чтение сохранение сегодня сообщила спасибо здравствуйте привет пока спасибо пишу пишешь пишет писать приду позвоню помогу спросила думала пожалуйста добрый доброе день вечер утро ночь хорошо отлично да нет как дела что где когда почему чтобы потому если но это этот эта эти тот там тут здесь я ты он она они мы вы мой моя мои наши ваш наш вам вас нам меня его её их ей ему кто который которая которые которое дом дома человек люди город улица москва москве москву москвы ростов ростове азов азове петербург петербурге саша маша максим анна иван александр алексей россия россии российский русский английский текст слово слова предложение правильно ошибка ошибки пробел пробелы запятая запятые язык языки раскладка клавиатура печать печати компьютер программа программы приложение работа работаю работает рабочий проект файл файлы документ документы папка почта письмо письма пароль вход интернет сегодня завтра вчера сейчас потом можно нужно хочу хотел хотела знаю думаешь думаю думал сказал сказала приехал приехала ушёл ушла пришёл пришла пошёл пошла сделал сделала видел видела получилось получилось приветствие магазин магазином зашёл ехал ехала едем ещё зеленый зелёный зеленая зелёная зеленое зелёное елка ёлка елки ёлки ежик ёжик еж ёж снова быстро медленно немного очень иногда всегда никогда именно просто больше меньше новый новая новые старый старая тест пример система помощь помощник исправление настройки исключение исключения обучение тренировка медицинский больница врач здоровье безопасность информационный информация информация договор время задача задача спасибо здравствуй встреча ответ вопрос вопросы ответы в на с к из по для до а и у о за от не то ни ли бы же вот там уже это все всё есть был была были будет хочу попытался пытался спросил ответил сообщил понял понимаю вижу слышу файл окно открыть закрыть сохранить проверить проверить найти удалить вставить копировать собрание команда отчёт отчет отчеты отчёты адрес адреса больницы деревня человек сообщение сообщение сегодня действительно почему конечно пожалуйста привет мир дружба работа работающий рабочие положено настоящий русский вариант варианты версии версия вечером вместе встречаемся встречаться выпуск выпуски годовой готовая готовность готово готовы готовый дальше данные дизайн дневной доделать доделываем документальный документами документом домашний домашняя доставили доставка доставлено доступ доступно доступный завершение завершено завершить заголовки заголовок загрузить загрузка задания заказ заказал заказы закончил закончила закончить закрытие закрытый заметил заметила заметить занятие занятия запуск запустить защита защищенный здорово значение значения играть игрок игроки интерфейс исправить исправления исправлено картинка картинки клавиши книга книги кнопка кнопки количество красивая красиво красивое красивый купить лишние лишний лишняя медленная медленное медленный мелодия места место месяц месяцы минут минута минуты монитор музыка музыкант название названия напечатать написали написано написать настроил настроить недели недель неделя непонятно неправильно неправильный новости новость описание оплата оплачено остановить остановка отдельно открытие открытый отправили отправлено память передать передача печатать платный погода подсчет покупка покупки полезная полезно полезный получатель получено пользователи пользователь понимаешь понятная понятно понятный посмотрел посмотрела посмотрим правила правило правильная правильное правильный прекрасно примеры примечание природа проверенная проверенный проверено проверил проверила проверили проверяем проектирование проекты прочитал прочитала прочитали прочитано прочитать прошел прошла разговариваем разговаривать разговор размер размеры рассказ рассказать результат результаты релиз решаем решать решение решения рисунки рисунок сведения секунд секунда секунды сервер серверы сервис сервисы системная системный скачал скачать скачивание случай случайно случайный слушать слышал слышать смотреть смотри солнце состояние списки список статус стоимость строка строки студент студенты считать товар товары удаление улучшение улучшения улучшить университет управление уроки услышал успешно установил установить установка утром ученик ученики учитель учиться фильм фильмы фотографии фотография число читаем читать школа школьный').split(/\s+/));
@@ -61,7 +65,7 @@
   const technicalPrefix=word=>technicalTokens.has(word);
   function proseWord(word,settings) {
     const c=config(settings),w=l(word);
-    return wordRE.test(word)&&!!alphabet(word)&&known(word,c)&&!locked(word,c)&&!codeStarts.has(w)&&!technicalPrefix(word)&&!c.shortcuts.has(w);
+    return wordRE.test(word)&&!!alphabet(word)&&(known(word,c)||(c.mode==='smart'&&frequencyTargets.has(w)))&&!locked(word,c)&&!codeStarts.has(w)&&!technicalPrefix(word)&&!c.shortcuts.has(w);
   }
   function allUpper(w) { return w.length>1 && w===w.toUpperCase(); }
   function makeChange(edits, start, end, before, after, rule) {
@@ -155,7 +159,7 @@
         if(tail && expansion.length+1>80) continue;
         update(expansion,'abbreviations'); continue;
       }
-      if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
+      if(c.on('layout') && !layoutVeto.has(w) && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
         const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
         if(alphabet(converted)===target && known(converted,c)) update(converted,'layout');
         else if(c.on('typo')&&w.length>=4&&alphabet(converted)===target&&!known(converted,c)&&
@@ -165,6 +169,13 @@
           // Ambiguous direct typos and personal rules keep precedence.
           if(alphabet(repaired)===target&&(ru.has(repaired)||en.has(repaired)||names.has(repaired)||own(yo,repaired))&&
              !c.exceptions.has(repaired))update(sameCase(converted,repaired),'layout');
+        }
+        // Separate licensed exact frequency pairs, Smart only, never override
+        // a known source, a direct curated typo, or a previous layout result.
+        if(c.mode==='smart'&&next===t.word&&!own(typos,w)&&frequencyPairs.has(w)){
+          const candidate=frequencyPairs.get(w);
+          if(alphabet(candidate)===target&&!own(typos,candidate)&&!c.exceptions.has(candidate))
+            update(sameCase(next,candidate),'layout');
         }
       }
       if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
@@ -179,7 +190,7 @@
       if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
       if(c.on('capitals') && !allUpper(next)) {
         if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
-        if(sentenceStart(i,t)&&known(next,c)) update(upperFirst(next),'capitals');
+        if(sentenceStart(i,t)&&(known(next,c)||(c.mode==='smart'&&frequencyTargets.has(l(next))))) update(upperFirst(next),'capitals');
       }
       if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
         makeChange(edits,prev.we,prev.we,'',',','punctuation');

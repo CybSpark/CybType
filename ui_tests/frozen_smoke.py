@@ -30,7 +30,7 @@ def main():
                 if time.monotonic() >= deadline:
                     raise
                 time.sleep(0.5)
-        for path, marker in [("", "CybType"), ("engine.js", "CybTypeEngine"),
+        for path, marker in [("", "CybType"), ("frequency-data.js", "CybTypeFrequencyPairs"), ("engine.js", "CybTypeEngine"),
                              ("trainer.js", "CybTypeTrainer"), ("app.js", "editor"),
                              ("style.css", "--")]:
             with urllib.request.urlopen(base + path, timeout=5) as response:
