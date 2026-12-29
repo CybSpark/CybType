@@ -14,9 +14,9 @@
 
 | Choose your path | Download / test | Where it works |
 | --- | --- | --- |
-| **Offline editor + trainer** | [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/82475def612b89b6b94a9ccf5e03469b64dbbcf8/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
-| **Browser extension 0.1.9** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52569866214) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
-| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52569866128) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
+| **Offline editor + trainer** | [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/01841007502d72a702d186487533fac16014428b/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
+| **Browser extension 0.2.1** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52574668524) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
+| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52574668543) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
 
 The browser and Windows links lead to exact successful GitHub Actions runs; download their named artifacts (GitHub may require sign-in). Check the included SHA-256 manifest. The Windows installer is unsigned; use a disposable test environment. Do not disable system security or test with confidential documents.
 
@@ -26,6 +26,7 @@ The browser and Windows links lead to exact successful GitHub Actions runs; down
 | --- | --- | --- |
 | `ghbdtn` | `Привет` | Wrong layout |
 | `ghtdtn` | `Привет` | Wrong layout + curated typo |
+| `pepole` | `People` | Unique adjacent swap (Smart) |
 | `здра вствуйте` | `Здравствуйте` | Accidental split |
 | `я знаю что делать` | `Я знаю, что делать` | Capital + contextual comma |
 | `зеленый текст` | `Зелёный текст` | Explicit ё substitution |
@@ -79,12 +80,15 @@ No cloud model, telemetry, global keyboard hook or automatic clipboard capture. 
 
 ## Verified engineering
 
+**Latest tested candidate:** `0184100` · December 29, 2026. Seven successful workflows. The independently licensed corpus adds 4,639 exact layout repairs and 2,662 exact adjacent-letter repairs in Smart mode. No additional changes to the 95,702 original source words in isolated layout or typo checks; this is a corpus regression test, not a measured real-world accuracy rate.
+
 | Check | Evidence |
 | --- | --- |
-| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52569866045) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52569866250) |
-| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52569866247) |
-| Protected install, both bitnesses, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52569866128) |
-| Actual local browser extension tests | [Chromium model acceptance](https://github.com/CybSpark/CybType/actions/runs/52569866214) |
+| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52574668461) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52574669534) |
+| Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52574668474) |
+| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52574668499) |
+| Protected install, both bitnesses, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52574668543) |
+| Actual local browser extension tests | [Chromium model acceptance](https://github.com/CybSpark/CybType/actions/runs/52574668524) |
 | README visuals, no fabricated results | [Synthetic editor and idle trainer capture](https://github.com/CybSpark/CybType/actions/runs/52570245178) |
 
 A successful update from a distinct verified build does not require a separate manual removal or Windows reboot: close the panel, select the standard keyboard, close the test editor and run the new verified installer. Reopen the test editor after upgrade. Loaded old DLLs are cleaned at the next normal restart; the installer does not force-unload them. It is not a binary delta or background downloader.
