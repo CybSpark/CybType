@@ -324,35 +324,23 @@ struct CommittedUndo {
  bool ready()const{return ctx&&range&&focus&&source&&target&&!before.empty()&&!after.empty()&&GetTickCount64()<=deadline;}
  void reset(){ctx.Reset();range.Reset();before.clear();after.clear();focus=nullptr;source=target=0;deadline=0;native_start=native_end=-1;}
 };
-// Fresh punctuation proof holds a position only, never previous document
-// text. The host receives both punctuation and Space normally. Only the exact
-// already-observed one/two characters may be read under a fresh ordinary lock.
+// Fresh punctuation proof holds only the absolute caret position of a
+// positively identified RichEdit field, no previous document text. The TSF
+// range-gravity prototype failed the real hosted delimiter test, so this
+// narrow adapter uses the verified standard control's position instead.
 struct SentenceAnchor {
  ComPtr<ITfContext> ctx;
- ComPtr<ITfRange> anchor;
  HWND focus=nullptr;
+ LONG position=-1;
  wchar_t punctuation=0;
  bool space=false;
  ULONGLONG until=0;
+ bool armed()const{return ctx&&focus&&position>=0;}
  bool live(ITfContext* context)const{
-   return ctx&&anchor&&ctx.Get()==context&&focus&&focus==GetFocus()&&GetTickCount64()<=until;
+   return armed()&&ctx.Get()==context&&focus==GetFocus()&&GetTickCount64()<=until;
  }
- void reset(){ctx.Reset();anchor.Reset();focus=nullptr;punctuation=0;space=false;until=0;}
- bool exact(ITfContext* context,TfEditCookie ec,ITfRange* caret,bool with_space)const{
-   if(!live(context)||!terminal_punctuation(punctuation)||space!=with_space||!caret)return false;
-   BOOL collapsed=FALSE;
-   if(anchor->IsEmpty(ec,&collapsed)!=S_OK||!collapsed)return false;
-   ComPtr<ITfRange> span;
-   if(caret->Clone(span.GetAddressOf())!=S_OK||!span)return false;
-   const LONG count=with_space?2:1;
-   LONG moved=0,cmp=1;
-   if(span->ShiftStart(ec,-count,&moved,nullptr)!=S_OK||moved!=-count||
-      span->CompareStart(ec,anchor.Get(),TF_ANCHOR_START,&cmp)!=S_OK||cmp!=0)return false;
-   wchar_t text[3]{};ULONG n=0;
-   // Read only the proven span after the anchor, no neighboring material.
-   return span->GetText(ec,0,text,3,&n)==S_OK&&n==static_cast<ULONG>(count)&&
-          text[0]==punctuation&&(!with_space||text[1]==L' ')&&live(context);
- }
+ void reset(){ctx.Reset();focus=nullptr;position=-1;punctuation=0;space=false;until=0;}
+ bool exact(ITfContext* context,bool with_space)const;
 };
 struct ProfileTransfer {
  CommittedUndo value;
@@ -395,6 +383,29 @@ bool native_matches(HWND focus,LONG start,LONG end,std::wstring_view expected){
  LRESULT got=SendMessageW(focus,EM_GETTEXTRANGE,0,reinterpret_cast<LPARAM>(&text));
  bool equal=got==static_cast<LRESULT>(expected.size())&&std::wstring_view(buffer,static_cast<size_t>(got))==expected;
  SecureZeroMemory(buffer,sizeof(buffer));return equal;
+}
+// Call only after a fresh TSF ordinary-scope check in the same edit callback.
+bool sentence_native_surface(ITfContext* ctx,HWND focus){
+ if(!ctx||!focus||GetFocus()!=focus||!rich_edit_focus()||!IsWindowUnicode(focus)||
+    protected_window()||!matching_surface(ctx)||!cybtype::enabled())return false;
+ DWORD pid=0;const DWORD tid=GetWindowThreadProcessId(focus,&pid);
+ return tid==GetCurrentThreadId()&&pid==GetCurrentProcessId()&&
+        !(GetWindowLongPtrW(focus,GWL_STYLE)&(ES_PASSWORD|ES_READONLY));
+}
+bool SentenceAnchor::exact(ITfContext* context,bool with_space)const{
+ if(!live(context)||!terminal_punctuation(punctuation)||space!=with_space||
+    !sentence_native_surface(context,focus))return false;
+ const LONG count=with_space?2:1;
+ if(position>LONG_MAX-count)return false;
+ CHARRANGE caret{},after{};
+ const LONG end=position+count;
+ const wchar_t expected[2]={punctuation,L' '};
+ // The only newly read text is the exact one/two observed delimiter chars.
+ // Never search around the caret or inspect a preexisting prefix.
+ return native_selection(focus,caret)&&caret.cpMin==end&&caret.cpMax==end&&
+   native_matches(focus,position,end,std::wstring_view(expected,static_cast<size_t>(count)))&&
+   live(context)&&sentence_native_surface(context,focus)&&
+   native_selection(focus,after)&&after.cpMin==end&&after.cpMax==end;
 }
 bool anchor_native(CommittedUndo& undo){
  tick(NativeAnchorAttempt);
@@ -1094,16 +1105,22 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(last.size()<3||!cybtype::sentence_prose_word(last,dictionary))return false;
    HWND focus=GetFocus();
    // This is the same normal finish/no-eat path as any punctuation key.
-   // Do not observe a new boundary if the host did not preserve the position.
+   // Confirm the original service-owned run, not arbitrary preexisting text.
+   const std::wstring before=owned;
    if(finish(ec)!=S_OK||!focus||GetFocus()!=focus){tick(SentenceProofRejected);return true;}
-   ComPtr<ITfRange> post,anchor;
-   LONG cmp=1;
+   ComPtr<ITfRange> post;
+   LONG cmp=1;CHARRANGE native{};
    if(get_caret(ctx,ec,post)!=S_OK||
       post->CompareStart(ec,caret,TF_ANCHOR_START,&cmp)!=S_OK||cmp!=0||
-      post->Clone(anchor.GetAddressOf())!=S_OK||!anchor||
-      anchor->SetGravity(ec,TF_GRAVITY_BACKWARD,TF_GRAVITY_BACKWARD)!=S_OK||
+      !scope_allowed(ctx,ec,post.Get(),exclusions)||!sentence_native_surface(ctx,focus)||
+      !native_selection(focus,native)||native.cpMin!=native.cpMax||
+      native.cpMax<static_cast<LONG>(before.size())||native.cpMax>LONG_MAX-2||
+      !native_matches(focus,native.cpMax-static_cast<LONG>(before.size()),native.cpMax,before)||
       GetFocus()!=focus){tick(SentenceProofRejected);return true;}
-   sentence.ctx=ctx;sentence.anchor=anchor;sentence.focus=focus;
+   CHARRANGE after{};
+   if(!sentence_native_surface(ctx,focus)||!native_selection(focus,after)||
+      after.cpMin!=native.cpMax||after.cpMax!=native.cpMax){tick(SentenceProofRejected);return true;}
+   sentence.ctx=ctx;sentence.position=native.cpMax;sentence.focus=focus;
    sentence.punctuation=punctuation;sentence.space=false;sentence.until=GetTickCount64()+10000;
    tick(SentenceArm);return true;
  }
@@ -1132,15 +1149,15 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof))return S_FALSE;
    }
    bool observed_sentence=false;
-   if(sentence.anchor){
+   if(sentence.armed()){
      if(!composition&&sentence.live(ctx)&&rich_edit_focus()){
        if(!sentence.space&&keyCode==VK_SPACE){
-         if(sentence.exact(ctx,ec,caret.Get(),false)){sentence.space=true;tick(SentencePunctVerified);}
+         if(sentence.exact(ctx,false)){sentence.space=true;tick(SentencePunctVerified);}
          else {sentence.reset();tick(SentenceProofRejected);}
          return S_FALSE; // host owns Space
        }
        if(sentence.space&&cybtype::plain_word(std::wstring(1,key_letter(keyCode,data)))){
-         observed_sentence=sentence.exact(ctx,ec,caret.Get(),true);
+         observed_sentence=sentence.exact(ctx,true);
          if(observed_sentence)tick(SentenceStartVerified);else tick(SentenceProofRejected);
        }
      }
@@ -1297,7 +1314,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(cybtype::word_metadata_busy)return S_OK;
    // OnTest may repeat; validate the next expected physical key without
    // advancing the proof. Only the actual synchronous callback may do that.
-   if(sentence.anchor){
+   if(sentence.armed()){
      if(!foreground||!cybtype::enabled()||!eligible_key(w)||!sentence.live(ctx)||
         (!sentence.space?w!=VK_SPACE:!cybtype::plain_word(std::wstring(1,key_letter(w,l)))))
        sentence.reset();
