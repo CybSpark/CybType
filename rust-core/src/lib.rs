@@ -41,18 +41,26 @@ impl Personal {
         }
         let key = fold(key);
         if matches!(key.as_str(),"constructor"|"prototype") { return false; }
-        if let Some(item) = self.shortcuts.iter_mut().find(|(k, _)| k == &key) {
-            item.1 = value.to_owned();
-            return true;
+        match self.shortcuts.binary_search_by(|(k,_)|k.as_str().cmp(key.as_str())) {
+            Ok(i) => { self.shortcuts[i].1=value.to_owned(); true }
+            Err(i) if self.shortcuts.len()<MAX_PERSONAL_WORDS => {
+                self.shortcuts.insert(i,(key,value.to_owned())); true
+            }
+            Err(_) => false,
         }
-        if self.shortcuts.len() >= MAX_PERSONAL_WORDS {
-            return false;
-        }
-        self.shortcuts.push((key, value.to_owned()));
-        true
+    }
+    fn has_exception(&self,word:&str)->bool {
+        self.exceptions.binary_search_by(|w|w.as_str().cmp(word)).is_ok()
+    }
+    fn has_word(&self,word:&str)->bool {
+        self.words.binary_search_by(|w|w.as_str().cmp(word)).is_ok()
+    }
+    fn shortcut(&self,key:&str)->Option<&str> {
+        self.shortcuts.binary_search_by(|(k,_)|k.as_str().cmp(key)).ok()
+            .map(|i| self.shortcuts[i].1.as_str())
     }
     fn locked(&self, word: &str) -> bool {
-        self.exceptions.iter().any(|w| w == word) || self.words.iter().any(|w| w == word)
+        self.has_exception(word)||self.has_word(word)
     }
 }
 pub const MAX_CONFIG_BYTES: usize = 64 * 1024;
@@ -87,14 +95,11 @@ fn insert_word(list: &mut Vec<String>, word: &str) -> bool {
         return false;
     }
     let lowered = fold(word);
-    if list.contains(&lowered) {
-        return true;
+    match list.binary_search(&lowered) {
+        Ok(_) => true,
+        Err(i) if list.len()<MAX_PERSONAL_WORDS => { list.insert(i,lowered); true }
+        Err(_) => false,
     }
-    if list.len() >= MAX_PERSONAL_WORDS {
-        return false;
-    }
-    list.push(lowered);
-    true
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -140,7 +145,7 @@ fn find<'a>(items: &'a [(&str, &str)], word: &str) -> Option<&'a str> {
 }
 fn is_known(word: &str, personal: &Personal) -> bool {
     contains(KNOWN, word) || contains(NAMES, word) || find(YO, word).is_some()
-        || personal.words.iter().any(|w| w == word)
+        || personal.has_word(word)
 }
 fn allcaps(s: &str) -> bool {
     s.chars().count() > 1 && s.chars().all(|c| upper(c) == c)
@@ -209,17 +214,17 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if personal.locked(&w) {
         return unchanged();
     }
-    if let Some((_, expansion)) = personal.shortcuts.iter().find(|(k,_)| k == &w) {
+    if let Some(expansion) = personal.shortcut(&w) {
         let out = if a.is_empty() { format!("{expansion} ") } else { format!("{a} {expansion} ") };
         return result(out,false,input);
     }
     if allcaps(b) { return unchanged(); }
     if !a.is_empty() && !personal.locked(&p) && !allcaps(a) && !is_known(&p,personal)
-        && !is_known(&w,personal) && !personal.shortcuts.iter().any(|(k,_)|k==&p) && p.chars().count() >= 2 && w.chars().count() >= 2
+        && !is_known(&w,personal) && personal.shortcut(&p).is_none() && p.chars().count() >= 2 && w.chars().count() >= 2
         && p.chars().next().map(alphabet) == w.chars().next().map(alphabet)
     {
         let joined = format!("{p}{w}");
-        if is_known(&joined,personal) && !personal.exceptions.contains(&joined) {
+        if is_known(&joined,personal) && !personal.has_exception(&joined) {
             return result(format!("{} ",case_like(a,&joined)),false,input);
         }
     }
@@ -231,7 +236,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if !is_known(&w,personal) && w.chars().count() >= 3 {
         if let Some(conv) = convert(b,w.chars().next().map_or(0,alphabet)) {
             let f = fold(&conv);
-            if plain_word(&conv) && is_known(&f,personal) && !personal.exceptions.contains(&f) {
+            if plain_word(&conv) && is_known(&f,personal) && !personal.has_exception(&f) {
                 next = conv;
                 layout = true;
             }
@@ -239,19 +244,19 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     }
     let w = fold(&next);
     if let Some(t) = find(TYPO,&w) {
-        if !personal.locked(&w) && !personal.exceptions.iter().any(|e| e==t) { next = case_like(&next,t); }
+        if !personal.locked(&w) && !personal.has_exception(t) { next = case_like(&next,t); }
     }
     let w = fold(&next);
     if mode == Mode::Smart && !personal.locked(&w) {
         if let Some(g) = find(GRAMMAR,&format!("{p} {w}")) {
-            if !personal.locked(&p) && !personal.exceptions.iter().any(|e| e==g) { next = case_like(&next,g); }
+            if !personal.locked(&p) && !personal.has_exception(g) { next = case_like(&next,g); }
         }
-        if w == "ихний" && !personal.exceptions.iter().any(|e| e=="их") {
+        if w == "ихний" && !personal.has_exception("их") {
             next = case_like(&next,"их");
         }
     }
     if let Some(y) = find(YO,&fold(&next)) {
-        if !personal.locked(&fold(&next)) && !personal.exceptions.iter().any(|e| e==y) { next = case_like(&next,y); }
+        if !personal.locked(&fold(&next)) && !personal.has_exception(y) { next = case_like(&next,y); }
     }
     let f = fold(&next);
     let mut chars = next.chars();
@@ -272,7 +277,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
 pub fn sentence_prose_word(word:&str,personal:&Personal)->bool {
     if !plain_word(word)||word.encode_utf16().count()>40{return false;}
     let f=fold(word);
-    !personal.locked(&f)&&!personal.shortcuts.iter().any(|(key,_)|key==&f)
+    !personal.locked(&f)&&personal.shortcut(&f).is_none()
         &&is_known(&f,personal)&&!matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
         "import"|"export"|"def"|"from"|"return"|"select"|"insert"|"update"|"delete"|
         "public"|"private"|"static"|"print"|"type"|"use")
@@ -287,12 +292,12 @@ pub fn correct_initial_boundary(input:&str,mode:Mode,personal:&Personal)->Correc
     let Some(raw)=input.strip_suffix(' ') else { return corrected };
     let Some(word)=corrected.text.strip_suffix(' ') else { return corrected };
     if !plain_word(raw)||!plain_word(word)||personal.locked(&fold(raw))
-        || personal.locked(&fold(word))||personal.shortcuts.iter().any(|(key,_)|key==&fold(raw)) {
+        || personal.locked(&fold(word))||personal.shortcut(&fold(raw)).is_some() {
         return corrected;
     }
     if !sentence_prose_word(word,personal) { return corrected; }
     let upper=capitalize(word);
-    if personal.exceptions.contains(&fold(&upper)){return corrected;}
+    if personal.has_exception(&fold(&upper)){return corrected;}
     result(format!("{upper} "),false,input)
 }
 /// Word's native editing path has a stricter, equal-length single-token
@@ -305,7 +310,7 @@ pub fn correct_word_boundary(input: &str, mode: Mode, personal: &Personal) -> Co
         return unchanged();
     }
     let folded = fold(word);
-    if personal.shortcuts.iter().any(|(key,_)| key==&folded) { return unchanged(); }
+    if personal.shortcut(&folded).is_some() { return unchanged(); }
     let corrected = correct_boundary(input,mode,personal);
     let Some(after) = corrected.text.strip_suffix(' ') else { return unchanged() };
     if corrected.text.encode_utf16().count()!=input.encode_utf16().count()
@@ -326,7 +331,7 @@ pub fn suggest(prefix: &str, personal: &Personal) -> Vec<String> {
     if personal.locked(&prefix) { return Vec::new(); }
     let mut found: Vec<&str> = KNOWN.iter().copied()
         .chain(personal.words.iter().map(String::as_str))
-        .filter(|s| s.starts_with(&prefix) && *s!=prefix && !personal.exceptions.iter().any(|x| x==*s))
+        .filter(|s| s.starts_with(&prefix) && *s!=prefix && !personal.has_exception(s))
         .collect();
     found.sort_unstable_by(|a,b| a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b)));
     found.dedup();
@@ -697,6 +702,31 @@ mod tests {
             assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
             assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
         }
+    }
+    #[test]
+    fn full_sorted_personal_dictionary_preserves_policy() {
+        let mut p=Personal::default();
+        for i in (0..MAX_PERSONAL_WORDS).rev() {
+            let suffix=format!("{}{}{}",(b'a'+(i/676) as u8) as char,(b'a'+((i/26)%26) as u8) as char,(b'a'+(i%26) as u8) as char);
+            assert!(p.add_word(&format!("custom{suffix}")));
+            assert!(p.add_exception(&format!("except{suffix}")));
+            assert!(p.add_shortcut(&format!("key{suffix}"),"expanded"));
+        }
+        assert!(!p.add_word("overflow"));
+        assert!(!p.add_exception("overflow"));
+        assert!(!p.add_shortcut("overflow","expanded"));
+        assert!(p.add_word("CUSTOMAAA"));
+        assert!(p.add_exception("EXCEPTAAA"));
+        assert!(p.add_shortcut("KEYAAA","revised"));
+        assert_eq!(correct_boundary("keyaaa ",Mode::Smart,&p).text,"revised ");
+        assert_eq!(correct_boundary("keyaat ",Mode::Lite,&p).text,"expanded ");
+        assert_eq!(correct_boundary("ghbdtn ",Mode::Smart,&p).text,"привет ");
+        assert!(p.has_word("customaaa"));
+        assert!(p.has_exception("exceptaaa"));
+        assert_eq!(p.shortcut("keyaaa"),Some("revised"));
+        assert!(p.words.windows(2).all(|pair|pair[0]<pair[1]));
+        assert!(p.exceptions.windows(2).all(|pair|pair[0]<pair[1]));
+        assert!(p.shortcuts.windows(2).all(|pair|pair[0].0<pair[1].0));
     }
     #[test]
     fn safe_suggestions() {

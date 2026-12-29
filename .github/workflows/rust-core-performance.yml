@@ -1,0 +1,36 @@
+name: Rust core reproducible performance
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'rust-core/**'
+      - '.github/workflows/rust-core-performance.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: baseline
+          ref: f8774485765041df49f91eed3613518a5c883b23
+      - name: Test candidate and benchmark identical owned-input corpus on the same runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustc --version
+          cargo --version
+          cargo test --locked --manifest-path candidate/rust-core/Cargo.toml
+          cp candidate/rust-core/examples/throughput.rs baseline/rust-core/examples/throughput.rs
+          echo 'Baseline: f877448 (linear personal lookup)'
+          cargo run --locked --release --manifest-path baseline/rust-core/Cargo.toml --example throughput
+          echo 'Candidate: sorted personal lookup'
+          cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example throughput
