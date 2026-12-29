@@ -4,10 +4,10 @@ const exceptions=document.querySelector('#exceptions'),words=document.querySelec
 const status=document.querySelector('#status'),save=document.querySelector('#save'),reset=document.querySelector('#reset');
 const api=globalThis.CybTypePreferences;
 const KEY='preferences';
-const exportButton=document.querySelector('#export'),importFile=document.querySelector('#import-file'),importApply=document.querySelector('#import-apply'),backupStatus=document.querySelector('#backup-status');
+const exportButton=document.querySelector('#export'),chooseImport=document.querySelector('#choose-import'),importFile=document.querySelector('#import-file'),importApply=document.querySelector('#import-apply'),backupStatus=document.querySelector('#backup-status');
 let staged=null,working=false,loaded=false,snapshot;
 function show(value){mode.value=value.mode;exceptions.value=value.exceptions.join('\n');words.value=value.words.join('\n');shortcuts.value=value.shortcuts.map(pair=>pair.join(' | ')).join('\n');}
-function busy(value){working=value;save.disabled=value;reset.disabled=value;exportButton.disabled=value;importFile.disabled=value;importApply.disabled=value||!staged;}
+function busy(value){working=value;save.disabled=value;reset.disabled=value;exportButton.disabled=value;chooseImport.disabled=value;importFile.disabled=value;importApply.disabled=value||!staged;}
 function draft(){
   const a=api.parseLines(exceptions.value),b=api.parseLines(words.value),c=api.parseShortcuts(shortcuts.value);
   return a&&b&&c&&api.normalize({mode:mode.value,exceptions:a,words:b,shortcuts:c});
@@ -59,6 +59,7 @@ exportButton.addEventListener('click',()=>{
   try{link.click();backupStatus.textContent='Экспортирован видимый черновик. Храните файл локально.';}
   finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 });
+chooseImport.addEventListener('click',()=>{if(!working)importFile.click();});
 importFile.addEventListener('change',async ()=>{
   if(working)return;
   staged=null;const file=importFile.files?.[0];busy(true);

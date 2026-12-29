@@ -68,6 +68,12 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <span id=helpAK>Clinical record</span><div aria-describedby=helpAK><textarea id=fieldAK></textarea></div>
 <span id=helpAL>Ordinary help</span><span id=helpAM aria-describedby=helpAL>Nested help</span><textarea id=fieldAL aria-describedby=helpAM></textarea>
 <textarea id=fieldAN aria-label="Ordinary note" aria-description="Free text"></textarea>
+<textarea id=fieldAO aria-label="Code editor"></textarea>
+<div class=monaco-editor><textarea id=fieldAP></textarea></div>
+<div class=ace_editor><textarea id=fieldAQ></textarea></div>
+<div class=cm-editor><textarea id=fieldAR></textarea></div>
+<textarea id=fieldAS style="opacity:0"></textarea>
+<textarea id=fieldAT style="width:2px;height:2px;padding:0;border:0"></textarea>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -131,6 +137,12 @@ function Demo(){
 }
 ReactDOM.createRoot(document.getElementById("root")).render(h(Demo));
 </script>"""
+CODEMIRROR_HTML=b"""<!doctype html><meta charset=utf-8><title>CodeMirror synthetic code fixture</title>
+<link rel=stylesheet href=/cm/codemirror.css><textarea id=source></textarea><textarea id=ordinary></textarea>
+<script src=/cm/codemirror.js></script><script>
+window.cm=CodeMirror.fromTextArea(document.getElementById("source"),{lineNumbers:true});
+cm.setValue("const sentinel = 1;\\n");cm.setCursor(1,0);cm.focus();
+</script>"""
 class Handler(BaseHTTPRequestHandler):
     assets={}
 
@@ -140,6 +152,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path=="/trix" and "/trix.js" in self.assets:data,mime=TRIX_HTML,"text/html; charset=utf-8"
         elif self.path=="/pm" and "/pm/prosemirror-view.js" in self.assets:data,mime=PM_HTML,"text/html; charset=utf-8"
         elif self.path=="/react" and "/react/react.js" in self.assets:data,mime=REACT_HTML,"text/html; charset=utf-8"
+        elif self.path=="/cm" and "/cm/codemirror.js" in self.assets:data,mime=CODEMIRROR_HTML,"text/html; charset=utf-8"
         elif self.path in self.assets:data,mime=self.assets[self.path]
         elif self.path=="/favicon.ico":self.send_response(204);self.end_headers();return
         else:self.send_error(404);return
@@ -184,6 +197,13 @@ def main():
                 data=(Path(react_dir)/(name+".js")).read_bytes()
                 assert hashlib.sha256(data).hexdigest()==sha,name
                 Handler.assets["/react/"+name+".js"]=(data,"text/javascript")
+        cm_dir=os.environ.get("CYBTYPE_CM_DIST")
+        if cm_dir:
+            from fetch_codemirror_fixture import ASSETS as CM_ASSETS
+            for name,mime in [("codemirror.js","text/javascript"),("codemirror.css","text/css")]:
+                data=(Path(cm_dir)/name).read_bytes()
+                assert hashlib.sha256(data).hexdigest()==CM_ASSETS[name][1],name
+                Handler.assets["/cm/"+name]=(data,mime)
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         url=f"http://127.0.0.1:{server.server_port}/"
@@ -239,7 +259,12 @@ def main():
                         opt.set_viewport_size({"width":width,"height":850})
                         opt.emulate_media(color_scheme=scheme)
                         assert opt.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),"options horizontal overflow"
+                        expect(opt.locator("#backup")).not_to_have_attribute("open","")
                         opt.screenshot(path=str(visuals/f"options-{width}-{scheme}.png"),full_page=True)
+                        opt.locator("#backup summary").click()
+                        assert opt.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),"backup horizontal overflow"
+                        opt.screenshot(path=str(visuals/f"options-backup-{width}-{scheme}.png"),full_page=True)
+                        opt.locator("#backup summary").click()
                     opt.locator("#mode").select_option("lite")
                     opt.locator("#exceptions").fill("ghbdtn\nПрЕвЕт")
                     opt.locator("#words").fill("руддщ")
@@ -249,6 +274,7 @@ def main():
                     expect(opt.locator("#exceptions")).to_have_value("ghbdtn\nпревет")
                     # Explicit local backup: actual browser download, staged
                     # import, separate draft replacement and separate Save.
+                    opt.locator("#backup summary").click()
                     initial=worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")
                     with opt.expect_download() as downloaded:
                         opt.locator("#export").click()
@@ -261,7 +287,9 @@ def main():
                     alt={"format":backup["format"],"version":1,"preferences":{"mode":"off","exceptions":["synthetic"],"words":["пример"],"shortcuts":[["пример","Тестовый пример"]]}}
                     def import_bytes(data):
                         opt.locator("#import-file").set_input_files({"name":"synthetic.json","mimeType":"application/json","buffer":data})
-                    import_bytes(json.dumps(alt,ensure_ascii=False).encode("utf-8"))
+                    with opt.expect_file_chooser() as picker:
+                        opt.locator("#choose-import").click()
+                    picker.value.set_files({"name":"synthetic.json","mimeType":"application/json","buffer":json.dumps(alt,ensure_ascii=False).encode("utf-8")})
                     expect(opt.locator("#import-apply")).to_be_enabled()
                     expect(opt.locator("#mode")).to_have_value("lite")
                     assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
@@ -518,6 +546,10 @@ def main():
                     page.locator("#fieldAN").evaluate("(e)=>e.setAttribute('aria-description','Free text')")
                     prime("#fieldAN");type_text("ghbdtn ");expect_value("#fieldAN","Привет ");off()
                     print("DESCRIPTION GUARDS: explicit description and describedby, aggregate label/description, nested/missing refusal, dynamic disarm, ordinary rearm; neighbor unchanged.")
+                    for selector in ("#fieldAO","#fieldAP","#fieldAQ","#fieldAR","#fieldAS","#fieldAT"):
+                        page.locator(selector).focus();action("!")
+                        type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
+                    print("TECHNICAL SURFACES: explicit code descriptor, model host classes, invisible and tiny fields stay literal.")
                     # Explicit plaintext-only editing host; preserve its text-node identity.
                     plain=page.locator("#plain")
                     def plain_value(value):
@@ -802,6 +834,20 @@ def main():
                         print("REACT 18.3.1: controlled textarea and input model parity, rerender/F8, external model update refusal, sentence capitals, blur and sensitive relabel refusal.")
                     else:
                         print("REACT: SKIPPED (provide pinned CYBTYPE_REACT_DIST)")
+                    if cm_dir:
+                        page.goto(url+"cm")
+                        page.wait_for_function("window.cm && CodeMirror.version==='5.65.16'")
+                        page.evaluate("cm.focus()")
+                        assert page.evaluate("document.activeElement===cm.getInputField()")
+                        action("!")
+                        type_text("ghbdtn ")
+                        page.wait_for_function("cm.getValue()==='const sentinel = 1;\\nghbdtn '")
+                        page.locator("#ordinary").click();action("ON")
+                        type_text("ghbdtn ");expect_value("#ordinary","Привет ");off()
+                        assert page.evaluate("cm.getValue()")== "const sentinel = 1;\nghbdtn "
+                        print("CODEMIRROR 5.65.16: real model input refused and unchanged; fresh ordinary field still works.")
+                    else:
+                        print("CODEMIRROR: SKIPPED (provide pinned CYBTYPE_CM_DIST)")
                     # Host-owned fixture only: demonstrate that a toggle reuses
                     # the exact engine in the isolated world and that a stale
                     # content API is stopped rather than re-injected over.

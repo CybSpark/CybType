@@ -73,7 +73,9 @@ jobs:
         run: python ui_tests/fetch_pm_fixture.py "$RUNNER_TEMP/pm-fixture"
       - name: Fetch pinned React controlled editor fixture
         run: python ui_tests/fetch_react_fixture.py "$RUNNER_TEMP/react-fixture"
-      - run: CYBTYPE_REACT_DIST="$RUNNER_TEMP/react-fixture" CYBTYPE_PM_DIST="$RUNNER_TEMP/pm-fixture" CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
+      - name: Fetch pinned CodeMirror test fixture
+        run: python ui_tests/fetch_codemirror_fixture.py "$RUNNER_TEMP/cm-fixture"
+      - run: CYBTYPE_CM_DIST="$RUNNER_TEMP/cm-fixture" CYBTYPE_REACT_DIST="$RUNNER_TEMP/react-fixture" CYBTYPE_PM_DIST="$RUNNER_TEMP/pm-fixture" CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
       - name: Package exact verified extension
         run: |
           mkdir -p package

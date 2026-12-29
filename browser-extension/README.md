@@ -222,3 +222,13 @@ Before Save or Reset, the options page rechecks the exact stored preferences
 against the opened/saved snapshot and refuses detected changes by another
 options tab. This is a conservative conflict guard, not an atomic storage
 compare-and-swap. Export a draft before reopening if needed.
+
+### 0.2.14 technical editor safeguards
+
+Explicit code/terminal descriptors, known CodeMirror/Monaco/Ace host
+classes, code roles, invisible or tiny model inputs are not eligible.
+The local CI uses the exact official MIT CodeMirror 5.65.16 JS/CSS as a
+test-only model to verify safe pass-through; no package is included in
+the extension, no arbitrary editor text is read, and no new permissions.
+This is not a general code detector or compatibility claim for every
+editor/version.

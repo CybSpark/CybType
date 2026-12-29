@@ -40,7 +40,10 @@
   // another control's value. Unknown structure, large or unresolved labels
   // are refused, not treated as ordinary prose.
   const labelPersonal=/(?:full[\s_-]*name|first[\s_-]*name|last[\s_-]*name|given[\s_-]*name|family[\s_-]*name|surname|date[\s_-]*of[\s_-]*birth|personal[\s_-]*data|health[\s_-]*record|diagnosis|(?:^|[^\p{L}\p{N}])ф[.\s]*и[.\s]*о[.]?(?=$|[^\p{L}\p{N}])|фамили[яию]|отчеств|персональн[а-яё]*[\s_-]*данн|диагноз)/iu;
-  const unsafeDescriptor=value=>value.length>512||sensitive.test(value)||personalDescriptor.test(value)||personalIdentifier.test(value)||labelPersonal.test(value);
+  // Technical editor surfaces are never prose, even if a model uses an
+  // otherwise eligible hidden textarea to receive physical input.
+  const technicalDescriptor=/(?:^|[\s_:.\/-])(?:code[\s_-]*editor|source[\s_-]*code|terminal|console|sql[\s_-]*query|редактор[\s_-]*кода|исходный[\s_-]*код|терминал|консоль)(?=$|[\s_:.\/-])/iu;
+  const unsafeDescriptor=value=>value.length>512||sensitive.test(value)||personalDescriptor.test(value)||personalIdentifier.test(value)||labelPersonal.test(value)||technicalDescriptor.test(value);
   const inlineLabelTags=new Set(['SPAN','B','STRONG','I','EM','SMALL','ABBR','SUP','SUB','BR']);
   const rootLabelTags=new Set(['LABEL','LEGEND','SPAN','DIV','P','H1','H2','H3','H4','H5','H6','STRONG','B','EM','SMALL']);
   function labelDescriptor(root,selected){
@@ -198,9 +201,14 @@
        el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"],[data-sensitive]')||
        el.getClientRects().length===0||
        window!==window.top||!/^https?:$/.test(location.protocol)) return false;
+    if(el.closest('.CodeMirror,.cm-editor,.monaco-editor,.ace_editor,[role="code"]'))return false;
+    const rect=el.getBoundingClientRect();
+    // An invisible or tiny native input belonging to a model is not a
+    // selected visible editor. No reading its current value or surrounding text.
+    if(rect.width<8||rect.height<8)return false;
     const style=getComputedStyle(el);
     const inputMode=(el.getAttribute('inputmode')||'').trim().toLowerCase();
-    if(!['','text','search'].includes(inputMode)||style.visibility!=='visible'||style.display==='none'||
+    if(!['','text','search'].includes(inputMode)||style.visibility!=='visible'||style.display==='none'||style.opacity==='0'||
        style.webkitTextSecurity&&style.webkitTextSecurity!=='none')return false;
     // Inspect descriptors of the field and its containers, not neighboring values.
     for(let ancestor=el;ancestor&&ancestor!==document.body;ancestor=ancestor.parentElement){
