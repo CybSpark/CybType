@@ -7,7 +7,7 @@ import threading
 import webbrowser
 
 WEB=Path(__file__).parent/"web"
-ASSETS={"/":("index.html","text/html; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/frequency-data.js":("frequency-data.js","application/javascript; charset=utf-8"),"/engine.js":("engine.js","application/javascript; charset=utf-8"),"/trainer.js":("trainer.js","application/javascript; charset=utf-8"),"/app.js":("app.js","application/javascript; charset=utf-8")}
+ASSETS={"/":("index.html","text/html; charset=utf-8"),"/style.css":("style.css","text/css; charset=utf-8"),"/frequency-data.js":("frequency-data.js","application/javascript; charset=utf-8"),"/engine.js":("engine.js","application/javascript; charset=utf-8"),"/trainer.js":("trainer.js","application/javascript; charset=utf-8"),"/app.js":("app.js","application/javascript; charset=utf-8"),"/browser-preferences.js":("browser-preferences.js","application/javascript; charset=utf-8")}
 
 class App(BaseHTTPRequestHandler):
     def do_GET(self):

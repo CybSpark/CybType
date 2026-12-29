@@ -5,6 +5,7 @@ import hashlib, json, shutil, zipfile, sys
 ROOT=Path(__file__).resolve().parents[1]
 def build(output: Path):
     source=ROOT/"browser-extension"
+    assert (source/"settings.js").read_bytes()==(ROOT/"web"/"browser-preferences.js").read_bytes(), "Shared preference format out of sync"
     target=output.resolve()
     if target.exists(): raise ValueError("Choose a new, empty output path")
     target.mkdir(parents=True)

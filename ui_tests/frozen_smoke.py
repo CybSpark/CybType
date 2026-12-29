@@ -31,7 +31,7 @@ def main():
                     raise
                 time.sleep(0.5)
         for path, marker in [("", "CybType"), ("frequency-data.js", "CybTypeFrequencyPairs"), ("engine.js", "CybTypeEngine"),
-                             ("trainer.js", "CybTypeTrainer"), ("app.js", "editor"),
+                             ("trainer.js", "CybTypeTrainer"), ("browser-preferences.js", "CybTypePreferences"), ("app.js", "editor"),
                              ("style.css", "--")]:
             with urllib.request.urlopen(base + path, timeout=5) as response:
                 assert response.status == 200

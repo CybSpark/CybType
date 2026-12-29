@@ -666,6 +666,13 @@ kbd {
  <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="40" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
  <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. До 40 букв одного алфавита. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="40" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
  </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. До 32 букв одного алфавита, фраза до 79 символов. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="32" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="79" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
+ <article class="card"><details id="transfer-details"><summary><b>Перенос словаря между редактором и браузером</b></summary>
+ <p>Локальный файл передаёт только совместимые слова, исключения и сокращения. Импорт добавляет их к вашему словарю, не меняет режим, правила или набранный текст. Разные варианты одного сокращения не будут перезаписаны.</p>
+ <div class="editor-toolbar"><button type="button" class="ghost" id="dict-export">Скачать JSON для браузера</button><button type="button" class="ghost" id="dict-choose">Выбрать JSON из браузера</button></div>
+ <input id="dict-file" type="file" accept=".json,application/json" hidden aria-label="Импорт словаря CybType">
+ <p class="muted" id="dict-transfer-feedback" role="status" aria-live="polite"></p>
+ <button type="button" class="primary" id="dict-apply" disabled>Добавить к словарю</button>
+ </details></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
  <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>
@@ -1387,6 +1394,74 @@ kbd {
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);
 
+/* Explicit, local-only preferences. No typed editor text enters this module. */
+(() => {
+  'use strict';
+  const DEFAULT=Object.freeze({mode:'smart',exceptions:Object.freeze([]),words:Object.freeze([]),shortcuts:Object.freeze([])});
+  const letters=/^(?:[A-Za-z]+|[А-Яа-яЁё]+)$/u;
+  function normalize(value){
+    if(value===undefined)return {mode:DEFAULT.mode,exceptions:[],words:[],shortcuts:[]};
+    if(!value||typeof value!=='object'||Array.isArray(value)||
+       !['smart','lite','off'].includes(value.mode))return null;
+    const valid=list=>{
+      if(!Array.isArray(list)||list.length>512||list.some(w=>typeof w!=='string'||w.length>40||!letters.test(w)))return null;
+      return [...new Set(list.map(w=>w.toLowerCase()))];
+    };
+    const exceptions=valid(value.exceptions),words=valid(value.words);
+    if(!exceptions||!words)return null;
+    // Older explicit preference records have no shortcuts. Each expansion
+    // is a user-entered one/two-word phrase, never arbitrary markup or code.
+    const pairs=value.shortcuts===undefined?[]:value.shortcuts;
+    if(!Array.isArray(pairs)||pairs.length>128)return null;
+    const entries=new Map();
+    for(const pair of pairs){
+      if(!Array.isArray(pair)||pair.length!==2||typeof pair[0]!=='string'||
+         typeof pair[1]!=='string'||pair[0].length>32||!letters.test(pair[0])||
+         pair[1].length>79||!pair[1].split(' ').every(w=>letters.test(w))||
+         pair[1].split(' ').length>2)return null;
+      const key=pair[0].toLowerCase();
+      if(['constructor','prototype'].includes(key)||entries.has(key)&&entries.get(key)!==pair[1])return null;
+      entries.set(key,pair[1]);
+    }
+    return {mode:value.mode,exceptions,words,shortcuts:[...entries]};
+  }
+  function parseLines(value){
+    if(typeof value!=='string'||value.length>22000)return null;
+    const lines=value.split(/\r?\n/u).map(x=>x.trim()).filter(Boolean);
+    return normalize({mode:'smart',exceptions:lines,words:[]})?.exceptions??null;
+  }
+  function parseShortcuts(value){
+    if(typeof value!=='string'||value.length>15000)return null;
+    const pairs=[];
+    for(const line of value.split(/\r?\n/u).map(x=>x.trim()).filter(Boolean)){
+      const parts=line.split('|').map(x=>x.trim());
+      if(parts.length!==2)return null;
+      pairs.push(parts);
+    }
+    return normalize({mode:'smart',exceptions:[],words:[],shortcuts:pairs})?.shortcuts??null;
+  }
+  const BACKUP_MAX_BYTES=128*1024;
+  const BACKUP_FORMAT='CybType-browser-preferences';
+  const exactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+  function encodeBackup(value){
+    const prefs=normalize(value);
+    if(value===undefined||!prefs)return null;
+    const text=JSON.stringify({format:BACKUP_FORMAT,version:1,preferences:prefs},null,2)+'\n';
+    return new TextEncoder().encode(text).length<=BACKUP_MAX_BYTES?text:null;
+  }
+  function parseBackup(text){
+    if(typeof text!=='string'||text.length>BACKUP_MAX_BYTES||new TextEncoder().encode(text).length>BACKUP_MAX_BYTES)return null;
+    try{
+      const data=JSON.parse(text);
+      if(!exactKeys(data,['format','version','preferences'])||data.format!==BACKUP_FORMAT||data.version!==1||
+         !exactKeys(data.preferences,['mode','exceptions','words','shortcuts']))return null;
+      return normalize(data.preferences);
+    }catch{return null;}
+  }
+  globalThis.CybTypePreferences=Object.freeze({normalize,parseLines,parseShortcuts,encodeBackup,parseBackup,BACKUP_MAX_BYTES});
+})();
+
 (function(root){
 "use strict";
 const RULES=[
@@ -1405,6 +1480,11 @@ const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
 RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
 const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
 const STORAGE="cybtype-settings-v1";
+// Browser and offline editor use one identical bounded JSON format. Node
+// unit tests load the same pure module; it has no storage or browser access.
+if(typeof module==="object"&&module.exports&&!root.CybTypePreferences)require("./browser-preferences.js");
+const portable=root.CybTypePreferences;
+
 function legacyWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
 function validWord(x){return typeof x==="string"&&x.length<=40&&(/^[A-Za-z]+$/.test(x)||/^[А-Яа-яЁё]+$/u.test(x))}
 function validShortcut(k,v){return validWord(k)&&k.length<=32&&typeof v==="string"&&v.trim().length>0&&v.length<=79&&!/[\x00-\x1f\x7f-\x9f]/.test(v)&&!["constructor","prototype"].includes(k.toLowerCase())}
@@ -1424,6 +1504,25 @@ function sanitizeSettings(value){
   for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(legacyWord(k)&&k.length<=32&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
  return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
+}
+function exportBrowserDictionary(settings){
+ if(!portable)return null;
+ return portable.encodeBackup({mode:settings.mode,exceptions:settings.exceptions,words:settings.words,shortcuts:Object.entries(settings.shortcuts)});
+}
+function mergeBrowserDictionary(settings,prefs){
+ if(!portable||!prefs)return {error:"format"};
+ const incoming=portable.normalize(prefs);
+ if(!incoming)return {error:"format"};
+ const exceptions=[...new Set([...settings.exceptions,...incoming.exceptions])];
+ const words=[...new Set([...settings.words,...incoming.words])];
+ const shortcuts=Object.assign(Object.create(null),settings.shortcuts);
+ for(const [key,value] of incoming.shortcuts){
+  if(Object.hasOwn(shortcuts,key)&&shortcuts[key]!==value)return {error:"conflict"};
+  shortcuts[key]=value;
+ }
+ if(exceptions.length>500||words.length>500||Object.keys(shortcuts).length>300)return {error:"limit"};
+ return {settings:{...settings,exceptions,words,shortcuts},
+  added:exceptions.length-settings.exceptions.length+words.length-settings.words.length+Object.keys(shortcuts).length-Object.keys(settings.shortcuts).length};
 }
 function makeTransaction(before,after,caret){
  let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
@@ -1450,7 +1549,7 @@ function journalPair(change){
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,validWord,validShortcut,activePersonal,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -1664,6 +1763,46 @@ $("add-exception").addEventListener("click",()=>addWord("exception-input","excep
 $("add-word").addEventListener("click",()=>addWord("word-input","words"));
 $("add-shortcut").addEventListener("click",addShortcut);
 for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
+const dictFile=$("dict-file"),dictChoose=$("dict-choose"),dictApply=$("dict-apply"),dictExport=$("dict-export"),dictTransfer=$("dict-transfer-feedback");
+let imported=null,transferBusy=false;
+const transferState=busy=>{transferBusy=busy;dictChoose.disabled=busy;dictFile.disabled=busy;dictExport.disabled=busy;dictApply.disabled=busy||!imported;};
+dictExport.addEventListener("click",()=>{
+ if(transferBusy)return;
+ const text=exportBrowserDictionary(settings);
+ if(!text){dictTransfer.textContent="Словарь не полностью совместим с браузером: до 512 слов в каждом списке и 128 простых сокращений из одного или двух слов. Файл не создан, ничего не потеряно.";return;}
+ download("CybType-settings.json",text,"application/json;charset=utf-8");
+ dictTransfer.textContent="Словарь экспортирован. Файл содержит ваши явно заданные слова и сокращения; храните его локально.";
+});
+dictChoose.addEventListener("click",()=>{if(!transferBusy)dictFile.click()});
+dictFile.addEventListener("change",async()=>{
+ if(transferBusy)return;
+ imported=null;const file=dictFile.files?.[0];transferState(true);
+ try{
+  if(!file||!portable||file.size>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл не выбран или превышает 128 КиБ.";return;}
+  const bytes=await file.arrayBuffer();
+  if(bytes.byteLength>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл превышает 128 КиБ.";return;}
+  const prefs=portable.parseBackup(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  if(!prefs){dictTransfer.textContent="Некорректный файл словаря.";return;}
+  const preview=mergeBrowserDictionary(settings,prefs);
+  if(preview.error){dictTransfer.textContent=preview.error==="conflict"?"Найдено сокращение с другим значением. Словарь не изменён.":"Достигнут лимит словаря. Словарь не изменён.";return;}
+  imported=prefs;dictTransfer.textContent="Файл проверен. Новых записей: "+preview.added+". Для применения нажмите «Добавить к словарю».";
+ }catch{dictTransfer.textContent="Не удалось прочитать файл словаря."}
+ finally{dictFile.value="";transferState(false);}
+});
+dictApply.addEventListener("click",()=>{
+ if(transferBusy||!imported)return;
+ const preview=mergeBrowserDictionary(settings,imported);
+ if(preview.error){imported=null;transferState(false);dictTransfer.textContent="Словарь изменился или найден конфликт. Ничего не добавлено; проверьте файл заново.";return;}
+ try{
+  // Preserve another tab's detectable settings changes; no atomic localStorage CAS.
+  const snapshot=value=>JSON.stringify(value,(_,item)=>item&&typeof item==="object"&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+  const stored=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"));
+  if(snapshot(stored)!==snapshot(settings)){dictTransfer.textContent="Настройки изменились в другой вкладке. Словарь не изменён.";return;}
+  root.localStorage.setItem(STORAGE,JSON.stringify(preview.settings));
+  settings=preview.settings;imported=null;transferState(false);renderDictionary();updateSuggestions();
+  dictTransfer.textContent="Словарь сохранён. Добавлено записей: "+preview.added+". Режим и текст не изменены.";
+ }catch{dictTransfer.textContent="Не удалось сохранить словарь. Ничего не добавлено."}
+});
 $("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
 $("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session correction metadata only; review timing and categories before sharing.",entries:journal},null,2),"application/json"));
 markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");

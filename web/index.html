@@ -3,7 +3,7 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CybType — умный помощник ввода</title>
 <link rel="stylesheet" href="style.css">
-<script defer src="frequency-data.js"></script><script defer src="engine.js"></script><script defer src="trainer.js"></script><script defer src="app.js"></script>
+<script defer src="frequency-data.js"></script><script defer src="engine.js"></script><script defer src="trainer.js"></script><script defer src="browser-preferences.js"></script><script defer src="app.js"></script>
 </head><body>
 <div class="shell">
 <aside class="sidebar">
@@ -53,6 +53,13 @@
  <article class="card"><h2>Не исправлять</h2><p>Добавьте слова, аббревиатуры или названия, которые помощник должен оставить как есть.</p><div class="formline"><input id="exception-input" maxlength="40" placeholder="Например: ИБ" aria-label="Слово-исключение"><button id="add-exception" class="primary" type="button">Добавить</button></div><div id="exceptions-list" class="token-list"></div></article>
  <article class="card"><h2>Личный словарь</h2><p>Слова для распознавания раскладки и автодополнения. До 40 букв одного алфавита. Не добавляйте пароли или конфиденциальную информацию.</p><div class="formline"><input id="word-input" maxlength="40" placeholder="Например: Азов" aria-label="Слово словаря"><button id="add-word" class="primary" type="button">Добавить</button></div><div id="words-list" class="token-list"></div></article>
  </div><article class="card"><h2>Сокращения и замены</h2><p>Например <b>здр</b> → <b>Здравствуйте</b>. Введите сокращение и нажмите пробел в редакторе. До 32 букв одного алфавита, фраза до 79 символов. Не используйте для секретов.</p><div class="formline abbreviation"><input id="shortcut-input" maxlength="32" placeholder="Сокращение" aria-label="Сокращение"><input id="expansion-input" maxlength="79" placeholder="Полный текст" aria-label="Полный текст"><button id="add-shortcut" class="primary" type="button">Добавить</button></div><div id="shortcut-list"></div><p id="dict-feedback" role="status" aria-live="polite" class="muted"></p></article>
+ <article class="card"><details id="transfer-details"><summary><b>Перенос словаря между редактором и браузером</b></summary>
+ <p>Локальный файл передаёт только совместимые слова, исключения и сокращения. Импорт добавляет их к вашему словарю, не меняет режим, правила или набранный текст. Разные варианты одного сокращения не будут перезаписаны.</p>
+ <div class="editor-toolbar"><button type="button" class="ghost" id="dict-export">Скачать JSON для браузера</button><button type="button" class="ghost" id="dict-choose">Выбрать JSON из браузера</button></div>
+ <input id="dict-file" type="file" accept=".json,application/json" hidden aria-label="Импорт словаря CybType">
+ <p class="muted" id="dict-transfer-feedback" role="status" aria-live="polite"></p>
+ <button type="button" class="primary" id="dict-apply" disabled>Добавить к словарю</button>
+ </details></article>
 </section>
 <section id="tab-journal" class="tab" hidden>
  <article class="card"><div class="card-head"><div><h1>Журнал исправлений</h1><p>До 100 событий в текущей вкладке. Записываются только время и категория, без текста и сокращений.</p></div><div class="editor-toolbar"><button type="button" id="export-log" class="ghost">Скачать JSON</button><button type="button" id="clear-log" class="ghost destructive">Очистить</button></div></div><div id="journal-list"></div><small>При закрытии или обновлении страницы журнал исчезает. Файл экспорта содержит только время и категорию — проверьте перед передачей.</small></article>

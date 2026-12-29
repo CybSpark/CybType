@@ -52,3 +52,33 @@ test("caret correction avoids an incomplete token after the caret",()=>{
  assert.equal(app.applyAtCaret('ghbdtn world',7,engine,settings).text,'ghbdtn world');
  assert.equal(app.applyAtCaret('ghbdtn  world',7,engine,settings).text,'Привет  world');
 });
+test("browser dictionary interop adds compatible data, preserves independent mode/rules/legacy preferences",()=>{
+ const settings=app.sanitizeSettings({mode:"lite",exceptions:["ghbdtn"],words:["свой"],shortcuts:{дбр:"Добрый день"},rules:{typo:false},logEnabled:true});
+ const text=app.exportBrowserDictionary(settings);
+ const prefs=globalThis.CybTypePreferences.parseBackup(text);
+ assert.equal(prefs.mode,"lite");
+ assert.deepEqual(prefs.shortcuts,[["дбр","Добрый день"]]);
+ const incoming={mode:"off",exceptions:["hello","ghbdtn"],words:["пример"],shortcuts:[["дбр","Добрый день"],["спс","Спасибо большое"]]};
+ const res=app.mergeBrowserDictionary(settings,incoming);
+ assert.equal(res.added,3);
+ assert.equal(res.settings.mode,"lite");
+ assert.equal(res.settings.rules.typo,false);
+ assert.equal(res.settings.logEnabled,true);
+ assert.deepEqual(res.settings.words,["свой","пример"]);
+ assert.deepEqual(res.settings.exceptions,["ghbdtn","hello"]);
+ assert.equal(res.settings.shortcuts.спс,"Спасибо большое");
+ assert.equal(settings.shortcuts.спс,undefined);
+ assert.ok(!text.includes("logEnabled"));
+ assert.ok(!text.includes("rules"));
+});
+test("dictionary transfer refuses conflicting or lossy export and oversized merge",()=>{
+ const settings=app.sanitizeSettings({shortcuts:{дбр:"Добрый день"}});
+ const incoming={mode:"smart",exceptions:[],words:[],shortcuts:[["дбр","Другое"]]};
+ assert.deepEqual(app.mergeBrowserDictionary(settings,incoming),{error:"conflict"});
+ assert.equal(settings.shortcuts.дбр,"Добрый день");
+ assert.equal(app.exportBrowserDictionary(app.sanitizeSettings({shortcuts:{слово:"Один два три"}})),null);
+ assert.equal(app.exportBrowserDictionary(app.sanitizeSettings({words:["aб"]})),null);
+ const full=app.sanitizeSettings({words:Array.from({length:500},(_,i)=>i.toString(2).replaceAll("0","а").replaceAll("1","б"))});
+ assert.deepEqual(app.mergeBrowserDictionary(full,{mode:"smart",words:["новое"],exceptions:[],shortcuts:[]}),{error:"limit"});
+ assert.equal(full.words.length,500);
+});

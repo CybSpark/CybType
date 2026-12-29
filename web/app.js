@@ -16,6 +16,11 @@ const RULE_LABEL=Object.fromEntries(RULES.map(r=>[r[0],r[1]]));
 RULE_LABEL.manual="Ручная смена раскладки";RULE_LABEL.completion="Дополнение слова";
 const ONLY_WORD=/^[A-Za-zА-Яа-яЁё]+$/u;
 const STORAGE="cybtype-settings-v1";
+// Browser and offline editor use one identical bounded JSON format. Node
+// unit tests load the same pure module; it has no storage or browser access.
+if(typeof module==="object"&&module.exports&&!root.CybTypePreferences)require("./browser-preferences.js");
+const portable=root.CybTypePreferences;
+
 function legacyWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
 function validWord(x){return typeof x==="string"&&x.length<=40&&(/^[A-Za-z]+$/.test(x)||/^[А-Яа-яЁё]+$/u.test(x))}
 function validShortcut(k,v){return validWord(k)&&k.length<=32&&typeof v==="string"&&v.trim().length>0&&v.length<=79&&!/[\x00-\x1f\x7f-\x9f]/.test(v)&&!["constructor","prototype"].includes(k.toLowerCase())}
@@ -35,6 +40,25 @@ function sanitizeSettings(value){
   for(const [k,v] of Object.entries(raw.shortcuts).slice(0,300))if(legacyWord(k)&&k.length<=32&&typeof v==="string"&&v.trim()&&v.length<=120&&!/[\r\n]/.test(v)&&k!=="constructor"&&k!=="prototype"){shortcuts[k.toLowerCase()]=v}
  }
  return {mode:["smart","lite","off"].includes(raw.mode)?raw.mode:"smart",rules,exceptions:list(raw.exceptions),words:list(raw.words),shortcuts,completion:raw.completion!==false,logEnabled:raw.logEnabled===true}
+}
+function exportBrowserDictionary(settings){
+ if(!portable)return null;
+ return portable.encodeBackup({mode:settings.mode,exceptions:settings.exceptions,words:settings.words,shortcuts:Object.entries(settings.shortcuts)});
+}
+function mergeBrowserDictionary(settings,prefs){
+ if(!portable||!prefs)return {error:"format"};
+ const incoming=portable.normalize(prefs);
+ if(!incoming)return {error:"format"};
+ const exceptions=[...new Set([...settings.exceptions,...incoming.exceptions])];
+ const words=[...new Set([...settings.words,...incoming.words])];
+ const shortcuts=Object.assign(Object.create(null),settings.shortcuts);
+ for(const [key,value] of incoming.shortcuts){
+  if(Object.hasOwn(shortcuts,key)&&shortcuts[key]!==value)return {error:"conflict"};
+  shortcuts[key]=value;
+ }
+ if(exceptions.length>500||words.length>500||Object.keys(shortcuts).length>300)return {error:"limit"};
+ return {settings:{...settings,exceptions,words,shortcuts},
+  added:exceptions.length-settings.exceptions.length+words.length-settings.words.length+Object.keys(shortcuts).length-Object.keys(settings.shortcuts).length};
 }
 function makeTransaction(before,after,caret){
  let left=0,right=0;while(left<before.length&&left<after.length&&before[left]===after[left])left++;
@@ -61,7 +85,7 @@ function journalPair(change){
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,validWord,validShortcut,activePersonal,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -275,6 +299,46 @@ $("add-exception").addEventListener("click",()=>addWord("exception-input","excep
 $("add-word").addEventListener("click",()=>addWord("word-input","words"));
 $("add-shortcut").addEventListener("click",addShortcut);
 for(const id of ["exception-input","word-input","shortcut-input","expansion-input"])$(id).addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();if(id==="exception-input")addWord(id,"exceptions");else if(id==="word-input")addWord(id,"words");else addShortcut()}});
+const dictFile=$("dict-file"),dictChoose=$("dict-choose"),dictApply=$("dict-apply"),dictExport=$("dict-export"),dictTransfer=$("dict-transfer-feedback");
+let imported=null,transferBusy=false;
+const transferState=busy=>{transferBusy=busy;dictChoose.disabled=busy;dictFile.disabled=busy;dictExport.disabled=busy;dictApply.disabled=busy||!imported;};
+dictExport.addEventListener("click",()=>{
+ if(transferBusy)return;
+ const text=exportBrowserDictionary(settings);
+ if(!text){dictTransfer.textContent="Словарь не полностью совместим с браузером: до 512 слов в каждом списке и 128 простых сокращений из одного или двух слов. Файл не создан, ничего не потеряно.";return;}
+ download("CybType-settings.json",text,"application/json;charset=utf-8");
+ dictTransfer.textContent="Словарь экспортирован. Файл содержит ваши явно заданные слова и сокращения; храните его локально.";
+});
+dictChoose.addEventListener("click",()=>{if(!transferBusy)dictFile.click()});
+dictFile.addEventListener("change",async()=>{
+ if(transferBusy)return;
+ imported=null;const file=dictFile.files?.[0];transferState(true);
+ try{
+  if(!file||!portable||file.size>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл не выбран или превышает 128 КиБ.";return;}
+  const bytes=await file.arrayBuffer();
+  if(bytes.byteLength>portable.BACKUP_MAX_BYTES){dictTransfer.textContent="Файл превышает 128 КиБ.";return;}
+  const prefs=portable.parseBackup(new TextDecoder("utf-8",{fatal:true}).decode(bytes));
+  if(!prefs){dictTransfer.textContent="Некорректный файл словаря.";return;}
+  const preview=mergeBrowserDictionary(settings,prefs);
+  if(preview.error){dictTransfer.textContent=preview.error==="conflict"?"Найдено сокращение с другим значением. Словарь не изменён.":"Достигнут лимит словаря. Словарь не изменён.";return;}
+  imported=prefs;dictTransfer.textContent="Файл проверен. Новых записей: "+preview.added+". Для применения нажмите «Добавить к словарю».";
+ }catch{dictTransfer.textContent="Не удалось прочитать файл словаря."}
+ finally{dictFile.value="";transferState(false);}
+});
+dictApply.addEventListener("click",()=>{
+ if(transferBusy||!imported)return;
+ const preview=mergeBrowserDictionary(settings,imported);
+ if(preview.error){imported=null;transferState(false);dictTransfer.textContent="Словарь изменился или найден конфликт. Ничего не добавлено; проверьте файл заново.";return;}
+ try{
+  // Preserve another tab's detectable settings changes; no atomic localStorage CAS.
+  const snapshot=value=>JSON.stringify(value,(_,item)=>item&&typeof item==="object"&&!Array.isArray(item)?Object.fromEntries(Object.keys(item).sort().map(key=>[key,item[key]])):item);
+  const stored=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"));
+  if(snapshot(stored)!==snapshot(settings)){dictTransfer.textContent="Настройки изменились в другой вкладке. Словарь не изменён.";return;}
+  root.localStorage.setItem(STORAGE,JSON.stringify(preview.settings));
+  settings=preview.settings;imported=null;transferState(false);renderDictionary();updateSuggestions();
+  dictTransfer.textContent="Словарь сохранён. Добавлено записей: "+preview.added+". Режим и текст не изменены.";
+ }catch{dictTransfer.textContent="Не удалось сохранить словарь. Ничего не добавлено."}
+});
 $("clear-log").addEventListener("click",()=>{journal=[];renderJournal()});
 $("export-log").addEventListener("click",()=>download("CybType-session-corrections.json",JSON.stringify({warning:"Session correction metadata only; review timing and categories before sharing.",entries:journal},null,2),"application/json"));
 markMode();renderRules();renderDictionary();renderJournal();stats();showTab("editor");

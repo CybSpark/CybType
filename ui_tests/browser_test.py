@@ -92,6 +92,46 @@ def main():
         page.locator("#shortcut-input").fill("дбр")
         page.locator("#expansion-input").fill("Добрый день")
         page.locator("#add-shortcut").click()
+        # Browser-compatible local dictionary transfer uses the same strict
+        # JSON schema, never the entered text or editor-only rule switches.
+        page.locator("#transfer-details summary").click()
+        before=page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")
+        old_text=editor.input_value()
+        with page.expect_download() as downloaded:
+            page.locator("#dict-export").click()
+        data=Path(downloaded.value.path()).read_bytes()
+        exported=json.loads(data)
+        assert set(exported)=={"format","version","preferences"}
+        assert exported["preferences"]["exceptions"]==before["exceptions"]
+        assert exported["preferences"]["shortcuts"]==[[k,v] for k,v in before["shortcuts"].items()]
+        assert "SyntheticSecret" not in data.decode()
+        incoming={"format":exported["format"],"version":1,"preferences":{"mode":"off","exceptions":["synthetic"],"words":["пример"],"shortcuts":[["спс","Спасибо большое"]]}}
+        with page.expect_file_chooser() as picker:
+            page.locator("#dict-choose").click()
+        picker.value.set_files({"name":"browser.json","mimeType":"application/json","buffer":json.dumps(incoming,ensure_ascii=False).encode()})
+        expect(page.locator("#dict-apply")).to_be_enabled()
+        expect(page.locator("#dict-transfer-feedback")).to_contain_text("Новых записей: 3")
+        assert page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")==before
+        page.locator("#dict-apply").click()
+        expect(page.locator("#dict-transfer-feedback")).to_contain_text("Добавлено записей: 3")
+        after=page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")
+        assert after["mode"]==before["mode"] and after["rules"]==before["rules"] and after["logEnabled"]==before["logEnabled"]
+        assert after["exceptions"]==before["exceptions"]+["synthetic"]
+        assert after["words"]==before["words"]+["пример"]
+        assert after["shortcuts"]=={**before["shortcuts"],"спс":"Спасибо большое"}
+        assert editor.input_value()==old_text
+        conflict={**incoming,"preferences":{**incoming["preferences"],"shortcuts":[["дбр","Другое"]]}}
+        for content,msg in [(json.dumps(conflict,ensure_ascii=False).encode(),"другим значением"),(b"{bad","Некорректный"),(b"x"*(128*1024+1),"превышает")]:
+            page.locator("#dict-file").set_input_files({"name":"invalid.json","mimeType":"application/json","buffer":content})
+            expect(page.locator("#dict-transfer-feedback")).to_contain_text(msg)
+            expect(page.locator("#dict-apply")).to_be_disabled()
+            assert page.evaluate("JSON.parse(localStorage.getItem('cybtype-settings-v1'))")==after
+        page.locator("#shortcut-input").fill("длин")
+        page.locator("#expansion-input").fill("Раз два три")
+        page.locator("#add-shortcut").click()
+        page.locator("#dict-export").click()
+        expect(page.locator("#dict-transfer-feedback")).to_contain_text("Файл не создан")
+        print("DICTIONARY TRANSFER: actual compatible download/import merge, text/mode/rules preserved, conflict/invalid/oversize and lossy export refused.")
         page.locator("[data-tab=editor]").click()
         editor.fill("ghbdtn")
         editor.press("Space")
