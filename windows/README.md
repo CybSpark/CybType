@@ -73,18 +73,6 @@ The separate Word toggle is disabled by default, with a warning and explicit
 opt-in. The dual-architecture package includes x86 and x64 modules; an actual interactive acceptance test for the matching Word architecture is required. A real Word x86 check loaded the module but did not demonstrate correction because Word omitted InputScope. Real Word trials also showed incomplete synchronous edits and text-change notifications. The candidate now passes input through while observing only native caret position deltas after each eligible key; Word application events invalidate position chains. At a proven space boundary it requires fresh ordinary-document NativeOM evidence and independent asynchronous TSF read scope before checking only the bounded fresh token. The equal-length RU/EN layout correction then uses Word's native Range API after rechecking exact document identity, caret, bounded text and conservative uniform font attributes. Protected, read-only, final or restricted documents, mixed or unknown formatting, and documents with fields/form fields/content controls are rejected. This path is experimental. In an earlier exact x86 research build, real Word corrected 11/12 recognized synthetic words in both directions; Ctrl+Z and homogeneous bold passed, but one rapid word was missed. The exact build `52ce3d0` was tested in actual Word x86 on 2026-12-29: 6/6 first words after a 350 ms Enter pause, 4/4 after an ordinary first word, 20/20 consecutive words with an additional 65 ms between key calls, Ctrl+Z and 4/4 content-control refusals passed. With no added inter-key delay the stress series gave 17/20; unconfirmed input safely passes through. No x64 Word or general compatibility claim. Earlier build `131e775` also refused documents containing PAGE. The optional **Диагностика Word** window shows only in-memory stage flags for the blank test document; closing it clears them. There is no text, key logging, counts, timestamp or disk storage. All permission, focus, TSF and fresh-range gates remain; explicit private/other or unverified scope passes through.
 See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). Word preview handles only equal-length dictionary layout repair after a space; Enter, automatic profile switching, F8 and double-Shift undo are not enabled in this path. Ordinary Word Undo passed in the exact combined x86 build described above; each subsequent build needs repeat acceptance.
 
-### Final word at Enter (standard multiline preview)
-
-In the native composition path, a complete owned word without a trailing
-space can now be repaired before an unmodified Enter in an ordinary standard
-Unicode multiline EDIT/RichEdit. The ordinary scope, exact service-owned
-range, collapsed caret and focus checks remain mandatory. Enter is passed to the
-host unchanged; no trailing Space or automatic language change is introduced
-by this new boundary. Existing Space behavior, private/unknown scopes and
-single-line fields are unchanged. The separate Word committed-input adapter
-still uses its existing Space-only validation. Actual hosted synthetic editor
-acceptance is required; this is not support for arbitrary custom editors.
-
 ## System-wide developer preview
 
 The separate System mode toggle defaults off and requires explicit opt-in.
@@ -116,6 +104,15 @@ Synthetic Windows CI runs the same test UI under a **different executable
 basename not on the original allowlist** with mode off and on; test verifies
 ordinary input and F8, protected/ambiguous/URL fields, exact exclusion and
 removal, and pause. This is separate from tests of actual classic Notepad.
+A fresh ordinary control can start a new composition after a verified TSF
+context switch. If an old composition reference survives a child-control
+switch, it is discarded without reading or editing its range; the new
+focus, scope and collapsed caret must pass the same checks again before
+the first new letter is accepted. Unexpected edits or caret movement within
+the same context still fail closed. Synthetic acceptance switches between
+two ordinary RichEdit controls during unfinished input, then checks the
+first word and isolated undo in the second.
+
 An x86 build and smoke/conditional actual input test are provided separately,
 see [README-x86.md](README-x86.md). Mixed x64+x86 registration is not yet a
 verified installer.

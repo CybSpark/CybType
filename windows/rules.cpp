@@ -69,17 +69,6 @@ Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* 
  if(n<0||static_cast<std::size_t>(n)>output.size()||(flags&~3u))return unchanged;
  return {decode(output,n),(flags&1u)!=0};
 }
-Correction correct_commit(std::wstring_view owned,Mode mode,const Dictionary* dictionary){
- // Enter is a host-owned boundary; reuse exactly the Space rules without
- // introducing a Space into the editor. Do not retry an already sealed word.
- Correction unchanged{std::wstring(owned),false};
- if(owned.empty()||owned.size()>=MaxOwned||owned.back()==L' '||mode==Mode::Off)return unchanged;
- auto input=std::wstring(owned)+L' ';
- auto result=correct_boundary(input,mode,dictionary);
- if(result.text.empty()||result.text.back()!=L' '||result.text==input)return unchanged;
- result.text.pop_back();
- return result;
-}
 std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary){
  Buffer input{},output{};if(!encode(prefix,input))return {};
  const auto n=cybtype_suggest_utf16(input.data(),static_cast<std::uint32_t>(prefix.size()),output.data(),

@@ -114,27 +114,21 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
  if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
  if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
- // The host's RichEdit control has no ES_WANTRETURN and may ignore
- // Enter. Reproduce the exact same event with the helper paused, rather
- // than assuming a newline representation or accepting a swallowed key.
+ // Switch between two ordinary explicit text-store contexts while an
+ // unfinished composition exists in the first. The first key in the new
+ // field must not be discarded or appended to the previous composition.
+ HWND second=CreateWindowExW(WS_EX_CLIENTEDGE,L"RICHEDIT50W",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL,
+                             16,65,670,180,w,reinterpret_cast<HMENU>(106),GetModuleHandleW(nullptr),nullptr);
+ if(!second||FAILED(set_scope(second,IS_TEXT)))return report(29,"FAIL: second ordinary control unavailable.");
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
- if(!cybtype::set_enabled(permit,false)||!enter(w,"ghbdtn")||!send_key(w,VK_RETURN))return report(29,"FAIL: could not establish ordinary Enter behavior with helper paused.");
- wchar_t baseline[128]{};const int n=GetWindowTextW(normal,baseline,128);
- const std::wstring plain(baseline,n>0?n:0);
- if(plain.size()<6||plain.substr(0,6)!=L"ghbdtn")return report(29,"FAIL: paused ordinary Enter baseline changed the synthetic token.");
- const auto suffix=plain.substr(6);
- if(suffix!=L""&&suffix!=L"\r"&&suffix!=L"\n"&&suffix!=L"\r\n")return report(29,"FAIL: paused Enter returned an unexpected synthetic suffix.");
- if(!cybtype::set_enabled(permit,true))return report(29,"FAIL: could not reenable helper after baseline.");
- SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
- if(!enter(w,"ghbdtn")||!send_key(w,VK_RETURN))return report(29,"FAIL: ordinary multiline Enter input not delivered.");
- const auto expected=std::wstring(L"привет")+suffix;
- if(!equals(normal,expected.c_str())){
-   wchar_t actual[128]{};const int actual_n=GetWindowTextW(normal,actual,128);
-   out<<"paused_suffix_length="<<suffix.size()<<" corrected_length="<<actual_n
-      <<" corrected_prefix="<<(std::wstring_view(actual,actual_n>0?actual_n:0).substr(0,6)==L"привет")<<"\n";
-   return report(30,"FAIL: ordinary multiline unfinished word before Enter not repaired or native Enter behavior changed.");
- }
- out<<"PASS: unlisted ordinary multiline RichEdit corrects a complete word at Enter and matches the paused host Enter behavior (suffix length "<<suffix.size()<<").\n";
+ if(!enter(w,"ghb")||!equals(normal,L"ghb"))return report(29,"FAIL: first isolated field did not receive unfinished synthetic text.");
+ SetFocus(second);pump(250);
+ if(GetFocus()!=second||!enter_test(w)||!equals(second,L"привет ")||!equals(normal,L"ghb"))
+   return report(30,"FAIL: first token in a new ordinary context missed or changed the previous field.");
+ if(!send_key(w,VK_F8)||!equals(second,L"ghbdtn ")||!equals(normal,L"ghb"))
+   return report(31,"FAIL: new context undo changed unexpected text.");
+ SetFocus(normal);set_scope(second,IS_DEFAULT);DestroyWindow(second);pump(250);
+ out<<"PASS: two explicit ordinary RichEdit contexts, first token after focus switch and isolated F8; previous unfinished text unchanged.\n";
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
 
  // Exercise Space after an ordinary prefix in a separate executable.

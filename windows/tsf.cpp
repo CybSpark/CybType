@@ -144,16 +144,6 @@ bool protected_window(){
  }
  return false;
 }
-// Only a real standard Unicode multiline control can use the Enter shortcut.
-// The ordinary TSF scope and exact owned composition were already verified.
-// Single-line fields and unverified rich/custom editors keep existing behavior.
-bool ordinary_multiline_focus(){
- HWND focus=GetFocus();wchar_t cls[64]{};
- if(!focus||!IsWindowUnicode(focus)||!GetClassNameW(focus,cls,64))return false;
- if(_wcsicmp(cls,L"Edit")!=0&&_wcsnicmp(cls,L"RichEdit",8)!=0)return false;
- const LONG_PTR style=GetWindowLongPtrW(focus,GWL_STYLE);
- return (style&ES_MULTILINE)&&!(style&(ES_READONLY|ES_PASSWORD));
-}
 bool compartment_set(ITfContext* context,REFGUID id){
  ComPtr<ITfCompartmentMgr> cm;ComPtr<ITfCompartment> c;
  if(FAILED(context->QueryInterface(IID_PPV_ARGS(cm.GetAddressOf())))||
@@ -1042,8 +1032,19 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    ComPtr<ITfRange> range;
    if(composition&&!check_owned(ctx,ec,caret.Get(),range)){
      word_stage(WordStage::OwnedRangeDenied);
-     if(same_context(ctx))finish(ec);else clear();
-     return S_FALSE; // Never replace text after an unexpected edit or cursor move.
+     if(same_context(ctx)){
+       finish(ec);return S_FALSE; // Within one store: unexpected edit/move is not a new token.
+     }
+     // The old TSF composition may survive a child-control/context switch
+     // without a foreground-process focus callback. Drop its local state,
+     // never read or write the old range from the new context's edit lock.
+     clear();committed.reset();
+     // A fresh ordinary new store can start owning THIS first letter. All
+     // scope and caret evidence is reobtained after releasing old references.
+     // Nonletter input and private/ambiguous scopes remain pass-through.
+     if(!foreground||!cybtype::plain_word(std::wstring(1,key_letter(keyCode,data))))return S_FALSE;
+     caret.Reset();
+     if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof))return S_FALSE;
    }
    if(undo_key(keyCode)&&!composition&&committed.ready()){
      if(!cybtype::instant_layout()){committed.reset();return S_FALSE;}
@@ -1087,19 +1088,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(keyCode==VK_RETURN){
      if(composition){
        const LANGID target=pending_language;
-       // Repair an unfinished owned final word before returning the Enter
-       // event to a positively identified standard multiline control.
-       // Do not eat Enter or add a Space, read existing text, or switch the
-       // profile merely because of this new boundary.
-       if(!mod(VK_SHIFT)&&ordinary_multiline_focus()&&!owned.empty()&&owned.back()!=L' '){
-         auto corrected=cybtype::correct_commit(owned,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
-         if(corrected.text!=owned){
-           bool changed=false;const bool layout=corrected.layout_changed;
-           change(ctx,ec,range.Get(),std::move(corrected.text),changed);
-           if(changed){word_stage(WordStage::Correction);cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);}
-         }
-       }
-       if(composition&&finish(ec)==S_OK&&target&&cybtype::auto_layout())switch_after=target;
+       if(finish(ec)==S_OK&&target&&cybtype::auto_layout())switch_after=target;
      }
      return S_FALSE;
    }
