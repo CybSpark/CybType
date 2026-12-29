@@ -14,9 +14,9 @@
 
 | Choose your path | Download / test | Where it works |
 | --- | --- | --- |
-| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52584804665) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/46137f993a65cd3a1c6217df851519b5505e0191/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
-| **Browser extension 0.2.3** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52584804665) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
-| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52586761696) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
+| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52594930321) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/8625d6e62767366b38f14e84dbe795d90520ecf7/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
+| **Browser extension 0.2.6** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52594930321) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
+| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52594795261) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
 
 The no-install bundle includes the offline file, unpacked experimental extension, Russian quick-start guide, data notices and checksum manifest; no native installer or keyboard profiles. [Guide](docs/STANDARD-LAYOUTS.md).
 
@@ -31,6 +31,8 @@ The browser and Windows links lead to exact successful GitHub Actions runs; down
 | `pepole` | `People` | Unique adjacent swap (Smart) |
 | `computerr` | `Computer` | Accidental repeated letter (Smart) |
 | `unde rstand` | `Understand` | Accidental internal space (Smart) |
+| `docment` | `Document` | Missing internal letter (Smart) |
+| `я спросила где` | `Я спросила, где` | Curated comma context (Smart) |
 | `здра вствуйте` | `Здравствуйте` | Accidental split |
 | `я знаю что делать` | `Я знаю, что делать` | Capital + contextual comma |
 | `зеленый текст` | `Зелёный текст` | Explicit ё substitution |
@@ -63,12 +65,18 @@ Examples are verified in the standalone editor/browser preview under the appropr
 
 *Real CI captures; native panel paused by default and browser settings stored locally.*
 
+<details>
+<summary>Native personal dictionary: guided, editable draft</summary>
+<p align="center"><img src="docs/readme-dictionary.png" width="665" alt="Actual native personal dictionary with word, exception and shortcut draft controls and synthetic entries"></p>
+<em>Hosted UI test: three guided rule types, invalid input rejected, Cancel makes no settings file. Save is explicit.</em>
+</details>
+
 ## Compatibility at a glance
 
 | Context | Status |
 | --- | --- |
 | Standalone editor / trainer | Tested Chromium UI; no OS keyboard switching. |
-| Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs. Unsupported/private/marked-up fields pass through. |
+| Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs. Unsupported/private/marked-up fields pass through, including explicit personal/medical descriptors and numeric/contact autofill hints. |
 | Windows classic Notepad | Actual isolated hosted test; composition and undo, commit on Enter. |
 | Windows ordinary RichEdit | Actual hosted synthetic control; verified layout, sentence capitals, punctuation and exact undo. |
 | Word desktop | Limited earlier real Word x86 synthetic acceptance; equal-length tokens only, separately gated. Full Word/x64 compatibility not established. |
@@ -81,19 +89,19 @@ Examples are verified in the standalone editor/browser preview under the appropr
 
 ## Local-first by design
 
-No cloud model, telemetry, global keyboard hook or automatic clipboard capture. The native service checks an explicit eligible foreground context, observes bounded owned input only and is paused until permitted. The browser extension uses temporary active-tab permission, no permanent host permissions, and stores only explicitly supplied local preferences. The offline editor and trainer do not save typed text automatically; optionally saved lesson totals are numeric aggregates only. Do not enter credentials in abbreviations. See the [security and native details](windows/README.md) and [browser privacy limits](browser-extension/README.md).
+No cloud model, telemetry, global keyboard hook or automatic clipboard capture. The native service checks an explicit eligible foreground context, observes bounded owned input only and is paused until permitted. The browser extension checks explicit personal and patient/clinical-record descriptors, refuses numeric/contact autofill and disarms when descriptors become sensitive. It is not a DLP detector for unlabeled confidential text. It uses temporary active-tab permission, no permanent host permissions, and stores only explicitly supplied local preferences. The offline editor and trainer do not save typed text automatically; optionally saved lesson totals are numeric aggregates only. Do not enter credentials in abbreviations. See the [security and native details](windows/README.md) and [browser privacy limits](browser-extension/README.md).
 
 ## Verified engineering
 
-**Latest verified builds:** native `e6bf1fe`, Chromium/portable `46137f9` · December 29, 2026. The native fix follows the independently verified browser/corpus build. The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs and 3,380 new exact accidental-space repairs in Smart mode. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate.
+**Latest verified builds:** native `1b21b02`, Chromium/portable `8625d6e` · December 29, 2026. Each download points to its own independently verified platform run. The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs 3,380 accidental-space repairs and 1,816 missing-internal-letter repairs in Smart mode, plus 250 authored exact two-word comma contexts. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate.
 
 | Check | Evidence |
 | --- | --- |
-| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52586761641) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52586761650) |
-| Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52584804794) |
-| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52586761674) |
-| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52586761696) |
-| Actual local browser extension tests | [Chromium model acceptance](https://github.com/CybSpark/CybType/actions/runs/52584804665) |
+| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52594795353) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52593313937) |
+| Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52593313906) |
+| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52594795071) |
+| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52594795261) |
+| Actual local browser extension tests | [Chromium model acceptance](https://github.com/CybSpark/CybType/actions/runs/52594930321) |
 | README visuals, no fabricated results | [Synthetic editor and idle trainer capture](https://github.com/CybSpark/CybType/actions/runs/52570245178) |
 
 A successful update from a distinct verified build does not require a separate manual removal or Windows reboot: close the panel, select the standard keyboard, close the test editor and run the new verified installer. Reopen the test editor after upgrade. Loaded old DLLs are cleaned at the next normal restart; the installer does not force-unload them. It is not a binary delta or background downloader.
