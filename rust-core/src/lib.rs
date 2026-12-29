@@ -192,6 +192,10 @@ fn result(text: String, layout_changed: bool, input: &str) -> Correction {
     }
     Correction { text, layout_changed }
 }
+/// Explicit technical first tokens, case-sensitive to avoid guessing prose.
+pub fn technical_prefix(word:&str)->bool {
+    matches!(word,"ssh"|"scp"|"sftp"|"rsync"|"git"|"kubectl"|"docker"|"sudo"|"systemctl"|"journalctl"|"chmod"|"chown"|"iptables"|"apt-get"|"dnf"|"pip3"|"npm"|"npx"|"rustc"|"python3"|"pwsh"|"powershell"|"netsh"|"ipconfig"|"tracert"|"curl"|"wget"|"psql"|"mysql"|"sqlite3"|"regedit"|"robocopy"|"icacls"|"certutil"|"gpg"|"openssl"|"ansible"|"ansible-playbook"|"terraform"|"helm"|"cmake"|"gcc"|"clang"|"SELECT"|"INSERT"|"UPDATE"|"DELETE"|"DROP"|"ALTER"|"TRUNCATE")
+}
 /// Correct only a bounded, owned one/two-word composition ending with space.
 /// Unknown words and non-prose tokens are left untouched. Lite mode does not
 /// apply contextual grammar or comma rules. The default has no personal data.
@@ -207,6 +211,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         return unchanged();
     }
     let (a,b) = s.split_once(' ').unwrap_or(("",s));
+    if !a.is_empty() && technical_prefix(a) { return unchanged(); }
     if !plain_word(b) || (!a.is_empty() && !plain_word(a)) {
         return unchanged();
     }
@@ -275,7 +280,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
 /// text, never an old document prefix. Personal words, exceptions and
 /// shortcuts override the built-in dictionary; code starters are ambiguous.
 pub fn sentence_prose_word(word:&str,personal:&Personal)->bool {
-    if !plain_word(word)||word.encode_utf16().count()>40{return false;}
+    if !plain_word(word)||word.encode_utf16().count()>40||technical_prefix(word){return false;}
     let f=fold(word);
     !personal.locked(&f)&&personal.shortcut(&f).is_none()
         &&is_known(&f,personal)&&!matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
@@ -287,6 +292,7 @@ pub fn sentence_prose_word(word:&str,personal:&Personal)->bool {
 /// capitalized; no arbitrary previous text is read, and layout transitions
 /// retain their original case contract.
 pub fn correct_initial_boundary(input:&str,mode:Mode,personal:&Personal)->Correction {
+    if input.strip_suffix(' ').is_some_and(technical_prefix){return result(input.to_owned(),false,input);}
     let corrected=correct_boundary(input,mode,personal);
     if mode!=Mode::Smart || corrected.layout_changed { return corrected; }
     let Some(raw)=input.strip_suffix(' ') else { return corrected };
@@ -462,6 +468,18 @@ pub unsafe extern "C" fn cybtype_correct_initial_utf16(
     let empty=Personal::default();
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
     unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,2)}
+}
+/// A bounded classifier for an explicitly supplied technical prefix.
+/// # Safety
+/// Caller provides a readable aligned UTF-16 buffer, valid for this call.
+/// No pointer is retained.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_technical_prefix_utf16(input:*const u16,input_len:u32)->i32 {
+    if input.is_null()||input_len==0||input_len>40||(input as usize)%std::mem::align_of::<u16>()!=0{return 0;}
+    std::panic::catch_unwind(||{
+        let text=String::from_utf16(unsafe{std::slice::from_raw_parts(input,input_len as usize)}).ok();
+        text.is_some_and(|x|technical_prefix(&x)) as i32
+    }).unwrap_or(0)
 }
 /// Boolean query for one caller-owned ordinary prose token only.
 /// # Safety
@@ -702,6 +720,24 @@ mod tests {
             assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
             assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
         }
+    }
+    #[test]
+    fn technical_prefixes_do_not_repair_owned_command_fragments() {
+        let p=Personal::default();
+        for word in include_str!("../../tests/technical-prefix.tsv").lines(){
+            assert!(technical_prefix(word),"{word}");
+            let input=format!("{word} ghbdtn ");
+            let first=format!("{word} ");
+            for mode in [Mode::Smart,Mode::Lite,Mode::Off]{
+                assert_eq!(correct_boundary(&input,mode,&p).text,input);
+                assert_eq!(correct_initial_boundary(&first,mode,&p).text,first);
+            }
+            assert!(!sentence_prose_word(word,&p));
+        }
+        for word in ["Git","cargo","make","cat","select","hello","привет"]{
+            assert!(!technical_prefix(word));
+        }
+        assert_eq!(correct_boundary("hello ghbdtn ",Mode::Smart,&p).text,"hello привет ");
     }
     #[test]
     fn full_sorted_personal_dictionary_preserves_policy() {

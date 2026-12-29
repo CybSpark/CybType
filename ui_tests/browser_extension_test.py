@@ -250,6 +250,8 @@ def main():
                     off();prime();type_text("в в магазин ");expect_value("#main","В магазин ")
                     off();prime();type_text("зеленый все ");expect_value("#main","Зелёный все ")
                     off();prime();type_text("const x= знаю что ");expect_value("#main","const x= знаю что ")
+                    off();prime();type_text("git checkout ghbdtn ");expect_value("#main","git checkout ghbdtn ")
+                    page.keyboard.press("Enter");type_text("ghbdtn ");expect_value("#main","git checkout ghbdtn \nПривет ")
                     off();prime("#single");type_text("знаю что ");expect_value("#single","знаю что ")
                     off();prime();type_text("hello ")
                     page.keyboard.press("F8");expect_value("#main","hello ")

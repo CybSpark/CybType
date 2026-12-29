@@ -304,6 +304,10 @@
     if(!valueField(s.el)&&!s.node)s.node=view(s)?.node;
     s.buffer=p.next;
     if(p.c!==' ')return;
+    // Once an explicit technical first token is observed in fresh prose,
+    // retire the whole line until a new observed newline/activation.
+    // No command or argument is logged or reconstructed.
+    if(s.initial&&engine.technicalPrefix(p.next.trimEnd())){reset(s);return;}
     // Do not treat a shifted two-word buffer as the start of a sentence.
     // Avoid capitalizing ambiguous code keywords on the first Space.
     const prose=!(s.el instanceof HTMLInputElement);

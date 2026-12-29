@@ -498,6 +498,18 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfThreadMgr> manager;
  TfClientId cid=TF_CLIENTID_NULL;
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
+ // Only context/focus metadata, no command text: an explicitly recognized
+ // fresh technical prefix makes the remaining line passive.
+ ComPtr<ITfContext> technical_context; HWND technical_focus=nullptr;
+ void reset_technical(){technical_context.Reset();technical_focus=nullptr;}
+ bool technical_passthrough(ITfContext* ctx,WPARAM key){
+   if(!technical_context)return false;
+   if(!foreground||!cybtype::enabled()||ctx!=technical_context.Get()||
+      technical_focus!=GetFocus()){reset_technical();return false;}
+   if(key==VK_RETURN&&!mod(VK_CONTROL)&&!mod(VK_MENU)&&!mod(VK_LWIN)&&!mod(VK_RWIN))reset_technical();
+   return true; // never claim or edit technical-line keys
+ }
+
  std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false,initial_sentence=false;LANGID pending_language=0;
  CommittedUndo committed;
  SentenceAnchor sentence;
@@ -1025,7 +1037,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true;
  }
  // Store only our own current composition and its one undo transaction.
- void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;initial_sentence=false;pending_language=0;sentence.reset();}
+ void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;initial_sentence=false;pending_language=0;sentence.reset();reset_technical();}
  HRESULT finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
@@ -1204,6 +1216,17 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      return start(ctx,ec,caret.Get(),ch,eaten);
    }
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
+   // A known technical first token is a conservative opt-out for the rest
+   // of the current RichEdit line. The proof is the service-owned word,
+   // actual Space and fresh ordinary scope from this same callback.
+   if(ch==L' '&&initial_sentence&&rich_edit_focus()&&cybtype::technical_prefix(owned)&&owned.size()<MaxOwned){
+     const HWND focus=GetFocus();undo_before.clear();
+     const auto hr=change(ctx,ec,range.Get(),owned+ch,eaten);
+     if(eaten&&composition&&finish(ec)==S_OK&&GetFocus()==focus){
+       technical_context=ctx;technical_focus=focus;
+     }
+     return hr;
+   }
    auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
      tick(Boundary);word_stage(WordStage::Boundary);const auto mode=cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart;
@@ -1290,6 +1313,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      word_note_key(ctx,w,l);return S_OK; // never eat Word's ordinary input
    }
    if(cybtype::word_metadata_busy)return S_OK;
+   if(technical_passthrough(ctx,w))return S_OK;
    // Only the actual owned-range edit advances a sentence proof.
    if(sentence.armed()&&(!foreground||!cybtype::enabled()||!eligible_key(w)||
       !sentence.live()||!same_context(ctx)||
@@ -1328,6 +1352,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    tick(KeyDown);word_stage(WordStage::EditCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
    if(word_process())return S_OK;
    if(cybtype::word_metadata_busy)return S_OK;
+   if(technical_passthrough(ctx,w))return S_OK;
    if(shift_key(w)){
      const auto scan=shift_scan(l);
      if(!scan||shift_modified(scan)||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}

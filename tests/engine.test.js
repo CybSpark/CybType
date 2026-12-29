@@ -153,3 +153,20 @@ test('additional unambiguous comma contexts preserve lite and personal exception
    assert.equal(correctTail(input,{...settings,exceptions:[input.split(' ')[0]]}).text,input);
  }
 });
+test('known command prefixes protect technical lines and leave following prose eligible',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'technical-prefix.tsv'),'utf8').trim().split('\n');
+ for(const prefix of rows){
+   assert(engine.technicalPrefix(prefix));
+   assert(!engine.proseWord(prefix,{}));
+   const input=prefix+' ghbdtn ';
+   assert.equal(correctTail(input).text,input);
+   assert.equal(correctText(input).text,input);
+   const longer=prefix+' checkout recieve ghbdtn ';
+   assert.equal(correctTail(longer).text,longer);
+   assert.equal(correctText(longer).text,longer);
+   const separate=longer+'\nghbdtn ';
+   assert.equal(correctTail(separate).text,longer+'\nпривет ');
+ }
+ for(const word of ['Git','cargo','make','cat','select','hello','привет'])assert(!engine.technicalPrefix(word));
+ assert.equal(correctTail('hello ghbdtn ').text,'hello привет ');
+});

@@ -47,3 +47,14 @@ end on field blur or page hiding. The settings page uses no network. Use
 ordinary RU/EN operating-system layouts; no native TIP or installer is needed.
 The extension does not learn from typing or store history. Personal shortcut
 expansions remain a native/offline-editor feature.
+
+### 0.1.7 technical input
+
+Fifty explicit, case-sensitive technical command/SQL first tokens are checked
+against shared synthetic fixtures in the Rust and JavaScript engines. In the
+browser adapter an observed fresh first command word such as `git` or `ssh`
+retires the current line from correction; an observed new line or explicit
+fresh-field activation can resume. No later arguments or previous document
+text are captured or reconstructed. This is a conservative guard for known
+prefixes, not a complete code detector; unknown source syntax remains outside
+compatibility guarantees.

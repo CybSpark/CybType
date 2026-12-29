@@ -15,12 +15,12 @@
     <form id="preferences">
       <section>
         <label for="mode">Режим</label>
-        <select id="mode">
-          <option value="smart">Умный — раскладка, опечатки, правила текста</option>
-          <option value="lite">Лёгкий — только основные исправления</option>
+        <select id="mode" aria-describedby="mode-help">
+          <option value="smart">Умный</option>
+          <option value="lite">Лёгкий</option>
           <option value="off">Выключен</option>
         </select>
-        <small>В строках поиска всегда применяются только основные исправления.</small>
+        <small id="mode-help">Умный: раскладка, опечатки и правила текста. Лёгкий: основные исправления. В строках поиска всегда действует лёгкий режим.</small>
       </section>
       <section>
         <label for="exceptions">Не исправлять</label>

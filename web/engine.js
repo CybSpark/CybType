@@ -57,9 +57,11 @@
   function parse(text) { return Array.from(text.matchAll(/\S+/gu),m=>token(m[0],m.index)); }
   function locked(w,c) { return !w || c.exceptions.has(l(w)) || c.words.has(l(w)); }
   const codeStarts = new Set(['const','let','var','function','class','import','export','def','from','return','select','insert','update','delete','public','private','static','print','type','use']);
+  const technicalTokens=new Set(["ssh", "scp", "sftp", "rsync", "git", "kubectl", "docker", "sudo", "systemctl", "journalctl", "chmod", "chown", "iptables", "apt-get", "dnf", "pip3", "npm", "npx", "rustc", "python3", "pwsh", "powershell", "netsh", "ipconfig", "tracert", "curl", "wget", "psql", "mysql", "sqlite3", "regedit", "robocopy", "icacls", "certutil", "gpg", "openssl", "ansible", "ansible-playbook", "terraform", "helm", "cmake", "gcc", "clang", "SELECT", "INSERT", "UPDATE", "DELETE", "DROP", "ALTER", "TRUNCATE"]);
+  const technicalPrefix=word=>technicalTokens.has(word);
   function proseWord(word,settings) {
     const c=config(settings),w=l(word);
-    return wordRE.test(word)&&!!alphabet(word)&&known(word,c)&&!locked(word,c)&&!codeStarts.has(w)&&!c.shortcuts.has(w);
+    return wordRE.test(word)&&!!alphabet(word)&&known(word,c)&&!locked(word,c)&&!codeStarts.has(w)&&!technicalPrefix(word)&&!c.shortcuts.has(w);
   }
   function allUpper(w) { return w.length>1 && w===w.toUpperCase(); }
   function makeChange(edits, start, end, before, after, rule) {
@@ -98,7 +100,8 @@
     const codeLine = new Set();
     let lineStart=0;
     for(const line of text.split('\n')) {
-      if (/^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
+      const first=line.trimStart().replace(/^\$\s+/u,'').split(/\s+/u,1)[0];
+      if (technicalPrefix(first) || /^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
           /[{}<>]|=>|===|::|`/.test(line)) {
         codeLine.add(lineStart);
       }
@@ -191,5 +194,5 @@
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest,proseWord});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest,proseWord,technicalPrefix});
 });

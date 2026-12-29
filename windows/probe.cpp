@@ -185,7 +185,14 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"path")||!send_key(w,VK_OEM_2)||!enter(w,"ghbdtn ")||
     !equals(normal,L"path/ghbdtn "))
    return report(46,"FAIL: literal slash or adjoining path-like token was changed.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"git checkout ghbdtn ")||!equals(normal,L"git checkout ghbdtn "))
+   return report(47,"FAIL: explicit technical line was changed.");
+ if(!send_key(w,VK_RETURN))return report(48,"FAIL: technical-line Enter could not be delivered.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"ghbdtn ")||!equals(normal,L"привет "))
+   return report(49,"FAIL: ordinary fresh input did not resume after technical-line Enter.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
