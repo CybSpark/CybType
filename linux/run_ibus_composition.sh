@@ -65,3 +65,11 @@ for stage in INITIAL_UNKNOWN_PASSTHROUGH FRESH_EN_RU_EXACT_COMMIT FRESH_RU_EN_EX
 done
 # Only fixed synthetic result categories are uploaded.
 echo 'PASS: actual private IBus preedit/commit roundtrip with Rust core and focus/protected fixtures. No desktop support claim.'
+# Real toolkit widgets, same isolated daemon only. No desktop settings touched.
+gcc -std=c17 -Wall -Wextra -Werror -Wno-deprecated-declarations linux/gtk_widget_probe.c \
+  $(pkg-config --cflags --libs ibus-1.0 gtk+-3.0 xtst x11) -o "$root/gtk-probe"
+GDK_BACKEND=x11 GTK_IM_MODULE=ibus timeout 60s "$root/gtk-probe" | tee ibus-composition-results/gtk-widget-stages.txt
+grep -qx GTK_SYNTHETIC_WIDGET_FIXTURE_COMPLETE ibus-composition-results/gtk-widget-stages.txt
+grep -qx GTK_PASSWORD_LITERAL ibus-composition-results/gtk-widget-stages.txt
+grep -qx GTK_NO_SPELLCHECK_LITERAL ibus-composition-results/gtk-widget-stages.txt
+grep -qx GTK_PRIVATE_WIDGET_NO_STALE_PREEDIT ibus-composition-results/gtk-widget-stages.txt

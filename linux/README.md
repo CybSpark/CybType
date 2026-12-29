@@ -42,3 +42,10 @@ fixture cancels it rather than writing to a newly protected field. That
 can lose an uncommitted raw word; a real adapter must prove a host-owned
 commit/cancel lifecycle or offer a safe non-consuming path before enabling
 correction outside the disposable fixture. No general IBus correction claim.
+
+The next candidate adds actual GTK3 entries inside the same private Xvfb/IBus
+fixture, guarded XTEST keys only to the exact owned focused widget, ordinary
+metadata repair or literal outcome, password/no-spellcheck literal pass-through
+and old-widget focus handling. If GTK does not deliver safe scope or commits
+raw preedit differently, the result must be reported as a limitation, not
+coerced into correction. No real desktop or Wayland support claim.
