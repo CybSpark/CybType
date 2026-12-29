@@ -1150,15 +1150,30 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      const auto split=owned.find_last_of(L' ');
      const auto last=split==std::wstring::npos?std::wstring_view(owned):std::wstring_view(owned).substr(split+1);
      const bool prose=last.size()>=3&&cybtype::sentence_prose_word(last,dictionary);
-     sentence.reset();undo_before.clear();initial_sentence=false;sealed=false;
+     sentence.reset();undo_before.clear();sealed=false;
      const auto hr=change(ctx,ec,range.Get(),owned+punct,eaten);
      if(eaten&&composition&&prose){sentence.phase=SentenceAnchor::Phase::Punctuation;sentence.focus=GetFocus();sentence.until=GetTickCount64()+10000;tick(SentenceArm);}
      return hr;
    }
    if(sentence.armed()&&!sentence.live())sentence.reset();
    if(composition&&sentence.phase==SentenceAnchor::Phase::Punctuation&&ch==L' '&&owned.size()<MaxOwned){
-     undo_before.clear();const auto hr=change(ctx,ec,range.Get(),owned+ch,eaten);
-     if(eaten&&composition){sentence.phase=SentenceAnchor::Phase::Space;tick(SentencePunctVerified);}
+     const auto raw=owned+ch;auto next=raw;undo_before.clear();
+     // A complete first one-word sentence can now be distinguished from
+     // a domain/abbreviation continuation. The typed Space is already proved;
+     // never capitalize on punctuation alone.
+     if(initial_sentence&&owned.size()>1&&owned.find(L' ')==std::wstring::npos&&
+        terminal_punctuation(owned.back())&&!cybtype::lite_mode()){
+       const auto word=owned.substr(0,owned.size()-1);
+       const auto corrected=cybtype::correct_initial_boundary(word+L' ',cybtype::Mode::Smart,dictionary);
+       if(!corrected.layout_changed&&corrected.text.size()>1&&corrected.text.back()==L' '&&
+          cybtype::plain_word(corrected.text.substr(0,corrected.text.size()-1))){
+         next=corrected.text.substr(0,corrected.text.size()-1)+owned.back()+ch;
+       }
+     }
+     if(next!=raw)undo_before=raw;
+     const auto hr=change(ctx,ec,range.Get(),std::move(next),eaten);
+     if(eaten&&composition){sentence.phase=SentenceAnchor::Phase::Space;tick(SentencePunctVerified);
+       if(!undo_before.empty()){word_stage(WordStage::Correction);cybtype::journal_record(cybtype::JournalKind::Correction);}}
      else sentence.reset();
      return hr;
    }

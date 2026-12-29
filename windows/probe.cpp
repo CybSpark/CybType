@@ -161,7 +161,15 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"hello world")||!send_key(w,VK_OEM_PERIOD)||!send_key(w,VK_SPACE)||
     !send_key(w,VK_HOME)||!send_key(w,VK_END)||!enter(w,"next ")||!equals(normal,L"Hello world. next "))
    return report(40,"FAIL: caret navigation did not invalidate sentence proof.");
- out<<"PASS: observed .!?+Space sentences, F8, existing/domain/navigation refusals.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello")||!send_key(w,VK_OEM_PERIOD)||!equals(normal,L"hello.")||
+    !send_key(w,VK_SPACE)||!equals(normal,L"Hello. ")||!send_key(w,VK_F8)||!equals(normal,L"hello. "))
+   return report(41,"FAIL: complete first one-word sentence or exact undo failed.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello")||!send_key(w,VK_OEM_PERIOD)||!enter(w," next ")||
+    !equals(normal,L"Hello. Next "))
+   return report(42,"FAIL: consecutive one-word sentences failed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
