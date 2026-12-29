@@ -100,13 +100,40 @@ def generate_repeats(directory,layout,transpositions):
                 pairs[raw]=target
     return sorted(pairs.items())
 
-def render(pairs,transpositions,repeats):
+def generate_splits(directory,layout,transpositions,repeats):
+    # New split-join candidates are limited to already-distributed frequency
+    # targets outside the curated vocabulary. Both pieces must be absent in
+    # the complete original source, curated words and exact other-rule keys.
+    # No join across two valid corpus words, punctuation, or a guessed split.
+    lexicon=(ROOT/"rust-core/src/lexicon.rs").read_text(encoding="utf-8")
+    known=set(re.findall(r'"([^"]+)"',lexicon.split("pub const KNOWN:")[1].split("];")[0]))
+    names=set(re.findall(r'"([^"]+)"',lexicon.split("pub const NAMES:")[1].split("];")[0]))
+    direct=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const TYPO:")[1].split("];")[0]))
+    yo=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const YO:")[1].split("];")[0]))
+    occupied=set(dict(layout))|set(dict(transpositions))|set(dict(repeats))|direct|yo|names
+    targets={target for _,target in layout}
+    rows={}
+    for lang in ("en","ru"):
+        full={word.lower() for word in load_words(directory,lang)}
+        def eligible_piece(word):
+            opposite=word.translate(MAPS[lang])
+            return word not in full and word not in known and word not in occupied and opposite not in known and opposite not in direct and opposite not in yo and opposite not in names
+        for target in targets&full:
+            if target in known or len(target)<7:continue
+            for index in range(3,len(target)-2):
+                left,right=target[:index],target[index:]
+                if not eligible_piece(left) or not eligible_piece(right):continue
+                rows[(left,right)]=target
+    return [(left,right,target) for (left,right),target in sorted(rows.items())]
+
+def render(pairs,transpositions,repeats,splits):
     text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
     typo_text = "".join(f"{raw}\t{word}\n" for raw, word in transpositions)
     repeat_text = "".join(f"{raw}\t{word}\n" for raw, word in repeats)
+    split_text = "".join(f"{left}\t{right}\t{word}\n" for left,right,word in splits)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
- * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, corpus collision exclusion.
+ * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
@@ -119,13 +146,17 @@ def render(pairs,transpositions,repeats):
   const repeats=[
 """+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in repeats)+"""
   ];
-  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats};
+  const splits=[
+"""+",\n".join("    "+json.dumps([left+" "+right,word],ensure_ascii=False,separators=(",",":")) for left,right,word in splits)+"""
+  ];
+  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits};
   root.CybTypeFrequencyPairs=pairs;
   root.CybTypeFrequencyTypos=typos;
   root.CybTypeFrequencyRepeats=repeats;
+  root.CybTypeFrequencySplits=splits;
 })(typeof globalThis!=='undefined'?globalThis:this);
 """
-    return text, typo_text, repeat_text, js
+    return text, typo_text, repeat_text, split_text, js
 
 def main():
     parser = argparse.ArgumentParser()
@@ -135,13 +166,14 @@ def main():
     pairs = generate(args.source)
     transpositions = generate_transpositions(args.source)
     repeats = generate_repeats(args.source,pairs,transpositions)
-    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats)):
+    splits = generate_splits(args.source,pairs,transpositions,repeats)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"data/frequency-splits.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats,splits)):
         if args.check:
             if path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"Generated data mismatch: {path.name}")
         else:
             path.write_text(content, encoding="utf-8")
-    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; source English/Russian each checked against 50,000 entries")
+    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; {len(splits)} exact split repairs; source English/Russian each checked against 50,000 entries")
 
 if __name__ == "__main__":
     main()

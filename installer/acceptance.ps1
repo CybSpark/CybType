@@ -79,7 +79,7 @@ function Test-Registered {
         }
     }
     Write-Host 'PASS: installed acceptance and compatibility instructions match source.'
-    foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv','frequency-transpositions.tsv','frequency-repeats.tsv'){
+    foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv','frequency-transpositions.tsv','frequency-repeats.tsv','frequency-splits.tsv'){
         $source=Join-Path 'data' $name
         $installedData=Join-Path $base "data\$name"
         if(!(Test-Path -LiteralPath $installedData -PathType Leaf) -or

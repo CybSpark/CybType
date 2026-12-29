@@ -1,6 +1,6 @@
 /* CybType: conservative, offline text rules; no input tracking or storage. */
 (function (root, factory) {
-  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats};
+  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats,splits:root.CybTypeFrequencySplits};
   const api = factory(data||{});
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.CybTypeEngine = api;
@@ -8,6 +8,7 @@
   'use strict';
   const frequencyPairs=new Map(frequencyData.layout||[]);
   const frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[])]);
+  const frequencySplits=new Map(frequencyData.splits||[]);
   const frequencyTargets=new Set(frequencyPairs.values());
   const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
@@ -126,7 +127,7 @@
       const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
-        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && known(p+w,c) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && (known(p+w,c)||(c.mode==='smart'&&text.slice(prev.end,t.start)===' '&&frequencySplits.get(p+' '+w)===p+w)) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
           const joined=sameCase(prev.word,p+w);
           // Earlier token may already have a pending edit during explicit full-text mode.
           for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);

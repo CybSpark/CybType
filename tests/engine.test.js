@@ -257,3 +257,26 @@ test('unique accidental repeated letters are Smart-only exact repairs',()=>{
  }
  assert(added>=3000,added);
 });
+
+test('exact accidental split pairs require Smart and both owned fragments',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/frequency-splits.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,3397);
+ const settings={rules:{capitals:false,grammar:false,punctuation:false,yo:false,names:false}};
+ let added=0;
+ for(const [left,right,word] of rows){
+   assert.equal(left+right,word);
+   const input=left+' '+right+' ',expected=word+' ';
+   const lite=correctTail(input,{...settings,mode:'lite'}),smart=correctTail(input,settings);
+   if(lite.text!==input||smart.text!==expected)continue;
+   added++;
+   assert(smart.changes.some(c=>c.rule==='join'));
+   assert.equal(correctTail(left+' ',settings).text,left+' ');
+   for(const exception of [left,right,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   for(const own of [left,right])assert.equal(correctTail(input,{...settings,words:[own]}).text,input);
+   assert.equal(correctTail(input,{rules:{...settings.rules,join:false}}).text,input);
+   assert.equal(correctTail(left+'  '+right+' ',settings).text,left+'  '+right+' ');
+   assert.equal(correctTail(left.toUpperCase()+' '+right.toUpperCase()+' ',settings).text,left.toUpperCase()+' '+right.toUpperCase()+' ');
+   assert.equal(correctTail('git '+input,settings).text,'git '+input);
+ }
+ assert(added>=3300,added);
+});

@@ -36,6 +36,7 @@ jobs:
             data/frequency-layout.tsv
             data/frequency-transpositions.tsv
             data/frequency-repeats.tsv
+            data/frequency-splits.tsv
           if-no-files-found: error
   launcher:
     strategy:

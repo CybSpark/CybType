@@ -102,3 +102,11 @@ Smart typo mode adds exact source-checked repeated-letter candidates such as
 `computerr` → `computer` and `проверрка` → `проверка`. All one-letter
 deletions must lead to only one known source word; source words, existing
 rules, exceptions and Lite stay protected. No unrestricted fuzzy matching.
+
+### 0.2.3 exact accidental spaces
+
+Smart joins independently validated exact two-piece fragments of a frequent
+word, for example `unde rstand` → `understand`. Both pieces are managed
+by the existing bounded-input proof and must be absent from the source
+corpus and curated vocabulary; known words, exceptions, technical input,
+punctuation and unverified scopes remain protected. No guessing long text.

@@ -6,7 +6,7 @@ ROOT=Path(__file__).resolve().parents[1]
 EXT_NAMES={
     "manifest.json","background.js","content.js","settings.js","options.html","options.css","options.js",
     "engine.js","frequency-data.js","DATA-NOTICE.md","CC-BY-SA-4.0.txt",
-    "frequency-layout.tsv","frequency-transpositions.tsv","frequency-repeats.tsv","LICENSE",
+    "frequency-layout.tsv","frequency-transpositions.tsv","frequency-repeats.tsv","frequency-splits.tsv","LICENSE",
 }
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -26,7 +26,7 @@ def build(extension:Path, output:Path, commit:str, run_id:str):
         raise ValueError("Unexpected browser permissions")
     for p in children:
         source=ROOT/("web" if p.name in {"engine.js","frequency-data.js"} else "data" if p.name in {
-            "DATA-NOTICE.md","CC-BY-SA-4.0.txt","frequency-layout.tsv","frequency-transpositions.tsv","frequency-repeats.tsv"
+            "DATA-NOTICE.md","CC-BY-SA-4.0.txt","frequency-layout.tsv","frequency-transpositions.tsv","frequency-repeats.tsv","frequency-splits.tsv"
         } else "browser-extension")
         if p.name=="LICENSE": expected=ROOT/"LICENSE"
         elif p.name=="DATA-NOTICE.md": expected=source/"README.md"

@@ -35,6 +35,17 @@ for(const [raw,target] of repeats){
  else if(after!==before)otherRepeats++;
  else unrepairedRepeats++;
 }
+const splits=fs.readFileSync(path.join(__dirname,'../data/frequency-splits.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+const joinSettings={rules:{...settings.rules,layout:false,typo:false,join:true}};
+let addedSplits=0,existingSplits=0,otherSplits=0,unrepairedSplits=0;
+for(const [left,right,target] of splits){
+ const input=left+' '+right+' ',expected=target+' ';
+ const before=baseline.correctTail(input,joinSettings).text,after=next.correctTail(input,joinSettings).text;
+ if(before===input&&after===expected)addedSplits++;
+ else if(before===expected&&after===expected)existingSplits++;
+ else if(after!==before)otherSplits++;
+ else unrepairedSplits++;
+}
 const combinedSettings={rules:{...settings.rules,layout:true,typo:true}};
 let combinedChanged=0,combinedNewSpoiled=0,combinedOtherChanged=0;
 let typoBaselineChanged=0,typoCandidateChanged=0,typoNewSpoiled=0,typoOtherChanged=0;
@@ -61,6 +72,15 @@ for(const lang of ['ru','en']){
   if(before!==input&&after!==input&&before!==after)otherChanged++;
  }
 }
+let cleanPairsChecked=0,cleanPairChanges=0;
+for(const lang of ['ru','en']){
+ const words=fs.readFileSync(path.join(source,lang+'_50k.txt'),'utf8').trim().split('\n').map(line=>line.slice(0,line.lastIndexOf(' '))).filter(word=>/^(?:[A-Za-z]+|[А-Яа-яЁё]+)$/.test(word));
+ for(let i=0;i<words.length;i++){
+   const input=words[i]+' '+words[(i*7919+113)%words.length]+' ';
+   if(baseline.correctTail(input,joinSettings).text!==next.correctTail(input,joinSettings).text)cleanPairChanges++;
+   cleanPairsChecked++;
+ }
+}
 const report={derivedPairs:pairs.length,addedExactConversions:added,existingExactConversions:existing,otherPairChanges:other,
   sourcePlainWordsChecked:checked,baselineLayoutChanges:baselineChanged,candidateLayoutChanges:candidateChanged,
   newlyChangedCleanWords:newSpoiled,restoredSourceWords:recovered,otherSourceChanges:otherChanged,
@@ -69,6 +89,6 @@ const report={derivedPairs:pairs.length,addedExactConversions:added,existingExac
   candidateTypoChanges:typoCandidateChanged,newlyChangedCleanWordsByTypos:typoNewSpoiled,otherTypoSourceChanges:typoOtherChanged,
   derivedRepeatedLetters:repeats.length,addedExactRepeats:addedRepeats,existingExactRepeats:existingRepeats,
   otherRepeatChanges:otherRepeats,unrepairedRepeats,combinedLayoutTypoChanges:combinedChanged,
-  combinedNewSpoiled,combinedOtherChanged};
+  combinedNewSpoiled,combinedOtherChanged,derivedSplits:splits.length,addedExactSplits:addedSplits,existingExactSplits:existingSplits,otherSplitChanges:otherSplits,unrepairedSplits,cleanPairsChecked,cleanPairChanges};
 console.log(JSON.stringify(report,null,2));
-if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0||addedRepeats<3000||otherRepeats!==0||unrepairedRepeats!==0||combinedNewSpoiled!==0||combinedOtherChanged!==0)process.exit(1);
+if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0||addedRepeats<3000||otherRepeats!==0||unrepairedRepeats!==0||combinedNewSpoiled!==0||combinedOtherChanged!==0||addedSplits<3300||otherSplits!==0||unrepairedSplits!==0||cleanPairsChecked<95000||cleanPairChanges!==0)process.exit(1);

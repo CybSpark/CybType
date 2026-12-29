@@ -223,6 +223,14 @@ fn frequency_typo(word:&str)->Option<&'static str>{
     });
     pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
 }
+fn frequency_split(left:&str,right:&str)->Option<&'static str>{
+    type SplitPair=(&'static str,&'static str,&'static str);
+    static DATA:std::sync::OnceLock<Vec<SplitPair>>=std::sync::OnceLock::new();
+    let pairs=DATA.get_or_init(||include_str!("../../data/frequency-splits.tsv").lines().filter_map(|line|{
+        let (a,rest)=line.split_once('\t')?;let (b,target)=rest.split_once('\t')?;Some((a,b,target))
+    }).collect());
+    pairs.binary_search_by(|(a,b,_)|(*a,*b).cmp(&(left,right))).ok().map(|i|pairs[i].2)
+}
 fn frequency_target(word:&str)->bool{
     static TARGETS:std::sync::OnceLock<Vec<&'static str>>=std::sync::OnceLock::new();
     TARGETS.get_or_init(||{
@@ -267,7 +275,8 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         && p.chars().next().map(alphabet) == w.chars().next().map(alphabet)
     {
         let joined = format!("{p}{w}");
-        if is_known(&joined,personal) && !personal.has_exception(&joined) {
+        if (is_known(&joined,personal)||(mode==Mode::Smart&&p.chars().count()>=3&&w.chars().count()>=3&&
+            frequency_split(&p,&w)==Some(joined.as_str()))) && !personal.has_exception(&joined) {
             return result(format!("{} ",case_like(a,&joined)),false,input);
         }
     }
@@ -866,6 +875,35 @@ mod tests {
             }
         }
         assert!(added>=3000,"new conservative repeats {added}");
+    }
+    #[test]
+    fn exact_frequency_split_pairs_preserve_lite_and_exceptions(){
+        let mut added=0;
+        for line in include_str!("../../data/frequency-splits.tsv").lines(){
+            let (left,rest)=line.split_once('\t').unwrap();let (right,word)=rest.split_once('\t').unwrap();
+            assert_eq!(frequency_split(left,right),Some(word));
+            assert_eq!(format!("{left}{right}"),word);
+            let input=format!("{left} {right} ");let expected=format!("{word} ");
+            let p=Personal::default();
+            let lite=correct_boundary(&input,Mode::Lite,&p);let smart=correct_boundary(&input,Mode::Smart,&p);
+            if lite.text!=input||smart.text!=expected{continue;}
+            added+=1;
+            assert!(!smart.layout_changed);
+            assert_eq!(correct_boundary(&format!("{left} "),Mode::Smart,&p).text,format!("{left} "));
+            assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,input);
+            for exception in [left,right,word]{
+                let mut p=Personal::default();assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            for custom in [left,right]{
+                let mut p=Personal::default();assert!(p.add_word(custom));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            for protected in [format!("{left}  {right} "),format!("{left}99 {right} "),format!("{left} {right}@example.invalid "),format!("{} {} ",left.to_uppercase(),right.to_uppercase()),format!("git {input}")]{
+                assert_eq!(correct_boundary(&protected,Mode::Smart,&p).text,protected);
+            }
+        }
+        assert!(added>=3300,"new conservative splits {added}");
     }
     #[test]
     fn separate_frequency_data_exact_pairs_and_smart_only_new_coverage(){
