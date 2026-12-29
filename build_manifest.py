@@ -19,7 +19,7 @@ def main():
     notices.mkdir(exist_ok=True)
     lexical = notices / "frequency-data"
     lexical.mkdir(exist_ok=True)
-    for name in ("README.md", "CC-BY-SA-4.0.txt", "frequency-layout.tsv"):
+    for name in ("README.md", "CC-BY-SA-4.0.txt", "frequency-layout.tsv", "frequency-transpositions.tsv"):
         shutil.copyfile(Path("data") / name, lexical / name)
     for pkg in ("pyinstaller", "pyinstaller-hooks-contrib", "altgraph", "packaging", "setuptools"):
         try:

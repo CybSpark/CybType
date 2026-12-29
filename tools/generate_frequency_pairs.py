@@ -50,22 +50,51 @@ def generate(directory):
             pairs[raw] = target
     return sorted(pairs.items())
 
-def render(pairs):
+def generate_transpositions(directory):
+    # Independent adjacent-swap candidate table. Targets must be both in our
+    # curated vocabulary and in the high-frequency source; source must be
+    # absent from the whole same-language source list. Exactly one adjacent
+    # unswap may land on any word in that full source, otherwise leave alone.
+    lexicon=(ROOT/"rust-core/src/lexicon.rs").read_text(encoding="utf-8")
+    known=set(re.findall(r'"([^"]+)"',lexicon.split("pub const KNOWN:")[1].split("];")[0]))
+    def swaps(word):
+        for index in range(len(word)-1):
+            if word[index]!=word[index+1]:
+                yield word[:index]+word[index+1]+word[index]+word[index+2:]
+    pairs={}
+    for lang in ("en","ru"):
+        words=load_words(directory,lang)
+        full={word.lower() for word in words}
+        eligible=[w for w in words if PATTERNS[lang].fullmatch(w) and len(w)>=6][:LIMIT]
+        for target in eligible:
+            if target not in known:continue
+            for raw in swaps(target):
+                if raw in full or raw in known or set(swaps(raw))&full!={target}:continue
+                if raw in pairs and pairs[raw]!=target:raise ValueError("Ambiguous transposition")
+                pairs[raw]=target
+    return sorted(pairs.items())
+
+def render(pairs,transpositions):
     text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
+    typo_text = "".join(f"{raw}\t{word}\n" for raw, word in transpositions)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
- * Adaptation: bounded frequent words, inverse layouts, other-corpus collision exclusion.
+ * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
   const pairs=[
 """+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in pairs)+"""
   ];
-  if(typeof module==='object'&&module.exports)module.exports=pairs;
+  const typos=[
+"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in transpositions)+"""
+  ];
+  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos};
   root.CybTypeFrequencyPairs=pairs;
+  root.CybTypeFrequencyTypos=typos;
 })(typeof globalThis!=='undefined'?globalThis:this);
 """
-    return text, js
+    return text, typo_text, js
 
 def main():
     parser = argparse.ArgumentParser()
@@ -73,13 +102,14 @@ def main():
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     pairs = generate(args.source)
-    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"web/frequency-data.js"), render(pairs)):
+    transpositions = generate_transpositions(args.source)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions)):
         if args.check:
             if path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"Generated data mismatch: {path.name}")
         else:
             path.write_text(content, encoding="utf-8")
-    print(f"{len(pairs)} derived exact pairs; source English/Russian each checked against 50,000 entries")
+    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; source English/Russian each checked against 50,000 entries")
 
 if __name__ == "__main__":
     main()

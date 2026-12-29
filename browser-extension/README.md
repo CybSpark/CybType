@@ -87,3 +87,11 @@ Smart mode uses a separately licensed, reproducible exact candidate list derived
 the MIT CybType code. Lite retains the original compact rules. Source words
 that occur in the full opposite-language corpus are excluded from new candidates.
 No general fuzzy correction, no cloud, no imported Axel Keys code or data.
+
+### 0.2.1 unique adjacent-letter swaps
+
+Smart typo mode adds exact known-word candidates independently validated against
+the complete same-language FrequencyWords list. An input present in that list
+is not eligible, and multiple possible adjacent-swap repairs are rejected.
+For example, `pepole` becomes `people`. Lite and personal exceptions are
+unchanged; no unrestricted fuzzy or contextual model is included.

@@ -64,10 +64,10 @@ jobs:
           New-Item -ItemType Directory -Force package | Out-Null
           Copy-Item installer/output/CybType-Windows-x64-x86-Preview-Setup.exe,installer/INSTALL-NOTICE.txt,LICENSE package
           New-Item -ItemType Directory -Force package/data |Out-Null
-          Copy-Item data/README.md,data/CC-BY-SA-4.0.txt,data/frequency-layout.tsv package/data
+          Copy-Item data/README.md,data/CC-BY-SA-4.0.txt,data/frequency-layout.tsv,data/frequency-transpositions.tsv package/data
           $hash=(Get-FileHash package/CybType-Windows-x64-x86-Preview-Setup.exe -Algorithm SHA256).Hash.ToLower()
           $checks=@("$hash  CybType-Windows-x64-x86-Preview-Setup.exe")
-          foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv'){
+          foreach($name in 'README.md','CC-BY-SA-4.0.txt','frequency-layout.tsv','frequency-transpositions.tsv'){
             $dataHash=(Get-FileHash "package/data/$name" -Algorithm SHA256).Hash.ToLower()
             $checks+="${dataHash}  data/$name"
           }

@@ -1,12 +1,13 @@
 /* CybType: conservative, offline text rules; no input tracking or storage. */
 (function (root, factory) {
-  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : root.CybTypeFrequencyPairs;
-  const api = factory(data||[]);
+  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos};
+  const api = factory(data||{});
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.CybTypeEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (frequencyData) {
   'use strict';
-  const frequencyPairs=new Map(frequencyData);
+  const frequencyPairs=new Map(frequencyData.layout||[]);
+  const frequencyTypos=new Map(frequencyData.typos||[]);
   const frequencyTargets=new Set(frequencyPairs.values());
   const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
@@ -179,6 +180,12 @@
         }
       }
       if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
+      else if(c.mode==='smart'&&c.on('typo')&&next===t.word&&!allUpper(next)&&!known(next,c)&&
+        !frequencyTargets.has(l(next))&&!layoutVeto.has(l(next))&&!own(typos,l(next))&&frequencyTypos.has(l(next))){
+        const repaired=frequencyTypos.get(l(next));
+        if(alphabet(repaired)===alphabet(next)&&!c.exceptions.has(repaired))
+          update(sameCase(next,repaired),'typo');
+      }
       if(c.mode==='smart'&&c.on('grammar')&&!allUpper(next)) {
         if(l(next)==='ихний') update(sameCase(next,'их'),'grammar');
         else if(adj && own(grammar,l(prev.word)+' '+l(next))) update(sameCase(next,grammar[l(prev.word)+' '+l(next)]),'grammar');

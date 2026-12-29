@@ -213,3 +213,25 @@ test('separately licensed frequency layout data expands Smart mode without expan
    for(const mode of ['smart','lite'])assert.equal(correctTail(input,{...settings,mode}).text,input);
  }
 });
+
+test('unique adjacent swaps from independently validated corpus are Smart-only',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/frequency-transpositions.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,2709);
+ const settings={rules:{capitals:false,grammar:false,punctuation:false,yo:false,names:false}};
+ let added=0;
+ for(const [raw,word] of rows){
+   assert([...raw].some((_,i)=>i<raw.length-1&&raw.slice(0,i)+raw[i+1]+raw[i]+raw.slice(i+2)===word));
+   const input=raw+' ',expected=word+' ';
+   const lite=correctTail(input,{...settings,mode:'lite'}),smart=correctTail(input,settings);
+   if(lite.text!==input||smart.text!==expected)continue;
+   added++;
+   assert(smart.changes.some(c=>c.rule==='typo'));
+   for(const exception of [raw,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(input,{rules:{...settings.rules,typo:false}}).text,input);
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.invalid ',settings).text,raw+'@example.invalid ');
+   assert.equal(correctTail(raw.toUpperCase()+' ',settings).text,raw.toUpperCase()+' ');
+ }
+ assert(added>=2500,added);
+});

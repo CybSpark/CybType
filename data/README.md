@@ -1,6 +1,6 @@
 # Licensed frequency-derived lexical data
 
-`frequency-layout.tsv` and the generated `../web/frequency-data.js` contain
+`frequency-layout.tsv`, `frequency-transpositions.tsv` and the generated `../web/frequency-data.js` contain
 an independently prepared adaptation of **FrequencyWords 2018** by
 **Hermit Dave**, under **Creative Commons Attribution-ShareAlike 4.0
 International (CC BY-SA 4.0)**. The source project licenses its code under MIT
@@ -29,7 +29,18 @@ physical layout, reject punctuation-bearing or mixed-script results, exclude
 every resulting raw form appearing in the full 50,000-entry opposite source
 list, reject ambiguous keys, and sort the remaining pairs. This produces 5,103
 distinct **exact candidates**, not a fuzzy spell checker. Counts and ranking
-are not redistributed. The source wordlists can contain mistakes and informal
+are not redistributed.
+
+A separate 2,709-pair table covers unique adjacent-letter transpositions of
+CybType's curated known words of length at least six that also occur in the
+independent frequent source list. Each erroneous form must be absent in the
+full same-language source and curated words, and only one reverse adjacent
+swap may produce a word from the full source list. These are exact lookup
+candidates, not unrestricted edit-distance correction. Only Smart typo
+correction uses this table, after existing layout and curated typo rules;
+personal exceptions and known source words take precedence.
+
+The source wordlists can contain mistakes and informal
 language: the corpus exclusion reduces collisions but cannot guarantee
 every real word will be preserved.
 

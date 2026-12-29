@@ -203,6 +203,12 @@ fn frequency_layout(word:&str)->Option<&'static str>{
     let pairs=frequency_pairs();
     pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
 }
+fn frequency_transposition(word:&str)->Option<&'static str>{
+    static DATA:std::sync::OnceLock<Vec<FrequencyPair>>=std::sync::OnceLock::new();
+    let pairs=DATA.get_or_init(||include_str!("../../data/frequency-transpositions.tsv").lines()
+        .filter_map(|line|line.split_once('\t')).collect());
+    pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
+}
 fn frequency_target(word:&str)->bool{
     static TARGETS:std::sync::OnceLock<Vec<&'static str>>=std::sync::OnceLock::new();
     TARGETS.get_or_init(||{
@@ -292,6 +298,15 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     let w = fold(&next);
     if let Some(t) = find(TYPO,&w) {
         if !personal.locked(&w) && !personal.has_exception(t) { next = case_like(&next,t); }
+    } else if mode==Mode::Smart&&!layout&&!source_veto&&!is_known(&w,personal)&&!frequency_target(&w) {
+        // Only a unique adjacent-swap candidate prevalidated against the
+        // full independent same-language corpus and our curated dictionary.
+        if let Some(t)=frequency_transposition(&w){
+            if contains(KNOWN,t)&&!personal.has_exception(t)&&!personal.locked(&w)
+                && t.chars().next().map(alphabet)==w.chars().next().map(alphabet) {
+                next=case_like(&next,t);
+            }
+        }
     }
     let w = fold(&next);
     if mode == Mode::Smart && !personal.locked(&w) {
@@ -762,6 +777,34 @@ mod tests {
             assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
             assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
         }
+    }
+    #[test]
+    fn independently_validated_adjacent_swaps_are_smart_only(){
+        let mut added=0;
+        for line in include_str!("../../data/frequency-transpositions.tsv").lines(){
+            let (raw,word)=line.split_once('\t').unwrap();
+            assert_eq!(frequency_transposition(raw),Some(word));
+            assert!(contains(KNOWN,word));
+            let letters:Vec<_>=raw.chars().collect();
+            assert!((0..letters.len()-1).any(|i|{let mut swapped=letters.clone();swapped.swap(i,i+1);swapped.into_iter().collect::<String>()==word}));
+            let input=format!("{raw} ");let expected=format!("{word} ");
+            let p=Personal::default();
+            let lite=correct_boundary(&input,Mode::Lite,&p);
+            let smart=correct_boundary(&input,Mode::Smart,&p);
+            if lite.text!=input||smart.text!=expected{continue;}
+            added+=1;assert!(!smart.layout_changed);
+            assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,expected);
+            for ex in [raw,word]{
+                let mut personal=Personal::default();assert!(personal.add_exception(ex));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&personal).text,input);
+            }
+            let mut personal=Personal::default();assert!(personal.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&personal).text,input);
+            for protected in [format!("{raw}99 "),format!("{raw}@example.invalid "),format!("{} ",raw.to_uppercase()),format!("git {raw} ")]{
+                assert_eq!(correct_boundary(&protected,Mode::Smart,&p).text,protected);
+            }
+        }
+        assert!(added>=2500,"new conservative swaps {added}");
     }
     #[test]
     fn separate_frequency_data_exact_pairs_and_smart_only_new_coverage(){

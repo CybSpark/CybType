@@ -34,6 +34,7 @@ jobs:
             data/README.md
             data/CC-BY-SA-4.0.txt
             data/frequency-layout.tsv
+            data/frequency-transpositions.tsv
           if-no-files-found: error
   launcher:
     strategy:
