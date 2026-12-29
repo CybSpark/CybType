@@ -3,7 +3,7 @@
 const labels = {
   on: ['ON', 'CybType: active in the selected field only. Click to stop.'],
   off: ['', 'CybType: select an eligible editor, then click to enable'],
-  denied: ['!', 'CybType: only eligible text fields and fresh Quill paragraphs can be enabled']
+  denied: ['!', 'CybType: only eligible text fields and fresh supported paragraphs can be enabled']
 };
 async function badge(tabId, state) {
   const [text,title] = labels[state] || labels.denied;

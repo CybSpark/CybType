@@ -21,3 +21,16 @@ In a freshly selected ordinary multiline field, known prose starts are capitaliz
 ### ProseMirror composer candidate (0.1.4)
 
 The selected top-frame composer may use a ProseMirror root with explicit multiline textbox description or `prompt-textarea` id, `translate=no`, and a fresh unformatted direct paragraph. Existing rich runs, other paragraphs, styled or populated paragraphs, sensitive controls and unverified shapes remain passive. The CI fixture uses pinned official MIT ProseMirror ESM packages, not an imitation DOM; they are test-only, not included in the extension. This is a browser composer candidate, not claimed compatibility with the actual ChatGPT web or Windows desktop application. Use only a blank test draft; do not send it.
+
+## 0.1.5: selected multiline prose
+
+After an explicit toolbar action, supported multiline fields and verified fresh
+Quill/ProseMirror paragraphs also use conservative curated grammar, ё and
+duplicate-word rules and a single comma between two freshly typed words
+(e.g. `я знаю что ` → `Я знаю, что `). The comma and the left word are
+retired from the active fragment; immediate F8/double Shift can restore the
+exact original owned edit. Subsequent typing starts with the right word, not
+a scan behind the comma. Single-line/search inputs continue to use only basic
+layout, typo and split-word repair. Unsupported/marked-up/sensitive fields,
+code-like lines, unknown previous text and invalid selections remain passive.
+These rules are deliberately bounded, not a general grammar checker.

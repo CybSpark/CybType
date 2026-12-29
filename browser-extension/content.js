@@ -8,9 +8,16 @@
     layout:true,typo:true,join:true,duplicates:false,grammar:false,punctuation:false,
     yo:false,names:false,capitals:false,abbreviations:false
   })});
-  const capitalsSettings=Object.freeze({mode:'lite',rules:Object.freeze({...settings.rules,capitals:true})});
+  // The explicitly armed multiline editor is prose-only. Curated smart
+  // rules operate on the same freshly typed two-word fragment, never a
+  // neighboring/pre-existing word. Single-line/search stays minimal.
+  const proseSettings=Object.freeze({mode:'smart',rules:Object.freeze({
+    ...settings.rules,duplicates:true,grammar:true,punctuation:true,yo:true
+  })});
+  const capitalsSettings=Object.freeze({mode:'smart',rules:Object.freeze({...proseSettings.rules,capitals:true})});
   const letter=/^[A-Za-zА-Яа-яЁё]$/u;
   const fragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+)? ?$/u;
+  const commaFragment=/^[A-Za-zА-Яа-яЁё]+, [A-Za-zА-Яа-яЁё]+ $/u;
   const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|one[\s_-]*time[\s_-]*code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
   // HTML autocomplete is a case-insensitive list of space-delimited tokens,
   // not a single field type; section/billing prefixes are routine.
@@ -298,19 +305,31 @@
     if(p.c!==' ')return;
     // Do not treat a shifted two-word buffer as the start of a sentence.
     // Avoid capitalizing ambiguous code keywords on the first Space.
-    const ordinary=engine.correctTail(p.next,settings);
+    const prose=!(s.el instanceof HTMLInputElement);
+    const activeSettings=prose?proseSettings:settings;
+    const ordinary=engine.correctTail(p.next,activeSettings);
     const candidate=ordinary.text.trim().split(' ')[0];
-    const allowCaps=s.initial&&!(s.el instanceof HTMLInputElement)&&
-      engine.proseWord(candidate,settings);
+    const allowCaps=s.initial&&prose&&engine.proseWord(candidate,activeSettings);
     const corrected=allowCaps?engine.correctTail(p.next,capitalsSettings):ordinary;
     if(corrected.text===p.next)return;
-    if(!fragment.test(corrected.text)||corrected.text.length>MAX||
-       !corrected.changes.length||!corrected.changes.every(x=>['layout','typo','join','capitals'].includes(x.rule))){
+    const comma=prose&&commaFragment.test(corrected.text)&&
+      corrected.changes.filter(x=>x.rule==='punctuation').length===1;
+    const allowed=prose?['layout','typo','join','capitals','duplicates','grammar','yo','punctuation']:['layout','typo','join'];
+    if((!fragment.test(corrected.text)&&!comma)||corrected.text.length>MAX||
+       !corrected.changes.length||!corrected.changes.every(x=>allowed.includes(x.rule))||
+       (corrected.changes.some(x=>x.rule==='punctuation')&&!comma)){
       reset(s);return;
     }
     const rawBefore=view(s)?.raw(p.start,p.start+p.next.length);
     if(replace(s,p.start,p.next,corrected.text)){
       s.buffer=corrected.text;
+      // Retire the verified comma and left word from the active fragment.
+      // Keep exactly the prior owned transaction for immediate undo. Future
+      // typing may extend only the right word, never scan behind the comma.
+      if(comma){
+        const cut=corrected.text.indexOf(', ')+2;
+        s.start=p.start+cut;s.buffer=corrected.text.slice(cut);s.initial=false;
+      }
       s.undo={start:p.start,before:p.next,after:corrected.text,rawBefore,until:performance.now()+UNDO_MS};
     }else reset(s);
   }

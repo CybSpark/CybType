@@ -194,6 +194,15 @@ def main():
                     expect_value("#main","const x= hello next ")
                     off();prime();type_text("hello world next word ")
                     expect_value("#main","Hello world next word ")
+                    off();prime();type_text("я знаю что ")
+                    expect_value("#main","Я знаю, что ")
+                    page.keyboard.press("F8");expect_value("#main","Я знаю что ")
+                    off();prime();type_text("я уверен что он приехала ")
+                    expect_value("#main","Я уверен, что он приехал ")
+                    off();prime();type_text("в в магазин ");expect_value("#main","В магазин ")
+                    off();prime();type_text("зеленый все ");expect_value("#main","Зелёный все ")
+                    off();prime();type_text("const x= знаю что ");expect_value("#main","const x= знаю что ")
+                    off();prime("#single");type_text("знаю что ");expect_value("#single","знаю что ")
                     off();prime();type_text("hello ")
                     page.keyboard.press("F8");expect_value("#main","hello ")
                     off();prime("#single");type_text("hello ")
@@ -299,6 +308,13 @@ def main():
                         page.wait_for_function("editor.getText()==='Bold Italic\\nПривет \\nруддщ \\n'")
                         assert badge()=="ON"
                         off()
+                        # Smart prose comma is a single exact owned edit, not a document scan.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON");type_text("я знаю что ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nЯ знаю, что \\n'")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nЯ знаю что \\n'")
+                        off()
                         # A populated or styled paragraph must never be armed.
                         page.evaluate("editor.setSelection(2,0,'user')");action("!")
                         # Fresh second paragraph: split-word repair and exact double-Shift undo.
@@ -387,6 +403,12 @@ def main():
                         off();page.evaluate("pmReset()")
                         action("ON");type_text("hello world. next word ")
                         page.wait_for_function("pmText()==='Bold Italic\\nHello world. Next word '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off();page.evaluate("pmReset()")
+                        action("ON");type_text("я уверен что ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nЯ уверен, что '")
+                        page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
+                        page.wait_for_function("pmText()==='Bold Italic\\nЯ уверен что '")
                         assert page.evaluate("pmMarks()")==prefix
                         off();page.evaluate("pmReset();pm.dispatch(pm.state.tr.addStoredMark(pm.state.schema.marks.strong.create()))")
                         action("ON");type_text("ghbdtn ")
