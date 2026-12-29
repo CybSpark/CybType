@@ -5,6 +5,10 @@ on:
     paths:
       - 'rust-core/examples/cross_runtime_probe.rs'
       - 'tools/cross_runtime_audit.js'
+      - 'tools/cross_runtime_clean_audit.js'
+      - 'rust-core/build.rs'
+      - 'rust-core/src/lib.rs'
+      - 'web/engine.js'
       - '.github/workflows/cross-runtime-audit.yml'
   workflow_dispatch:
 permissions:
@@ -18,13 +22,30 @@ jobs:
         with:
           persist-credentials: false
       - run: cargo build --locked --release --manifest-path rust-core/Cargo.toml --example cross_runtime_probe
-      - name: Compare bounded lexical decisions (report policy differences)
+      - name: Compare bounded lexical decisions
         run: |
           set -o pipefail
           node tools/cross_runtime_audit.js rust-core/target/release/examples/cross_runtime_probe | tee cross-runtime-audit.txt
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: c8fb753937427ed8089c52c39a37bd68bb1bfa22
+          path: baseline-cross-runtime
+      - run: cargo build --locked --release --manifest-path baseline-cross-runtime/rust-core/Cargo.toml --example cross_runtime_probe
+      - name: Compare pinned independent clean corpus against exact prior engines
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/words"
+          BASE=https://raw.githubusercontent.com/hermitdave/FrequencyWords/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
+          for lang in en ru; do
+            curl --fail --silent --show-error --location --max-time 60 "$BASE/$lang/${lang}_50k.txt" -o "$RUNNER_TEMP/words/${lang}_50k.txt"
+          done
+          node tools/cross_runtime_clean_audit.js baseline-cross-runtime baseline-cross-runtime/rust-core/target/release/examples/cross_runtime_probe rust-core/target/release/examples/cross_runtime_probe "$RUNNER_TEMP/words" | tee cross-runtime-clean-audit.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
           name: CybType-Cross-Runtime-Audit
-          path: cross-runtime-audit.txt
+          path: |
+            cross-runtime-audit.txt
+            cross-runtime-clean-audit.txt
           if-no-files-found: warn

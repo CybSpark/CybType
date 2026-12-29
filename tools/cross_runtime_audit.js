@@ -62,3 +62,4 @@ console.log('CROSS_RUNTIME_DIGEST',hash.digest('hex'));
 for(const [group,counts] of stats)if(counts.differences)console.log(group,JSON.stringify(counts));
 for(const s of sample)console.log('SYNTHETIC_DIFFERENCE',JSON.stringify(s));
 if(literalFailure)throw Error('Shared literal guard regression; production review required.');
+if(mismatch)throw Error('Bounded cross-runtime lexical parity regression.');

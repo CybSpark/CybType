@@ -84,8 +84,20 @@ and its independent curated rules remain MIT; this separate data is not MIT.
 The data is bundled locally into the offline HTML, browser extension and
 native build with this attribution. No runtime network access.
 
-The additional pairs act only in Smart mode, after existing exact layout and
+The full additional indexes act in Smart mode (except the small audited Lite subset below), after existing exact layout and
 curated typo rules; exceptions, known source words, direct typos, code-like
 input, all-caps and unknown scope protections take precedence. Lite retains
-the original compact rules. Source data is not a guarantee of correction
+the original compact rules plus the small audited subset below. Source data is not a guarantee of correction
 accuracy, a trained model, or a contextual grammar checker.
+
+
+### Compact Lite parity subset
+
+An independent cross-runtime bounded lexical audit identified differences in
+Lite for 28 already validated exact variants. The native build indexes ten
+existing layout rows and seventeen existing split rows into tiny static
+subsets (the original six licensed TSV files and their generator are
+unchanged). The web engine recognizes one exact existing native-curated
+layout target, `открыл`, without decoding the full Smart index. The
+subsets inherit the existing CC BY-SA 4.0 data notice; no new external
+dictionary or arbitrary short-fragment joining is involved.

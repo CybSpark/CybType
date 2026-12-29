@@ -26,9 +26,20 @@ jobs:
           persist-credentials: false
           path: previous
           ref: e54e6bd9d81b5afb6a96731be22ae0951e2c2f06
-      - name: Verify cold Lite allocation behavior and report identical synthetic workloads
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: historical-compact
+          ref: c013e6085d3506503b1ada1de18b866725e4b59d
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: accepted
+          ref: c8fb753937427ed8089c52c39a37bd68bb1bfa22
+      - name: Reproduce historical compact equivalence and benchmark current engine
         run: |
           node --version
           node --test candidate/tests/lazy-index.test.js
-          node candidate/tools/compare_web_engine.js previous
-          node candidate/tools/benchmark_web_index.js previous
+          node historical-compact/tools/compare_web_engine.js previous
+          node historical-compact/tools/benchmark_web_index.js previous
+          node candidate/tools/benchmark_web_index.js accepted

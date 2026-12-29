@@ -70,7 +70,19 @@ fn main() {
     let mut targets: Vec<_> = layout.iter().map(|r| [r[1],r[2]]).collect();
     targets.sort_unstable_by(|a,b|field(&blob,a[0],a[1]).cmp(field(&blob,b[0],b[1])));
     targets.dedup_by(|a,b|field(&blob,a[0],a[1])==field(&blob,b[0],b[1]));
+    // Cross-runtime audit found only ten existing web-curated targets
+    // missing from native Lite in the independently validated lexical rows.
+    // Carry exactly those already licensed rows, not their unrestricted
+    // split possibilities or the full Smart index, into the small Lite path.
+    let lite_targets = ["писать","пишет","пошла","ответил","открыть",
+        "думаешь","действительно","здравствуй","конечно","настоящий"];
+    let lite_layout: Vec<_> = layout.iter().filter(|r| lite_targets.contains(&field(&blob,r[1],r[2]))).copied().collect();
+    let lite_split: Vec<_> = split.iter().filter(|r| lite_targets.contains(&field(&blob,r[2],r[3]))).copied().collect();
+    assert_eq!(lite_layout.len(),10);
+    assert_eq!(lite_split.len(),17);
     let mut code = String::new();
+    emit(&mut code,"LITE_FREQUENCY_LAYOUT",&lite_layout);
+    emit(&mut code,"LITE_FREQUENCY_SPLIT",&lite_split);
     emit(&mut code,"FREQUENCY_LAYOUT",&layout);
     emit(&mut code,"FREQUENCY_TYPO",&typo);
     emit(&mut code,"FREQUENCY_SPLIT",&split);

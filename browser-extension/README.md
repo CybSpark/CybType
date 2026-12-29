@@ -232,3 +232,14 @@ test-only model to verify safe pass-through; no package is included in
 the extension, no arbitrary editor text is read, and no new permissions.
 This is not a general code detector or compatibility claim for every
 editor/version.
+
+
+### 0.2.15 bounded Lite parity
+
+The actual Rust/JavaScript bounded lexical comparison identified one
+browser Lite layout candidate already supported by the native curated rules
+(`jnrhsk` → `открыл`). This exact fallback preserves personal exceptions,
+Off mode and technical/protected input, without loading the full Smart
+frequency index. Native Lite separately enables ten already validated
+layout and seventeen exact split rows to match the audited web decisions.
+No new extension permissions or global input access.

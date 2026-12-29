@@ -233,9 +233,18 @@ fn frequency_layout(word:&str)->Option<&'static str>{
 fn frequency_typo(word:&str)->Option<&'static str>{
     frequency_pair_lookup(FREQUENCY_TYPO,word)
 }
+fn frequency_split_lookup(rows:&[[u32;4]],left:&str,right:&str)->Option<&'static str>{
+    rows.binary_search_by(|r|(frequency_field(r[0],r[1]),frequency_field(r[1],r[2])).cmp(&(left,right)))
+        .ok().map(|i|{let r=rows[i];frequency_field(r[2],r[3])})
+}
 fn frequency_split(left:&str,right:&str)->Option<&'static str>{
-    FREQUENCY_SPLIT.binary_search_by(|r|(frequency_field(r[0],r[1]),frequency_field(r[1],r[2])).cmp(&(left,right)))
-        .ok().map(|i|{let r=FREQUENCY_SPLIT[i];frequency_field(r[2],r[3])})
+    frequency_split_lookup(FREQUENCY_SPLIT,left,right)
+}
+fn lite_frequency_split(left:&str,right:&str)->Option<&'static str>{
+    frequency_split_lookup(LITE_FREQUENCY_SPLIT,left,right)
+}
+fn lite_frequency_layout(word:&str)->Option<&'static str>{
+    frequency_pair_lookup(LITE_FREQUENCY_LAYOUT,word)
 }
 fn frequency_target(word:&str)->bool{
     FREQUENCY_TARGETS.binary_search_by(|r|frequency_field(r[0],r[1]).cmp(word)).is_ok()
@@ -277,8 +286,11 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         && p.chars().next().map(alphabet) == w.chars().next().map(alphabet)
     {
         let joined = format!("{p}{w}");
-        if (is_known(&joined,personal)||(mode==Mode::Smart&&p.chars().count()>=3&&w.chars().count()>=3&&
-            frequency_split(&p,&w)==Some(joined.as_str()))) && !personal.has_exception(&joined) {
+        let known_join = is_known(&joined,personal);
+        let exact_split = if !known_join&&p.chars().count()>=3&&w.chars().count()>=3 {
+            if mode==Mode::Smart {frequency_split(&p,&w)} else {lite_frequency_split(&p,&w)}
+        } else {None};
+        if (known_join||exact_split==Some(joined.as_str())) && !personal.has_exception(&joined) {
             return result(format!("{} ",case_like(a,&joined)),false,input);
         }
     }
@@ -311,10 +323,11 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
             }
         }
     }
-    // Independent frequency pairs are an optional conservative Smart-mode
-    // tail: they never supersede an exact existing rule or direct raw typo.
-    if mode==Mode::Smart&&!source_veto&&!layout&&!source_known&&find(TYPO,&w).is_none(){
-        if let Some(t)=frequency_layout(&w){
+    // Independent frequency pairs never supersede an existing exact rule
+    // or direct raw typo. Lite checks only the small audited static subset.
+    if !source_veto&&!layout&&!source_known&&find(TYPO,&w).is_none(){
+        let candidate=if mode==Mode::Smart {frequency_layout(&w)} else {lite_frequency_layout(&w)};
+        if let Some(t)=candidate{
             if plain_word(t)&&t.chars().next().map(alphabet)!=w.chars().next().map(alphabet)
                 && find(TYPO,t).is_none()&&!personal.has_exception(t){
                 next=case_like(b,t);layout=true;
@@ -950,6 +963,45 @@ mod tests {
         }
         assert_eq!(total,2267);
         assert!(added>=2200,"new conservative extra neighbor letters {added}");
+    }
+    #[test]
+    fn audited_compact_lite_subset_respects_explicit_guards(){
+        let p=Personal::default();
+        assert_eq!(LITE_FREQUENCY_LAYOUT.len(),10);
+        assert_eq!(LITE_FREQUENCY_SPLIT.len(),17);
+        for r in LITE_FREQUENCY_LAYOUT {
+            let raw=frequency_field(r[0],r[1]);let target=frequency_field(r[1],r[2]);
+            assert_eq!(frequency_layout(raw),Some(target));
+            let input=format!("{raw} ");let expected=format!("{target} ");
+            let result=correct_boundary(&input,Mode::Lite,&p);
+            assert_eq!(result.text,expected);assert!(result.layout_changed);
+            for exception in [raw,target] {
+                let mut personal=Personal::default();assert!(personal.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Lite,&personal).text,input);
+            }
+            let mut custom=Personal::default();assert!(custom.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Lite,&custom).text,input);
+            for protected in [format!("git {input}"),format!("{} ",raw.to_uppercase()),format!("{raw}@example.invalid ")]{
+                assert_eq!(correct_boundary(&protected,Mode::Lite,&p).text,protected);
+            }
+        }
+        for r in LITE_FREQUENCY_SPLIT {
+            let a=frequency_field(r[0],r[1]);let b=frequency_field(r[1],r[2]);let target=frequency_field(r[2],r[3]);
+            assert_eq!(frequency_split(a,b),Some(target));
+            let input=format!("{a} {b} ");let expected=format!("{target} ");
+            let result=correct_boundary(&input,Mode::Lite,&p);
+            assert_eq!(result.text,expected);assert!(!result.layout_changed);
+            assert_eq!(correct_word_boundary(&input,Mode::Lite,&p).text,input);
+            for exception in [a,b,target] {
+                let mut personal=Personal::default();assert!(personal.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Lite,&personal).text,input);
+            }
+            for protected in [format!("git {input}"),format!("{a}  {b} "),format!("{} {} ",a.to_uppercase(),b.to_uppercase())]{
+                assert_eq!(correct_boundary(&protected,Mode::Lite,&p).text,protected);
+            }
+        }
+        // The large independent corpus remains Smart-only except for this subset.
+        assert_eq!(correct_boundary("unde rstand ",Mode::Lite,&p).text,"unde rstand ");
     }
     #[test]
     fn exact_frequency_split_pairs_preserve_lite_and_exceptions(){

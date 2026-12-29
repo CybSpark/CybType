@@ -23,7 +23,7 @@ test('cold Lite and Off do not allocate large licensed-data lookup indexes',()=>
  assert.equal(ctx.__largeScans,0);
  assert.equal(largeMaps,0);assert.equal(largeSets,0);
  for(const mode of ['lite','off']){
-   for(const input of ['ghbdtn ','docment ','unde rstand ','pepole ','привет ','unknown ']){
+   for(const input of ['ghbdtn ','docment ','unde rstand ','pepole ','привет ','unknown ','jnrhsk ']){
      E.correctTail(input,{mode});E.proseWord(input.trim(),{mode});
    }
  }

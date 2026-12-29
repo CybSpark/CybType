@@ -341,3 +341,15 @@ test('250 additional exact comma contexts stay bounded and reversible',()=>{
    'нет времени ','может быть ','конечно же ','знаю как ','пожалуйста ','hello world ',
    'скажи что-нибудь ','проверьте где99 '])assert.equal(correctTail(input,settings).text,input,input);
 });
+
+
+test('audited Lite layout parity preserves explicit guards without full index',()=>{
+  const opts={mode:'lite',rules:{capitals:false}};
+  assert.equal(correctTail('jnrhsk ',opts).text,'открыл ');
+  assert.equal(correctTail('jnrhsk ',{...opts,exceptions:['открыл']}).text,'jnrhsk ');
+  assert.equal(correctTail('jnrhsk ',{...opts,exceptions:['jnrhsk']}).text,'jnrhsk ');
+  assert.equal(correctTail('jnrhsk ',{...opts,words:['jnrhsk']}).text,'jnrhsk ');
+  assert.equal(correctTail('jnrhsk ',{...opts,rules:{...opts.rules,layout:false}}).text,'jnrhsk ');
+  for(const raw of ['git jnrhsk ','JNRHSK ','jnrhsk@example.invalid '])
+    assert.equal(correctTail(raw,opts).text,raw);
+});

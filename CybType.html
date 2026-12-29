@@ -904,7 +904,8 @@ kbd {
       }
       if(c.on('layout') && !layoutVeto.has(w) && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
         const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
-        if(alphabet(converted)===target && known(converted,c)) update(converted,'layout');
+        // Exact audited native-curated target; no full Smart index in Lite.
+        if(alphabet(converted)===target && (known(converted,c)||(c.mode==='lite'&&l(converted)==='открыл'))) update(converted,'layout');
         else if(c.on('typo')&&w.length>=4&&alphabet(converted)===target&&!known(converted,c)&&
           !own(typos,w)&&!locked(converted,c)&&!c.shortcuts.has(l(converted))&&own(typos,l(converted))){
           const repaired=typos[l(converted)];

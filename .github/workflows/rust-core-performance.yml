@@ -28,16 +28,26 @@ jobs:
           persist-credentials: false
           path: previous
           ref: 85b47435ca69e36d1b806fdf07dad40bac1dfc6a
-      - name: Compare semantic output of the pure optimization with the previous accepted core
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: historical-static
+          ref: 61629921a7fb51878c6edc7e99a537aa65eb928d
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: accepted
+          ref: c8fb753937427ed8089c52c39a37bd68bb1bfa22
+      - name: Reproduce historical pure optimization equivalence (not the new lexical policy)
         shell: bash
         run: |
           set -euo pipefail
-          cp candidate/rust-core/examples/parity_digest.rs previous/rust-core/examples/parity_digest.rs
+          cp historical-static/rust-core/examples/parity_digest.rs previous/rust-core/examples/parity_digest.rs
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example parity_digest > "$RUNNER_TEMP/previous-correction-output.txt"
-          cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example parity_digest > "$RUNNER_TEMP/candidate-correction-output.txt"
-          cmp "$RUNNER_TEMP/previous-correction-output.txt" "$RUNNER_TEMP/candidate-correction-output.txt"
-          wc -l "$RUNNER_TEMP/candidate-correction-output.txt"
-          sha256sum "$RUNNER_TEMP/candidate-correction-output.txt"
+          cargo run --locked --release --manifest-path historical-static/rust-core/Cargo.toml --example parity_digest > "$RUNNER_TEMP/historical-correction-output.txt"
+          cmp "$RUNNER_TEMP/previous-correction-output.txt" "$RUNNER_TEMP/historical-correction-output.txt"
+          wc -l "$RUNNER_TEMP/historical-correction-output.txt"
+          sha256sum "$RUNNER_TEMP/historical-correction-output.txt"
       - name: Test candidate and benchmark identical owned-input corpus on the same runner
         shell: bash
         run: |
@@ -51,7 +61,10 @@ jobs:
           cp candidate/rust-core/examples/throughput.rs previous/rust-core/examples/throughput.rs
           echo 'Previous accepted: 85b4743 (runtime frequency indexes)'
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example throughput
-          echo 'Candidate: generated static frequency indexes'
+          cp candidate/rust-core/examples/throughput.rs accepted/rust-core/examples/throughput.rs
+          echo 'Accepted before Lite parity fix: c8fb753'
+          cargo run --locked --release --manifest-path accepted/rust-core/Cargo.toml --example throughput
+          echo 'Candidate: generated static frequency indexes plus compact Lite subset'
           cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example throughput
 
       - name: Benchmark prefix suggestions against the last accepted implementation
