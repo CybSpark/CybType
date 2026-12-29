@@ -14,9 +14,9 @@
 
 | Choose your path | Download / test | Where it works |
 | --- | --- | --- |
-| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52613074898) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/aa9ea56df4186ba0c88b922204ba0d7ce4985ed0/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
-| **Browser extension 0.2.11** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52613074898) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
-| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52606081583) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
+| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52613933785) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/85b47435ca69e36d1b806fdf07dad40bac1dfc6a/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
+| **Browser extension 0.2.12** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52613933785) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
+| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52614904572) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
 
 The no-install bundle includes the offline file, unpacked experimental extension, Russian quick-start guide, data notices and checksum manifest; no native installer or keyboard profiles. [Guide](docs/STANDARD-LAYOUTS.md).
 
@@ -77,7 +77,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | Context | Status |
 | --- | --- |
 | Standalone editor / trainer | Tested Chromium UI; no OS keyboard switching. |
-| Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs, and React 18.3.1 controlled textarea/input with exact model parity and rerender. Trix 2.1.21 is pass-through only. Unsupported/private/marked-up fields pass through, including explicit personal/medical descriptors, associated labels and numeric/contact autofill hints. |
+| Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs, and React 18.3.1 controlled textarea/input with exact model parity and rerender. Trix 2.1.21 is pass-through only. Unsupported/private/marked-up fields pass through, including explicit personal/medical descriptors, associated labels/descriptions and numeric/contact autofill hints. |
 | Windows classic Notepad | Actual isolated hosted test; composition and undo, commit on Enter. |
 | Windows ordinary RichEdit | Actual hosted synthetic control; verified layout, sentence capitals, punctuation and exact undo. |
 | Word desktop | Limited earlier real Word x86 synthetic acceptance; equal-length tokens only, separately gated. Full Word/x64 compatibility not established. |
@@ -90,23 +90,25 @@ Examples are verified in the standalone editor/browser preview under the appropr
 
 ## Local-first by design
 
-No cloud model, telemetry, global keyboard hook or automatic clipboard capture. The native service checks an explicit eligible foreground context, observes bounded owned input only and is paused until permitted. The browser extension checks explicit personal and patient/clinical-record descriptors, including bounded associated labels and accessible label references, refuses numeric/contact autofill and disarms when descriptors become sensitive. It is not a DLP detector for unlabeled confidential text. It uses temporary active-tab permission, no permanent host permissions, and stores only explicitly supplied local preferences. The offline editor and trainer do not save typed text automatically; optionally saved lesson totals are numeric aggregates only. Do not enter credentials in abbreviations. See the [security and native details](windows/README.md) and [browser privacy limits](browser-extension/README.md).
+No cloud model, telemetry, global keyboard hook or automatic clipboard capture. The native service checks an explicit eligible foreground context, observes bounded owned input only and is paused until permitted. The browser extension checks explicit personal and patient/clinical-record descriptors, including bounded associated labels and accessible label/description references, refuses numeric/contact autofill and disarms when descriptors become sensitive. It is not a DLP detector for unlabeled confidential text. It uses temporary active-tab permission, no permanent host permissions, and stores only explicitly supplied local preferences. The offline editor and trainer do not save typed text automatically; optionally saved lesson totals are numeric aggregates only. Do not enter credentials in abbreviations. See the [security and native details](windows/README.md) and [browser privacy limits](browser-extension/README.md).
 
 ## Verified engineering
 
-**Latest verified builds:** native `c013e60`, Chromium/portable `aa9ea56` · December 30, 2026. Each download points to its own independently verified platform run. The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs, 3,380 accidental-space repairs, 1,816 missing-internal-letter repairs and 2,267 extra neighboring-letter repairs in Smart mode, plus 250 authored exact two-word comma contexts. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate.
+**Latest verified builds:** native `6162992`, Chromium/portable `85b4743` · December 30, 2026. Each download points to its own independently verified platform run. The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs, 3,380 accidental-space repairs, 1,816 missing-internal-letter repairs and 2,267 extra neighboring-letter repairs in Smart mode, plus 250 authored exact two-word comma contexts. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate.
 
 | Check | Evidence |
 | --- | --- |
-| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52606081645) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52604647625) |
+| Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52614904544) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52614904465) |
 | Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52606081585) |
-| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52606081594) |
-| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52606081583) |
+| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52614904507) |
+| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52614904572) |
 | Compact lazy data, exact web parity | [441,734 differential outputs and cold-index benchmark](https://github.com/CybSpark/CybType/actions/runs/52606081581) |
-| Actual local browser extension tests | [Chromium model acceptance incl. React](https://github.com/CybSpark/CybType/actions/runs/52613074898) |
+| Actual local browser extension tests | [Chromium model acceptance incl. React](https://github.com/CybSpark/CybType/actions/runs/52613933785) |
 | README visuals, no fabricated results | [Synthetic editor and idle trainer capture](https://github.com/CybSpark/CybType/actions/runs/52597538589) |
 
 On the same GitHub Actions runner, compact lexical strings reduced synthetic cold Lite heap from 3,703.9 to 1,716.7 KiB and Smart from 4,690.3 to 3,463.8 KiB; the first 100 Lite operations including startup took 20.4 → 8.3 ms. This measures a Node engine fixture, not keyboard latency in a real app. All 441,734 differential outputs and all six source TSVs were unchanged.
+
+In the Rust core, build-generated immutable frequency indexes remove runtime sorting/decoding/allocation. The exact [same-runner benchmark](https://github.com/CybSpark/CybType/actions/runs/52614904465) compared 1,890,000 outputs byte-for-byte; the median of 31 fresh-process first-six Smart calls fell from 2,345.90 to 44.92 µs (52×), with warm synthetic throughput within about 4% in either direction. The example binary grew by 21%; the compressed Windows installer artifact grew about 4%. This measures engine calls only, not Windows app startup or typing latency.
 
 A successful update from a distinct verified build does not require a separate manual removal or Windows reboot: close the panel, select the standard keyboard, close the test editor and run the new verified installer. Reopen the test editor after upgrade. Loaded old DLLs are cleaned at the next normal restart; the installer does not force-unload them. It is not a binary delta or background downloader.
 
