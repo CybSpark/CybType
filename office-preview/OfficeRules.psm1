@@ -20,7 +20,7 @@ function Save-TrialState($State, [string]$Path) {
     try {
         $json = ConvertTo-Json -InputObject $State -Depth 6
         [IO.File]::WriteAllText($temp, $json, [Text.UTF8Encoding]::new($false))
-        if ([IO.File]::Exists($Path)) { [IO.File]::Replace($temp, $Path, $null) }
+        if ([IO.File]::Exists($Path)) { $backup=$temp + '.backup'; [IO.File]::Replace($temp, $Path, $backup); [IO.File]::Delete($backup) }
         else { [IO.File]::Move($temp, $Path) }
     } finally { if ([IO.File]::Exists($temp)) { [IO.File]::Delete($temp) } }
 }
