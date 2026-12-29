@@ -138,7 +138,8 @@ function Assert-StockFixture([string]$Stage,[int]$Owned) {
     if($LASTEXITCODE -ne 0){throw "Profile inventory failed at $Stage"}
     $rows | ForEach-Object {Write-Host "$Stage TSF: $_"}
     foreach($lang in 'EN','RU'){
-        $pattern="^$lang stock=1 owned=$Owned enabled=[01]$"
+        $enumerated=if($Owned -eq 1){'[01]'}else{'0'}
+        $pattern="^$lang stock=1 enumerated=$enumerated registered=$Owned enabled=$Owned$"
         if(@($rows | Where-Object {$_ -match $pattern}).Count -ne 1){
             throw "Unexpected stock/owned TSF profile set at $Stage for $lang"
         }
@@ -146,6 +147,9 @@ function Assert-StockFixture([string]$Stage,[int]$Owned) {
     $tips=@(Get-WinUserLanguageList | ForEach-Object {$_.InputMethodTips} | Where-Object {$_ -match '^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}$'} | Sort-Object -Unique)
     if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){
         throw "Ordinary keyboard IDs changed at $Stage."
+    }
+    if($Owned -eq 1 -and @($rows | Where-Object {$_ -match 'enumerated=0 registered=1'}).Count){
+        Write-Host 'LIMITATION: legacy profile registered and enabled but not yet enumerated in modern TSF; Win+Space UI count not verified.'
     }
     $rc=Run-Process $rawProbe @('--stock-layouts') 60000
     if(Test-Path 'stock-layout-acceptance.txt'){
@@ -305,6 +309,7 @@ try {
     }
     Invoke-InstalledProbe 'x64'
     Invoke-InstalledProbe 'x86'
+    Assert-StockFixture 'installed-after-native' 1
 
     # A user-authored synthetic dictionary must survive removal. No real file is overwritten.
     $personal=Join-Path $env:LOCALAPPDATA 'CybSpark\CybType\personal.txt'
@@ -379,6 +384,7 @@ try {
     Remove-Item -LiteralPath $personal
     Invoke-InstalledProbe 'x64'
     Invoke-InstalledProbe 'x86'
+    Assert-StockFixture 'updated-after-native' 1
     if(Test-Path -LiteralPath $personal){throw 'Input probe left unexpected personal settings.'}
     [System.IO.File]::WriteAllBytes($personal,$personalBytes)
     Write-Host 'PASS: different build registered and actual input tested in both bitnesses, without Windows restart, while old DLLs remain locked.'

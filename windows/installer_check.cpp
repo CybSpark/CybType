@@ -27,7 +27,7 @@ int wmain(int argc,wchar_t**argv){
    for(auto lang:{LangEn,LangRu}){
      ComPtr<IEnumTfInputProcessorProfiles> list;
      if(FAILED(profiles->EnumProfiles(lang,list.GetAddressOf()))||!list)return 13;
-     unsigned stock=0,own=0,enabled=0;TF_INPUTPROCESSORPROFILE row{};ULONG got=0;
+     unsigned stock=0,own=0;TF_INPUTPROCESSORPROFILE row{};ULONG got=0;
      HRESULT status=S_OK;unsigned steps=0;
      while((status=list->Next(1,&row,&got))==S_OK&&got==1){
        if(++steps>256)return 14;
@@ -36,11 +36,25 @@ int wmain(int argc,wchar_t**argv){
          ++stock;
        }else if(row.dwProfileType==TF_PROFILETYPE_INPUTPROCESSOR&&row.clsid==CLSID_CybType&&
                row.guidProfile==(lang==LangEn?ProfileEn:ProfileRu)){
-         ++own;if(row.dwFlags&TF_IPP_FLAG_ENABLED)++enabled;
+         ++own;
        }
      }
      if(status!=S_FALSE||stock>1||own>1)return 15;
-     std::cout<<(lang==LangEn?"EN":"RU")<<" stock="<<stock<<" owned="<<own<<" enabled="<<enabled<<"\n";
+     // AddLanguageProfile uses the legacy registration API. A freshly
+     // registered profile may be absent from this modern enumeration until
+     // activation or a shell refresh. Verify identity and enablement using
+     // the same interface used to register it; report modern visibility
+     // separately rather than pretending it is the Win+Space flyout.
+     const auto& id=lang==LangEn?ProfileEn:ProfileRu;
+     BSTR description=nullptr;
+     const HRESULT desc=languages->GetLanguageProfileDescription(CLSID_CybType,lang,id,&description);
+     const bool registered=SUCCEEDED(desc)&&description&&SysStringLen(description)>0;
+     SysFreeString(description);
+     BOOL enabled=FALSE;
+     if(registered&&FAILED(languages->IsEnabledLanguageProfile(CLSID_CybType,lang,id,&enabled)))return 16;
+     if(!registered&&own)return 17;
+     std::cout<<(lang==LangEn?"EN":"RU")<<" stock="<<stock<<" enumerated="<<own
+              <<" registered="<<registered<<" enabled="<<(enabled!=FALSE)<<"\n";
    }
    return 0;
  }
