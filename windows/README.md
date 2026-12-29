@@ -152,3 +152,9 @@ original file state and bytes with a fresh read. If a separate editor changed
 the file, it refuses the attempted overwrite and preserves the visible draft.
 This detects already-observed conflicts; it is not an atomic filesystem
 compare-and-swap against a writer racing a subsequent replace operation.
+
+The control panel title displays the numeric build ID from its own versioned
+installer directory, or explicitly identifies a local preview. It does not
+expose the path, inspect other processes, or claim a verified signature or
+active DLL. Match it to the downloaded BUILD-ENVIRONMENT.txt for test reports.
+The hosted installer fixture checks the actual title before and after upgrade.

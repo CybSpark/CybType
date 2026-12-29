@@ -27,6 +27,8 @@ if /I "%~1"=="diagnostics" set "FLAGS=%FLAGS% /DCYBTYPE_TEST_DIAGNOSTICS"
 cl %FLAGS% rules.cpp rules_test.cpp /Fe:dist\rules_test.exe /link "%RUSTLIB%" %RUST_SYSTEM% || exit /b 1
 dist\rules_test.exe || exit /b 1
 cl %FLAGS% /LD tsf.cpp rules.cpp personal_config.cpp /Fe:dist\CybTypeTsf.dll /link /DEF:tsf.def "%RUSTLIB%" %RUST_SYSTEM% ole32.lib oleaut32.lib oleacc.lib advapi32.lib user32.lib gdi32.lib shell32.lib uuid.lib || exit /b 1
+cl %FLAGS% build_identity_test.cpp /Fe:dist\build_identity_test.exe || exit /b 1
+dist\build_identity_test.exe || exit /b 1
 cl %FLAGS% control.cpp rules.cpp personal_config.cpp /Fe:dist\CybTypeControl.exe /link "%RUSTLIB%" %RUST_SYSTEM% user32.lib gdi32.lib shell32.lib advapi32.lib ole32.lib uuid.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% probe.cpp rules.cpp personal_config.cpp /Fe:dist\CybTypeTsfProbe.exe /link "%RUSTLIB%" %RUST_SYSTEM% user32.lib shell32.lib ole32.lib uuid.lib advapi32.lib /SUBSYSTEM:WINDOWS || exit /b 1
 cl %FLAGS% com_smoke.cpp /Fe:dist\com_smoke.exe /link ole32.lib oleaut32.lib oleacc.lib uuid.lib advapi32.lib user32.lib || exit /b 1

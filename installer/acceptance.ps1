@@ -104,6 +104,44 @@ function Test-Registered {
     & $check32 --registered
     if($LASTEXITCODE -ne 0){throw 'x86 registered class/profile check failed.'}
 }
+# Verify the actual installed panel advertises the correct build before and
+# after the one-step update, not merely that the registry points to it.
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CybTypeBuildPanelTest {
+ [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+ [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hwnd);
+ [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wp,IntPtr lp,uint flags,uint timeout,out UIntPtr result);
+}
+'@
+function Assert-PanelBuildIdentity([string]$Expected) {
+    $panel=Join-Path $base 'x64\CybTypeControl.exe'
+    $p=Start-Process -FilePath $panel -PassThru
+    try {
+        $owned=[IntPtr]::Zero
+        for($i=0;$i -lt 50;$i++){
+            $p.Refresh()
+            if($p.HasExited){throw 'Installed panel exited before identity check.'}
+            $h=$p.MainWindowHandle;$owner=[uint32]0
+            if($h -ne [IntPtr]::Zero -and [CybTypeBuildPanelTest]::IsWindowVisible($h) -and
+               [CybTypeBuildPanelTest]::GetWindowThreadProcessId($h,[ref]$owner) -ne 0 -and $owner -eq $p.Id){
+                $owned=$h;break
+            }
+            Start-Sleep -Milliseconds 100
+        }
+        if($owned -eq [IntPtr]::Zero -or $p.MainWindowTitle -cne "CybType — сборка $Expected"){
+            throw 'Installed panel build identity did not match the exact setup build.'
+        }
+        $reply=[UIntPtr]::Zero
+        if([CybTypeBuildPanelTest]::SendMessageTimeout($owned,0x111,[UIntPtr]105,[IntPtr]::Zero,2,1000,[ref]$reply) -eq [IntPtr]::Zero){throw 'Could not close the exact owned panel.'}
+        if(!$p.WaitForExit(10000) -or $p.ExitCode -ne 0){throw 'Owned panel did not close normally.'}
+        Write-Host "PASS: actual installed panel displays exact build $Expected; closed and paused."
+    }finally{
+        if(!$p.HasExited){$p.Kill();$p.WaitForExit()}
+        $p.Dispose()
+    }
+}
 function Invoke-InstalledProbe([string]$Arch) {
     Remove-Item -LiteralPath 'ui-acceptance.txt' -ErrorAction SilentlyContinue
     $binary=Join-Path $base "$Arch\CybTypeTsfProbe.exe"
@@ -300,6 +338,7 @@ try {
     $installed=$true
     Test-Registered
     Assert-StockFixture 'installed' 1
+    Assert-PanelBuildIdentity $BuildId
     foreach($d in @((Split-Path $base),$base,(Join-Path $base 'x64'),(Join-Path $base 'x86'))){
         $aclCode=Test-SecureDirectory $d
         if($aclCode -ne 0){throw "Installed directory ACL did not pass owner/access check: $aclCode (see CYBTYPE_ACL reason)."}
@@ -362,6 +401,7 @@ try {
     if(!(Select-String -Quiet -SimpleMatch 'Verified previous build removal completed.' (Join-Path $logs 'next-install.log'))){throw 'New installer did not verify prior removal.'}
     Test-Registered
     Assert-StockFixture 'updated' 1
+    Assert-PanelBuildIdentity $NextBuildId
     foreach($arch in 'x64','x86'){
         $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
         $newDll=Join-Path $base "$arch\CybTypeTsf.dll"

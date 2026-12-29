@@ -9,6 +9,7 @@
 #include "personal_config.hpp"
 #include "dictionary_draft.hpp"
 #include "word_diagnostics.hpp"
+#include "build_identity.hpp"
 namespace {
 constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdWord=111,IdUniversal=112,IdExclusions=113,IdWordDiag=114,IdWordDiagReset=401,IdWordDiagClose=402,IdSaveExclusions=203,IdCancelExclusions=204,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202,IdThemeLight=501,IdThemeDark=502,IdThemeSystem=503;
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
@@ -523,7 +524,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR,int show){
  if(!reload_palette()){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);if(font)DeleteObject(font);return 1;}
  WNDCLASSW cls{};cls.lpfnWndProc=Wnd;cls.hInstance=instance;cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=nullptr;cls.lpszClassName=L"CybTypeControlPreview";
  if(!RegisterClassW(&cls)){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);DeleteObject(editBackground);return 1;}
- HWND hwnd=CreateWindowW(cls.lpszClassName,L"CybType — панель управления (Preview)",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,586,nullptr,nullptr,instance,nullptr);
+ // Display only the validated installer folder identity, never the path.
+ wchar_t executable[1024]{};
+ const DWORD length=GetModuleFileNameW(nullptr,executable,static_cast<DWORD>(sizeof(executable)/sizeof(executable[0])));
+ const auto build=(length&&length<sizeof(executable)/sizeof(executable[0]))?cybtype::installed_build_id(std::wstring_view(executable,length)):std::wstring_view{};
+ const std::wstring caption=build.empty()?L"CybType — локальный предпросмотр":L"CybType — сборка "+std::wstring(build);
+ HWND hwnd=CreateWindowW(cls.lpszClassName,caption.c_str(),WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX,CW_USEDEFAULT,CW_USEDEFAULT,520,586,nullptr,nullptr,instance,nullptr);
  if(!hwnd){CloseHandle(permit);CloseHandle(lite);if(headingFont)DeleteObject(headingFont);DeleteObject(font);DeleteObject(background);DeleteObject(editBackground);return 2;}ShowWindow(hwnd,show);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){
    if(msg.message==WM_KEYDOWN&&msg.wParam==VK_TAB&&!(GetKeyState(VK_CONTROL)&0x8000)){
      HWND active=GetAncestor(msg.hwnd,GA_ROOT);
