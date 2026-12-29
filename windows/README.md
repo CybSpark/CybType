@@ -124,3 +124,8 @@ Direct registration refuses existing CLSID registrations and TSF profile conflic
 ### Initial capitals (Smart mode preview)
 
 One fresh known same-alphabet word can be capitalized after Space if the ordinary text store was proven empty before starting its composition (same-focus Unicode RichEdit length zero or non-transitory TSF position-only proof). Unknown, personal, shortcut, code-like, nonempty, and private text does not receive this rule. Layout conversion retains its case contract; no original surrounding document text is read. General sentence boundaries in native stores and the separate Word path are not changed. ChatGPT Desktop remains unverified.
+
+
+### ChatGPT Desktop diagnostic
+
+[Separate acceptance procedure](CHATGPT-ACCEPTANCE.md): System mode with Word preview off exposes an opt-in stage-only diagnostic for the observed packaged ChatGPT executable. No scope or editing permission changes, only isolated flags. Actual ChatGPT composer input remains unverified.

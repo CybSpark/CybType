@@ -14,6 +14,8 @@ HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=null
 HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
 cybtype::JournalSession journal;
 cybtype::WordDiagSession wordDiag;
+cybtype::DiagnosticTarget diagTarget=cybtype::DiagnosticTarget::Word;
+HWND diagnosticButton=nullptr;
 HWND wordDiagWindow=nullptr,wordDiagText=nullptr;
 std::wstring renderedWordDiag;
 HANDLE permit=nullptr,lite=nullptr,layout_event=nullptr,instant_event=nullptr,word_event=nullptr,universal_event=nullptr;HWND layout_button=nullptr,word_button=nullptr,universal_button=nullptr,exclusions_window=nullptr,exclusions_edit=nullptr;HFONT font=nullptr,headingFont=nullptr;HBRUSH background=nullptr,editBackground=nullptr;
@@ -106,6 +108,7 @@ void refresh(){
  SetWindowTextW(toggle,on?L"Поставить на паузу":L"Разрешить помощник");
  SetWindowTextW(universal_button,cybtype::universal_mode()?L"Системный режим: вкл.":L"Системный режим: выкл.");
  SetWindowTextW(word_button,cybtype::word_preview()?L"Word: пробный режим вкл.":L"Word: пробный режим выкл.");
+ if(diagnosticButton)SetWindowTextW(diagnosticButton,!cybtype::word_preview()&&cybtype::universal_mode()?L"Диагностика ChatGPT":L"Диагностика Word");
  SetWindowTextW(layout_button,cybtype::instant_layout()?L"Смена языка: пробел":cybtype::auto_layout()?L"Смена языка: Enter":L"Автосмена языка: выкл.");
  SetWindowTextW(mode,cybtype::lite_mode()?L"Экономичный режим: вкл.":L"Умный режим: вкл.");
  if(tray){nid.uFlags=NIF_TIP;wcscpy_s(nid.szTip,on?L"CybType — разрешён":L"CybType — пауза");Shell_NotifyIconW(NIM_MODIFY,&nid);}
@@ -290,11 +293,12 @@ void refresh_word_diag(){
    return;
  }
  std::wstring report=L"Последний этап: ";
- report+=data.last?cybtype::word_stage_label(static_cast<cybtype::WordStage>(data.last-1)):L"Нет событий Word. После включения режима заново выберите профиль CybType.";
+ report+=data.last?cybtype::diagnostic_stage_label(diagTarget,static_cast<cybtype::WordStage>(data.last-1)):
+   (diagTarget==cybtype::DiagnosticTarget::ChatGPT?L"Нет событий ChatGPT. Заново выберите профиль CybType в тестовом поле.":L"Нет событий Word. После включения режима заново выберите профиль CybType.");
  report+=L"\r\n\r\nОтмеченные этапы (без текста и счётчиков):\r\n";
  for(DWORD i=0;i<cybtype::WordStageCount;++i){
    const auto stage=static_cast<cybtype::WordStage>(i);
-   if(data.has(stage)){report+=L"• ";report+=cybtype::word_stage_label(stage);report+=L"\r\n";}
+   if(data.has(stage)){report+=L"• ";report+=cybtype::diagnostic_stage_label(diagTarget,stage);report+=L"\r\n";}
  }
  // Avoid repainting/resetting the scroll position for identical stage flags.
  if(renderedWordDiag==report)return;
@@ -305,8 +309,10 @@ void refresh_word_diag(){
 LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:{
-   if(!wordDiag.open()){MessageBoxW(hwnd,L"Не удалось открыть сеанс диагностики.",L"CybType",MB_OK|MB_ICONWARNING);return -1;}
-   add(hwnd,L"STATIC",L"Только пустой тестовый документ Word. Заново выберите профиль CybType через Win+Space, наберите ghbdtn и пробел, затем вернитесь сюда. Текст, клавиши и время не записываются.",0,16,12,615,75);
+   if(!wordDiag.open(diagTarget)){MessageBoxW(hwnd,L"Не удалось открыть сеанс диагностики.",L"CybType",MB_OK|MB_ICONWARNING);return -1;}
+   add(hwnd,L"STATIC",diagTarget==cybtype::DiagnosticTarget::ChatGPT?
+   L"Только пустое тестовое поле ChatGPT Desktop. Выберите профиль CybType, наберите ghbdtn и пробел НЕ отправляя сообщение. Сотрите черновик. Текст, клавиши и время не записываются.":
+   L"Только пустой тестовый документ Word. Заново выберите профиль CybType через Win+Space, наберите ghbdtn и пробел, затем вернитесь сюда. Текст, клавиши и время не записываются.",0,16,12,615,75);
    wordDiagText=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL,16,92,615,265,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
    if(!wordDiagText){wordDiag.close();return -1;}
    SendMessageW(wordDiagText,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
@@ -315,7 +321,7 @@ LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    SetTimer(hwnd,1,500,nullptr);refresh_word_diag();return 0;
  }
  case WM_TIMER:
-   if(!cybtype::word_preview()||!cybtype::enabled()){DestroyWindow(hwnd);return 0;}
+   if(!cybtype::enabled()||!cybtype::diagnostic_session_enabled(diagTarget)){DestroyWindow(hwnd);return 0;}
    refresh_word_diag();return 0;
  case WM_ERASEBKGND:return paint_background(hwnd,wp);
  case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:return color_control(wp,lp);
@@ -331,11 +337,15 @@ LRESULT CALLBACK WordDiagWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
 }
 void open_word_diag(HWND owner){
  if(wordDiagWindow&&IsWindow(wordDiagWindow)){ShowWindow(wordDiagWindow,SW_SHOW);SetForegroundWindow(wordDiagWindow);return;}
- if(!cybtype::word_preview()||!cybtype::enabled()){MessageBoxW(owner,L"Сначала разрешите помощник и включите пробный режим Word только для пустого тестового документа.",L"CybType",MB_OK|MB_ICONINFORMATION);return;}
- if(MessageBoxW(owner,L"Запустить диагностику исключительно на тестовом документе Word? Отмечаются только этапы допуска и обработки, без текста, клавиш, счётчиков, времени и записи на диск. Закрытие окна прекращает диагностику.",L"CybType",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)!=IDYES)return;
+ diagTarget=cybtype::word_preview()?cybtype::DiagnosticTarget::Word:
+   cybtype::universal_mode()?cybtype::DiagnosticTarget::ChatGPT:cybtype::DiagnosticTarget::Word;
+ if(!cybtype::enabled()||!cybtype::diagnostic_session_enabled(diagTarget)){MessageBoxW(owner,L"Сначала разрешите помощник и включите пробный режим Word или Системный режим только для тестового поля.",L"CybType",MB_OK|MB_ICONINFORMATION);return;}
+ const bool chat=diagTarget==cybtype::DiagnosticTarget::ChatGPT;
+ if(MessageBoxW(owner,chat?L"Запустить диагностику только для установленного ChatGPT Desktop? Используйте пустой черновик и не отправляйте сообщение. Только этапы допуска и обработки: без текста, клавиш, счётчиков, времени и записи на диск. Закрытие окна прекращает диагностику.":
+   L"Запустить диагностику исключительно на тестовом документе Word? Отмечаются только этапы допуска и обработки, без текста, клавиш, счётчиков, времени и записи на диск. Закрытие окна прекращает диагностику.",L"CybType",MB_YESNO|MB_ICONINFORMATION|MB_DEFBUTTON2)!=IDYES)return;
  WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=WordDiagWnd;cls.lpszClassName=L"CybTypeWordDiagnostic";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=nullptr;
  if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
- wordDiagWindow=CreateWindowW(cls.lpszClassName,L"CybType — диагностика Word",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
+ wordDiagWindow=CreateWindowW(cls.lpszClassName,chat?L"CybType — диагностика ChatGPT":L"CybType — диагностика Word",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
                     CW_USEDEFAULT,CW_USEDEFAULT,665,465,owner,nullptr,cls.hInstance,nullptr);
  if(wordDiagWindow){ShowWindow(wordDiagWindow,SW_SHOW);SetForegroundWindow(wordDiagWindow);}
 }
@@ -358,7 +368,7 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    layout_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,252,244,225,36,IdLayout);
    EnableWindow(layout_button,layout_event!=nullptr&&instant_event!=nullptr);
    word_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,292,225,36,IdWord);
-   add(hwnd,L"BUTTON",L"Диагностика Word",BS_OWNERDRAW,252,292,225,36,IdWordDiag);
+   diagnosticButton=add(hwnd,L"BUTTON",L"Диагностика Word",BS_OWNERDRAW,252,292,225,36,IdWordDiag);
    EnableWindow(word_button,word_event!=nullptr);
    universal_button=add(hwnd,L"BUTTON",L"",BS_OWNERDRAW,18,340,225,36,IdUniversal);
    EnableWindow(universal_button,universal_event!=nullptr);
@@ -385,13 +395,14 @@ LRESULT CALLBACK Wnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
      const bool on=!cybtype::universal_mode();
      if(on&&MessageBoxW(hwnd,L"Системный режим — пробный: только явно обычные текстовые поля. Не все приложения совместимы. Не используйте конфиденциальные документы при тестировании. Включить на текущий сеанс?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
      if(!cybtype::set_enabled(universal_event,on))MessageBoxW(hwnd,L"Настройка недоступна.",L"CybType",MB_OK|MB_ICONWARNING);
+     if(!on&&wordDiagWindow&&diagTarget==cybtype::DiagnosticTarget::ChatGPT)DestroyWindow(wordDiagWindow);
      refresh();break;
    }
    case IdWord:{
      const bool on=!cybtype::word_preview();
      if(on&&MessageBoxW(hwnd,L"Работа исправлений в Word ещё не подтверждена. Проверяются только обычные редактируемые области; остальные пропускаются. Только тестовые документы в изолированной среде. Не используйте рабочие документы. После включения выберите обычную раскладку, затем профиль CybType заново. Разрешить пробный режим текущего сеанса?",L"CybType",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES)break;
      if(!cybtype::set_enabled(word_event,on))MessageBoxW(hwnd,L"Настройка недоступна.",L"CybType",MB_OK|MB_ICONWARNING);
-     if(!on&&wordDiagWindow)DestroyWindow(wordDiagWindow);
+     if(!on&&wordDiagWindow&&diagTarget==cybtype::DiagnosticTarget::Word)DestroyWindow(wordDiagWindow);
      refresh();break;
    }
    case IdLayout:{

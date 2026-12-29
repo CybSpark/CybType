@@ -23,6 +23,7 @@
 #include "journal.hpp"
 #include "diagnostics.hpp"
 #include "word_diagnostics.hpp"
+#include "chat_target.hpp"
 #include "word_scope.hpp"
 #include "word_idle_task.hpp"
 #include "word_native_edit.hpp"
@@ -54,12 +55,16 @@ std::wstring process_basename(){
  if(!len||len>=MAX_PATH)return {};
  const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;return name;
 }
-// Stage telemetry is restricted to this process name and an explicitly opened
-// Word diagnostic session. It never grants any editing permission.
+// Stage telemetry is restricted to Word or the exact observed ChatGPT package
+// and explicitly opened target-specific diagnostic session. It grants no editing permission.
 void word_stage(cybtype::WordStage stage) noexcept {
  try {
    static const bool word_name=_wcsicmp(process_basename().c_str(),L"winword.exe")==0;
    if(word_name)cybtype::record_word_stage(stage);
+   else {
+     static const bool chat_target=cybtype::current_chat_diagnostic_target();
+     if(chat_target)cybtype::record_chat_stage(stage);
+   }
  }catch(...){/* Diagnostics must never interfere with text service behavior. */}
 }
 using cybtype::WordStage;
@@ -196,7 +201,7 @@ bool scope_allowed(ITfContext* context,TfEditCookie ec,ITfRange* caret,cybtype::
  const auto basename=process_basename();
  const bool classic=known_process(basename)&&_wcsicmp(basename.c_str(),L"notepad.exe")==0&&verified_classic_notepad(context);
  if(word_process()){if(!verified_word_surface(context)){tick(NoFocus);word_stage(WordStage::SurfaceDenied);return false;}}
- else if(!classic&&!matching_surface(context)){tick(NoFocus);return false;}
+ else if(!classic&&!matching_surface(context)){tick(NoFocus);word_stage(WordStage::SurfaceDenied);return false;}
  if(protected_window()){tick(NoFocus);word_stage(WordStage::Protected);return false;}
  if(compartment_set(context,GUID_COMPARTMENT_KEYBOARD_DISABLED)||compartment_set(context,GUID_COMPARTMENT_EMPTYCONTEXT)){tick(Disabled);word_stage(WordStage::Disabled);return false;}
  TF_STATUS stat{};if(FAILED(context->GetStatus(&stat))||(stat.dwDynamicFlags&TF_SD_READONLY)){tick(ReadOnly);word_stage(WordStage::ReadOnly);return false;}

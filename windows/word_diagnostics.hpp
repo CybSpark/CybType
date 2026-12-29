@@ -19,6 +19,20 @@ inline constexpr DWORD WordStageCount=static_cast<DWORD>(WordStage::Count);
 static_assert(WordStageCount>64&&WordStageCount<=96);
 inline constexpr DWORD WordDiagMagic=0x43595744;
 inline constexpr wchar_t WordDiagMap[]=L"Local\\CybSpark.CybType.WordDiagnostic.v12";
+enum class DiagnosticTarget : unsigned { Word, ChatGPT };
+inline constexpr DWORD ChatDiagMagic=0x43594348;
+inline constexpr wchar_t ChatDiagMap[]=L"Local\\CybSpark.CybType.ChatDiagnostic.v1";
+inline DWORD diagnostic_magic(DiagnosticTarget t) noexcept {return t==DiagnosticTarget::Word?WordDiagMagic:ChatDiagMagic;}
+inline const wchar_t* diagnostic_map(DiagnosticTarget t) noexcept {return t==DiagnosticTarget::Word?WordDiagMap:ChatDiagMap;}
+inline bool diagnostic_session_enabled(DiagnosticTarget t){
+ return t==DiagnosticTarget::Word?word_preview():universal_mode()&&enabled();
+}
+// ChatGPT may report only common stage flags; it cannot report any of the
+// Word document/policy events, even through the shared internal record type.
+inline bool diagnostic_stage_allowed(DiagnosticTarget t,WordStage stage) noexcept {
+ const auto n=static_cast<DWORD>(stage);
+ return n<WordStageCount&&(t==DiagnosticTarget::Word||n<=static_cast<DWORD>(WordStage::Boundary)||stage==WordStage::EditLockDenied);
+}
 struct WordDiagData { DWORD magic; volatile LONG active, flagsLow, flagsHigh, flagsExtra, last; };
 static_assert(sizeof(WordDiagData)==24);
 inline constexpr ULONGLONG stage_bit(WordStage stage){
@@ -38,52 +52,59 @@ static_assert(stage_extra_bit(WordStage::WordColdBaselineQueued)==1);
 static_assert(stage_extra_bit(WordStage::Count)==0);
 
 class WordDiagSession {
- HANDLE map_=nullptr;WordDiagData* data_=nullptr;
+ HANDLE map_=nullptr;WordDiagData* data_=nullptr;DiagnosticTarget target_=DiagnosticTarget::Word;
  public:
  WordDiagSession()=default;
  WordDiagSession(const WordDiagSession&)=delete;
  WordDiagSession& operator=(const WordDiagSession&)=delete;
  ~WordDiagSession(){close();}
- bool open(){
+ bool open(DiagnosticTarget target=DiagnosticTarget::Word){
    if(map_)return false;
+   target_=target;
    auto sd=private_permission_acl();if(!sd)return false;
    SECURITY_ATTRIBUTES sa{sizeof(sa),sd,FALSE};
    SetLastError(ERROR_SUCCESS);
-   map_=CreateFileMappingW(INVALID_HANDLE_VALUE,&sa,PAGE_READWRITE,0,sizeof(WordDiagData),WordDiagMap);
+   map_=CreateFileMappingW(INVALID_HANDLE_VALUE,&sa,PAGE_READWRITE,0,sizeof(WordDiagData),diagnostic_map(target_));
    const bool fresh=map_&&GetLastError()!=ERROR_ALREADY_EXISTS;LocalFree(sd);
    if(!fresh){if(map_)CloseHandle(map_);map_=nullptr;return false;}
    data_=static_cast<WordDiagData*>(MapViewOfFile(map_,FILE_MAP_ALL_ACCESS,0,0,sizeof(WordDiagData)));
    if(!data_){close();return false;}
-   ZeroMemory(data_,sizeof(*data_));data_->magic=WordDiagMagic;
+   ZeroMemory(data_,sizeof(*data_));data_->magic=diagnostic_magic(target_);
    InterlockedExchange(&data_->active,1);return true;
  }
  bool snapshot(WordDiagSnapshot& out){
-   out={};if(!data_||data_->magic!=WordDiagMagic||InterlockedCompareExchange(&data_->active,0,0)!=1)return false;
+   out={};if(!data_||data_->magic!=diagnostic_magic(target_)||InterlockedCompareExchange(&data_->active,0,0)!=1)return false;
    const DWORD low=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsLow,0,0));
    const DWORD high=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsHigh,0,0));
    out.flags=(static_cast<ULONGLONG>(high)<<32)|low;
    out.extra=static_cast<DWORD>(InterlockedCompareExchange(&data_->flagsExtra,0,0))&word_stage_extra_mask;
    const DWORD last=static_cast<DWORD>(InterlockedCompareExchange(&data_->last,0,0));
-   out.last=last<=WordStageCount?last:0;return true;
+   out.last=last&&diagnostic_stage_allowed(target_,static_cast<WordStage>(last-1))?last:0;
+   if(target_==DiagnosticTarget::ChatGPT){
+     const ULONGLONG common=(ULONGLONG{1}<<(static_cast<DWORD>(WordStage::Boundary)+1))-1;
+     out.flags&=common|stage_bit(WordStage::EditLockDenied);out.extra=0;
+   }
+   return true;
  }
  void reset(){
-   if(data_&&data_->magic==WordDiagMagic){InterlockedExchange(&data_->flagsLow,0);InterlockedExchange(&data_->flagsHigh,0);InterlockedExchange(&data_->flagsExtra,0);InterlockedExchange(&data_->last,0);}
+   if(data_&&data_->magic==diagnostic_magic(target_)){InterlockedExchange(&data_->flagsLow,0);InterlockedExchange(&data_->flagsHigh,0);InterlockedExchange(&data_->flagsExtra,0);InterlockedExchange(&data_->last,0);}
  }
  void close(){
    if(data_){InterlockedExchange(&data_->active,0);reset();UnmapViewOfFile(data_);data_=nullptr;}
    if(map_)CloseHandle(map_);map_=nullptr;
  }
 };
-// Open only the panel-created mapping. The caller restricts this to the Word
-// process, and the verified live Word preview consent must still be active.
+// Open only the target-specific panel-created mapping. The TSF caller
+// restricts the process identity and the matching live consent is required.
 // No permission to modify a document can ever derive from these flags.
-inline void record_word_stage(WordStage stage) noexcept {
+inline void record_diagnostic_stage(DiagnosticTarget target,WordStage stage) noexcept {
+ if(!diagnostic_stage_allowed(target,stage))return;
  const ULONGLONG bit=stage_bit(stage);const DWORD extra=stage_extra_bit(stage);if(!bit&&!extra)return;
- HANDLE h=OpenFileMappingW(FILE_MAP_WRITE,FALSE,WordDiagMap);if(!h)return;
- try { if(word_preview()){
+ HANDLE h=OpenFileMappingW(FILE_MAP_WRITE,FALSE,diagnostic_map(target));if(!h)return;
+ try { if(diagnostic_session_enabled(target)){
    auto* d=static_cast<WordDiagData*>(MapViewOfFile(h,FILE_MAP_WRITE,0,0,sizeof(WordDiagData)));
    if(d){
-     if(d->magic==WordDiagMagic&&InterlockedCompareExchange(&d->active,0,0)==1){
+     if(d->magic==diagnostic_magic(target)&&InterlockedCompareExchange(&d->active,0,0)==1){
        if(extra)InterlockedOr(&d->flagsExtra,static_cast<LONG>(extra));
        else if(bit&0xffffffffull)InterlockedOr(&d->flagsLow,static_cast<LONG>(bit));
        else InterlockedOr(&d->flagsHigh,static_cast<LONG>(bit>>32));
@@ -94,6 +115,8 @@ inline void record_word_stage(WordStage stage) noexcept {
  }}catch(...){/* Diagnostic metadata is best-effort only. */}
  CloseHandle(h);
 }
+inline void record_word_stage(WordStage stage) noexcept {record_diagnostic_stage(DiagnosticTarget::Word,stage);}
+inline void record_chat_stage(WordStage stage) noexcept {record_diagnostic_stage(DiagnosticTarget::ChatGPT,stage);}
 inline const wchar_t* word_stage_label(WordStage stage){
  switch(stage){
  case WordStage::Activation:return L"Служба ввода активирована";
@@ -195,4 +218,17 @@ inline const wchar_t* word_stage_label(WordStage stage){
  default:return L"Нет наблюдения";
  }
 }
+inline const wchar_t* diagnostic_stage_label(DiagnosticTarget target,WordStage stage) {
+ if(target==DiagnosticTarget::ChatGPT){
+   switch(stage){
+   case WordStage::TestCallback:return L"ChatGPT передал запрос на обработку ввода";
+   case WordStage::EditCallback:return L"ChatGPT передал событие редактирования";
+   case WordStage::ScopeMissing:return L"ChatGPT не сообщил тип текстового поля (InputScope)";
+   case WordStage::CompositionDenied:return L"ChatGPT не подтвердил начало композиции";
+   default:break;
+   }
+ }
+ return word_stage_label(stage);
+}
+
 }
