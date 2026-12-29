@@ -7,10 +7,16 @@
 #include "settings.hpp"
 #include "journal.hpp"
 #include "personal_config.hpp"
+#include "dictionary_draft.hpp"
 #include "word_diagnostics.hpp"
 namespace {
 constexpr UINT TrayMsg=WM_APP+10;constexpr UINT IdToggle=101,IdOpen=102,IdSettings=103,IdProbe=104,IdExit=105,IdDashboard=106,IdMode=107,IdDictionary=108,IdJournal=109,IdLayout=110,IdWord=111,IdUniversal=112,IdExclusions=113,IdWordDiag=114,IdWordDiagReset=401,IdWordDiagClose=402,IdSaveExclusions=203,IdCancelExclusions=204,IdJournalToggle=301,IdJournalClear=302,IdSaveDictionary=201,IdCancelDictionary=202,IdThemeLight=501,IdThemeDark=502,IdThemeSystem=503;
 HWND status=nullptr,toggle=nullptr,mode=nullptr,dictWindow=nullptr,dictEdit=nullptr;NOTIFYICONDATAW nid{};bool tray=false;
+constexpr UINT IdDraftWord=205,IdDraftException=206,IdDraftShortcut=207,IdDraftKey=208,IdDraftValue=209,IdDraftAdd=210,IdDraftEditor=211,IdDraftFeedback=212;
+HWND dictKey=nullptr,dictValue=nullptr,dictFeedback=nullptr;HWND dictKindButtons[3]{};
+cybtype::DraftKind dictKind=cybtype::DraftKind::Word;
+cybtype::ConfigStatus dictOpenedState=cybtype::ConfigStatus::Invalid,exclusionsOpenedState=cybtype::ConfigStatus::Invalid;
+std::string dictOpenedBytes,exclusionsOpenedBytes;
 HWND journalWindow=nullptr,journalStatus=nullptr,journalToggle=nullptr,journalList=nullptr;
 cybtype::JournalSession journal;
 cybtype::WordDiagSession wordDiag;
@@ -76,7 +82,8 @@ LRESULT draw_button(LPARAM lp){
  auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
  if(!d||d->CtlType!=ODT_BUTTON)return FALSE;
  const bool selection=d->CtlID>=IdThemeLight&&d->CtlID<=IdThemeSystem&&d->CtlID==IdThemeLight+static_cast<unsigned>(theme);
- const bool active=d->CtlID==IdToggle||d->CtlID==IdSaveDictionary||d->CtlID==IdSaveExclusions||selection;
+ const bool draftSelection=d->CtlID>=IdDraftWord&&d->CtlID<=IdDraftShortcut&&d->CtlID==IdDraftWord+static_cast<unsigned>(dictKind);
+ const bool active=d->CtlID==IdToggle||d->CtlID==IdSaveDictionary||d->CtlID==IdSaveExclusions||selection||draftSelection;
  const bool pressed=(d->itemState&ODS_SELECTED)!=0,disabled=(d->itemState&ODS_DISABLED)!=0;
  const COLORREF fillColor=disabled?colors.subtle:active?(pressed?colors.pressed:colors.accent):(pressed?colors.subtle:colors.card);
  const COLORREF strokeColor=active&&!disabled?colors.accent:colors.line;
@@ -119,12 +126,63 @@ HWND add(HWND parent,const wchar_t* cls,const wchar_t* txt,DWORD style,int x,int
  HWND c=CreateWindowExW(0,cls,txt,WS_CHILD|WS_VISIBLE|style,x,y,w,h,parent,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(id)),GetModuleHandleW(nullptr),nullptr);
  SendMessageW(c,WM_SETFONT,(font?reinterpret_cast<WPARAM>(font):reinterpret_cast<WPARAM>(GetStockObject(DEFAULT_GUI_FONT))),TRUE);return c;
 }
+bool read_control(HWND control,std::size_t limit,std::wstring& value){
+ if(!control||!IsWindow(control))return false;
+ const int n=GetWindowTextLengthW(control);if(n<0||static_cast<std::size_t>(n)>limit)return false;
+ std::wstring result(static_cast<std::size_t>(n)+1,L'\0');
+ const int got=GetWindowTextW(control,result.data(),n+1);if(got!=n)return false;
+ result.resize(static_cast<std::size_t>(got));value=std::move(result);return true;
+}
+void select_draft_kind(cybtype::DraftKind kind){
+ dictKind=kind;
+ if(dictValue){
+   const bool active=kind==cybtype::DraftKind::Shortcut;
+   if(!active)SetWindowTextW(dictValue,L"");
+   EnableWindow(dictValue,active?TRUE:FALSE);
+ }
+ const wchar_t* labels[]={L"Своё слово",L"Не исправлять",L"Сокращение"};
+ for(unsigned i=0;i<3;++i)if(dictKindButtons[i]){
+   auto label=std::wstring(static_cast<unsigned>(kind)==i?L"✓ ":L"")+labels[i];
+   SetWindowTextW(dictKindButtons[i],label.c_str());InvalidateRect(dictKindButtons[i],nullptr,TRUE);
+ }
+ if(dictFeedback)SetWindowTextW(dictFeedback,L"Добавление меняет только черновик.");
+}
+void append_guided_draft(){
+ std::wstring key,value,draft,line,next;
+ if(!read_control(dictKey,40,key)||!read_control(dictValue,79,value)||!read_control(dictEdit,65536,draft)||
+    !cybtype::make_draft_line(dictKind,key,value,line)||!cybtype::append_draft_line(draft,line,next)){
+   SetWindowTextW(dictFeedback,L"Проверьте слово и замену. Черновик не изменён.");return;
+ }
+ std::string bytes;std::uint32_t errorLine=0;cybtype::Dictionary check;
+ if(!cybtype::wide_to_utf8(next,bytes)||!check.assign(bytes,errorLine)){
+   const auto error=errorLine?L"Строка "+std::to_wstring(errorLine)+L" не прошла проверку.":std::wstring(L"Слишком большой или неверный словарь.");
+   SetWindowTextW(dictFeedback,error.c_str());return;
+ }
+ if(!SetWindowTextW(dictEdit,next.c_str())){SetWindowTextW(dictFeedback,L"Не удалось обновить черновик.");return;}
+ SetWindowTextW(dictKey,L"");SetWindowTextW(dictValue,L"");
+ SendMessageW(dictEdit,EM_SETSEL,next.size(),next.size());SendMessageW(dictEdit,EM_SCROLLCARET,0,0);
+ SetWindowTextW(dictFeedback,L"В черновике. Для записи нажмите «Сохранить».");
+ SetFocus(dictKey);
+}
 LRESULT CALLBACK DictionaryWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
  case WM_CREATE:{
    add(hwnd,L"STATIC",L"Личный словарь · только добавленные вами правила",0,16,12,615,23);
-   add(hwnd,L"STATIC",L"Одна строка — одно правило. Формат: слово | ...; запрет | ...; сокращение | ключ | фраза. Комментарий начинается с #. Не добавляйте пароли.",0,16,40,615,52);
-   dictEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,16,100,615,250,hwnd,nullptr,GetModuleHandleW(nullptr),nullptr);
+   add(hwnd,L"STATIC",L"Добавьте своё слово, запрет или сокращение. Не храните пароли.",0,16,39,615,23);
+   dictKindButtons[0]=add(hwnd,L"BUTTON",L"Своё слово",BS_OWNERDRAW,16,66,201,32,IdDraftWord);
+   dictKindButtons[1]=add(hwnd,L"BUTTON",L"Не исправлять",BS_OWNERDRAW,224,66,201,32,IdDraftException);
+   dictKindButtons[2]=add(hwnd,L"BUTTON",L"Сокращение",BS_OWNERDRAW,432,66,199,32,IdDraftShortcut);
+   add(hwnd,L"STATIC",L"Слово / ключ",0,16,109,270,20);
+   add(hwnd,L"STATIC",L"Фраза для сокращения",0,310,109,321,20);
+   dictKey=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,16,132,280,29,hwnd,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(IdDraftKey)),GetModuleHandleW(nullptr),nullptr);
+   dictValue=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_TABSTOP|ES_AUTOHSCROLL,310,132,321,29,hwnd,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(IdDraftValue)),GetModuleHandleW(nullptr),nullptr);
+   if(!dictKey||!dictValue)return -1;
+   SendMessageW(dictKey,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);SendMessageW(dictValue,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
+   SendMessageW(dictKey,EM_SETLIMITTEXT,128,0);SendMessageW(dictValue,EM_SETLIMITTEXT,256,0);
+   add(hwnd,L"BUTTON",L"Добавить в черновик",BS_OWNERDRAW,16,173,201,34,IdDraftAdd);
+   dictFeedback=add(hwnd,L"STATIC",L"",0,230,174,401,36,IdDraftFeedback);
+   add(hwnd,L"STATIC",L"Черновик правил (можно редактировать вручную; # — комментарий)",0,16,219,615,22);
+   dictEdit=CreateWindowExW(WS_EX_CLIENTEDGE,L"EDIT",L"",WS_CHILD|WS_VISIBLE|WS_VSCROLL|WS_TABSTOP|ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN,16,243,615,222,hwnd,reinterpret_cast<HMENU>(static_cast<UINT_PTR>(IdDraftEditor)),GetModuleHandleW(nullptr),nullptr);
    if(!dictEdit)return -1;
    SendMessageW(dictEdit,WM_SETFONT,reinterpret_cast<WPARAM>(font),TRUE);
    SendMessageW(dictEdit,EM_SETLIMITTEXT,65536,0);
@@ -133,21 +191,32 @@ LRESULT CALLBACK DictionaryWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
      MessageBoxW(hwnd,L"Файл словаря нельзя безопасно прочитать. Оригинал не изменён.",L"CybType",MB_OK|MB_ICONWARNING);
      return -1;
    }
+   dictOpenedState=state;dictOpenedBytes=bytes;
    if(state==cybtype::ConfigStatus::Missing)text=L"# Примеры ниже — комментарии. Уберите #, чтобы добавить правило.\r\n# слово | киберзащита\r\n# запрет | ghbdtn\r\n# сокращение | дбр | Добрый день\r\n";
    // Native EDIT uses CRLF. Normalize LF without doubling existing CRLF.
    std::wstring display;display.reserve(text.size()+32);
    for(size_t i=0;i<text.size();++i){if(text[i]==L'\n'&&(i==0||text[i-1]!=L'\r'))display+=L'\r';display+=text[i];}
    SetWindowTextW(dictEdit,display.c_str());
-   add(hwnd,L"BUTTON",L"Сохранить",BS_OWNERDRAW,16,365,293,33,IdSaveDictionary);
-   add(hwnd,L"BUTTON",L"Отмена",BS_OWNERDRAW,337,365,294,33,IdCancelDictionary);
-   SetFocus(dictEdit);return 0;
+   add(hwnd,L"STATIC",L"У одинаковых сокращений действует последнее правило.",0,16,473,615,20);
+   add(hwnd,L"BUTTON",L"Сохранить",BS_OWNERDRAW,16,498,293,34,IdSaveDictionary);
+   add(hwnd,L"BUTTON",L"Отмена",BS_OWNERDRAW,337,498,294,34,IdCancelDictionary);
+   select_draft_kind(cybtype::DraftKind::Word);SetFocus(dictKey);return 0;
  }
  case WM_ERASEBKGND:return paint_background(hwnd,wp);
  case WM_CTLCOLORSTATIC:case WM_CTLCOLOREDIT:return color_control(wp,lp);
  case WM_DRAWITEM:return draw_button(lp);
  case WM_COMMAND:
+   if(LOWORD(wp)>=IdDraftWord&&LOWORD(wp)<=IdDraftShortcut){
+     select_draft_kind(static_cast<cybtype::DraftKind>(LOWORD(wp)-IdDraftWord));return 0;
+   }
+   if(LOWORD(wp)==IdDraftAdd){append_guided_draft();return 0;}
    if(LOWORD(wp)==IdCancelDictionary){DestroyWindow(hwnd);return 0;}
    if(LOWORD(wp)==IdSaveDictionary){
+     std::string current;const auto state=cybtype::read_personal_file(current);
+     if(state!=dictOpenedState||current!=dictOpenedBytes){
+       SetWindowTextW(dictFeedback,L"Файл изменился извне. Черновик не записан.");
+       MessageBoxW(hwnd,L"Словарь изменён после открытия. Скопируйте нужные строки черновика, закройте окно и откройте словарь снова. Чужие изменения не перезаписаны.",L"CybType",MB_OK|MB_ICONWARNING);return 0;
+     }
      int n=GetWindowTextLengthW(dictEdit);
      if(n<0||n>65536){MessageBoxW(hwnd,L"Словарь слишком большой.",L"CybType",MB_OK|MB_ICONWARNING);return 0;}
      std::wstring buffer(static_cast<size_t>(n)+1,L'\0');int got=GetWindowTextW(dictEdit,buffer.data(),n+1);buffer.resize(got);
@@ -160,7 +229,7 @@ LRESULT CALLBACK DictionaryWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
      DestroyWindow(hwnd);return 0;
    }break;
  case WM_CLOSE:DestroyWindow(hwnd);return 0;
- case WM_DESTROY:dictWindow=nullptr;dictEdit=nullptr;return 0;
+ case WM_DESTROY:dictWindow=nullptr;dictEdit=nullptr;dictKey=dictValue=dictFeedback=nullptr;for(auto& b:dictKindButtons)b=nullptr;dictOpenedBytes.clear();dictOpenedState=cybtype::ConfigStatus::Invalid;return 0;
  }
  return DefWindowProcW(hwnd,msg,wp,lp);
 }
@@ -169,8 +238,8 @@ void open_dictionary(HWND owner){
  WNDCLASSW cls{};cls.hInstance=GetModuleHandleW(nullptr);cls.lpfnWndProc=DictionaryWnd;cls.lpszClassName=L"CybTypeDictionary";cls.hCursor=LoadCursorW(nullptr,IDC_ARROW);cls.hbrBackground=nullptr;
  if(!RegisterClassW(&cls)&&GetLastError()!=ERROR_CLASS_ALREADY_EXISTS)return;
  auto w=CreateWindowW(cls.lpszClassName,L"CybType — личный словарь",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
-                    CW_USEDEFAULT,CW_USEDEFAULT,665,450,owner,nullptr,cls.hInstance,nullptr);
- if(w){dictWindow=w;ShowWindow(w,SW_SHOW);SetForegroundWindow(w);SetFocus(dictEdit);}
+                    CW_USEDEFAULT,CW_USEDEFAULT,665,590,owner,nullptr,cls.hInstance,nullptr);
+ if(w){dictWindow=w;ShowWindow(w,SW_SHOW);SetForegroundWindow(w);SetFocus(dictKey);}
 }
 LRESULT CALLBACK ExclusionsWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  switch(msg){
@@ -185,6 +254,7 @@ LRESULT CALLBACK ExclusionsWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
    if(state==cybtype::ConfigStatus::Invalid||(state==cybtype::ConfigStatus::Ready&&!cybtype::utf8_to_wide(bytes,words))){
      MessageBoxW(hwnd,L"Файл исключений недоступен. Исходный файл не изменён.",L"CybType",MB_OK|MB_ICONWARNING);return -1;
    }
+   exclusionsOpenedState=state;exclusionsOpenedBytes=bytes;
    if(state==cybtype::ConfigStatus::Missing)words=L"# Примеры: уберите # у нужного приложения.\r\n# chrome.exe\r\n# game.exe\r\n";
    std::wstring display;display.reserve(words.size()+32);
    for(size_t i=0;i<words.size();++i){if(words[i]==L'\n'&&(i==0||words[i-1]!=L'\r'))display+=L'\r';display+=words[i];}
@@ -199,6 +269,10 @@ LRESULT CALLBACK ExclusionsWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
  case WM_COMMAND:
    if(LOWORD(wp)==IdCancelExclusions){DestroyWindow(hwnd);return 0;}
    if(LOWORD(wp)==IdSaveExclusions){
+     std::string current;const auto state=cybtype::read_exclusions_file(current);
+     if(state!=exclusionsOpenedState||current!=exclusionsOpenedBytes){
+       MessageBoxW(hwnd,L"Файл исключений изменён после открытия. Скопируйте нужные строки, закройте окно и откройте исключения снова. Чужие изменения не перезаписаны.",L"CybType",MB_OK|MB_ICONWARNING);return 0;
+     }
      const int n=GetWindowTextLengthW(exclusions_edit);
      if(n<0||n>65536)return 0;
      std::wstring buffer(static_cast<size_t>(n)+1,L'\0');int got=GetWindowTextW(exclusions_edit,buffer.data(),n+1);buffer.resize(got);
@@ -210,7 +284,7 @@ LRESULT CALLBACK ExclusionsWnd(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){
      MessageBoxW(hwnd,L"Исключения сохранены локально. Они действуют во всех режимах после обновления настроек.",L"CybType",MB_OK|MB_ICONINFORMATION);DestroyWindow(hwnd);return 0;
    }break;
  case WM_CLOSE:DestroyWindow(hwnd);return 0;
- case WM_DESTROY:exclusions_window=exclusions_edit=nullptr;return 0;
+ case WM_DESTROY:exclusions_window=exclusions_edit=nullptr;exclusionsOpenedBytes.clear();exclusionsOpenedState=cybtype::ConfigStatus::Invalid;return 0;
  }
  return DefWindowProcW(hwnd,msg,wp,lp);
 }

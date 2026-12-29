@@ -136,3 +136,19 @@ One fresh known same-alphabet word can be capitalized after Space if the ordinar
 ### Native sentence boundary candidate (RichEdit)
 
 In an explicitly ordinary Unicode RichEdit control, the service may retain a short-lived exact native caret position at the end of a freshly owned known prose token. The first TSF gravity-anchor candidate failed the hosted delimiter proof; the revised RichEdit-only adapter verifies its own committed token and the current collapsed native caret instead. Punctuation (`.`, `!`, `?`) and Space remain host-owned. After their physical events, independent exact scoped proof of one and then two newly typed delimiter characters at that same native caret anchor can enable the existing Smart first-word rule. No unrelated prior text or other field is read. Unknown words, code starters, personal rules, domain-like no-space sequences, missing scope, navigation, focus/context changes or expired/mismatched position do not grant the rule. Word, classic Notepad and ChatGPT are not claimed. The candidate must pass the synthetic UI test before distribution.
+
+### Guided personal dictionary editing
+
+The native panel's dictionary window includes three explicit rule types
+(word, exception, shortcut), a key and optional replacement form. Adding a
+rule only builds and validates the visible draft with the existing Rust
+dictionary parser. Nothing is written until the separate Save button.
+Malformed entries leave the draft unchanged; Cancel makes no settings file.
+The editable text remains available for advanced use. Duplicate shortcut keys
+follow the existing last-rule-wins policy. Never enter passwords or secrets.
+
+Before saving the dictionary or app exclusions, the panel compares the
+original file state and bytes with a fresh read. If a separate editor changed
+the file, it refuses the attempted overwrite and preserves the visible draft.
+This detects already-observed conflicts; it is not an atomic filesystem
+compare-and-swap against a writer racing a subsequent replace operation.

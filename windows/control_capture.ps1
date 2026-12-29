@@ -15,6 +15,10 @@ public static class CybTypePanelCapture {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd,System.Text.StringBuilder text,int count);
 
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wp,IntPtr lp,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW")] public static extern IntPtr SetText(IntPtr hwnd,uint msg,UIntPtr wp,string lp,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW")] public static extern IntPtr ReadText(IntPtr hwnd,uint msg,UIntPtr wp,[Out] System.Text.StringBuilder lp,uint flags,uint timeout,out UIntPtr result);
+
 }
 '@
 $exe=(Resolve-Path windows/dist/CybTypeControl.exe).Path
@@ -30,6 +34,28 @@ try{
  $pidOut=[uint32]0
  if($hwnd -eq [IntPtr]::Zero -or [CybTypePanelCapture]::GetWindowThreadProcessId($hwnd,[ref]$pidOut) -eq 0 -or $pidOut -ne $p.Id -or $p.MainWindowTitle -notlike 'CybType*'){
   Write-Output 'SKIP exact owned panel window unavailable.';return
+ }
+ function Send-OwnCommand([IntPtr]$window,[uint32]$id){
+   $owner=[uint32]0
+   if($window -eq [IntPtr]::Zero -or [CybTypePanelCapture]::GetWindowThreadProcessId($window,[ref]$owner) -eq 0 -or $owner -ne $p.Id){throw 'Not the owned test window.'}
+   $answer=[UIntPtr]::Zero
+   if([CybTypePanelCapture]::SendMessageTimeout($window,0x111,[UIntPtr]$id,[IntPtr]::Zero,2,1000,[ref]$answer) -eq [IntPtr]::Zero){throw 'Owned test command failed.'}
+ }
+ function Own-Control([IntPtr]$window,[int]$id){
+   $control=[CybTypePanelCapture]::GetDlgItem($window,$id);$owner=[uint32]0
+   if($control -eq [IntPtr]::Zero -or [CybTypePanelCapture]::GetWindowThreadProcessId($control,[ref]$owner) -eq 0 -or $owner -ne $p.Id){throw "Missing exact owned control $id."}
+   return $control
+ }
+ function Set-OwnedEdit([IntPtr]$control,[string]$value){
+   $owner=[uint32]0;$answer=[UIntPtr]::Zero
+   if([CybTypePanelCapture]::GetWindowThreadProcessId($control,[ref]$owner) -eq 0 -or $owner -ne $p.Id){throw 'Owned edit required.'}
+   if([CybTypePanelCapture]::SetText($control,0xC,[UIntPtr]::Zero,$value,2,1000,[ref]$answer) -eq [IntPtr]::Zero -or $answer -eq [UIntPtr]::Zero){throw 'Setting synthetic text failed.'}
+ }
+ function Read-OwnedEdit([IntPtr]$control){
+   $owner=[uint32]0;$answer=[UIntPtr]::Zero;$result=[System.Text.StringBuilder]::new(65537)
+   if([CybTypePanelCapture]::GetWindowThreadProcessId($control,[ref]$owner) -eq 0 -or $owner -ne $p.Id){throw 'Owned edit required.'}
+   if([CybTypePanelCapture]::ReadText($control,0xD,[UIntPtr]$result.Capacity,$result,2,1000,[ref]$answer) -eq [IntPtr]::Zero){throw 'Reading synthetic draft failed.'}
+   return $result.ToString()
  }
  $rect=New-Object 'CybTypePanelCapture+Rect'
  if(![CybTypePanelCapture]::GetWindowRect($hwnd,[ref]$rect)){Write-Output 'SKIP cannot resolve panel bounds.';return}
@@ -66,6 +92,49 @@ try{
    Write-Output "PASS: selected and captured $($theme.Name) appearance on actual isolated native panel."
   }finally{$bitmap.Dispose()}
  }
+ # Actual guided dictionary test, no save, no existing data is ever opened.
+ $personal=Join-Path $env:LOCALAPPDATA 'CybSpark\CybType\personal.txt'
+ if(Test-Path -LiteralPath $personal){throw 'Dictionary UI test requires an empty disposable settings profile.'}
+ Send-OwnCommand $hwnd 501
+ Send-OwnCommand $hwnd 108
+ $dictionary=[IntPtr]::Zero
+ for($i=0;$i -lt 30;$i++){
+   $candidate=[CybTypePanelCapture]::FindWindow('CybTypeDictionary',$null);$owner=[uint32]0
+   if($candidate -ne [IntPtr]::Zero -and [CybTypePanelCapture]::GetWindowThreadProcessId($candidate,[ref]$owner) -ne 0 -and $owner -eq $p.Id){
+     $dictionary=$candidate;break
+   }
+   Start-Sleep -Milliseconds 100
+ }
+ if($dictionary -eq [IntPtr]::Zero){throw 'Owned guided dictionary window unavailable.'}
+ $key=Own-Control $dictionary 208;$value=Own-Control $dictionary 209;$editor=Own-Control $dictionary 211
+ $before=Read-OwnedEdit $editor
+ Set-OwnedEdit $key 'fixtureword';Send-OwnCommand $dictionary 210
+ $after=Read-OwnedEdit $editor
+ if($after -eq $before -or $after -notmatch '(?m)^слово \| fixtureword\r?$'){throw 'Guided word did not append to draft.'}
+ Set-OwnedEdit $key 'bad|word';Send-OwnCommand $dictionary 210
+ if((Read-OwnedEdit $editor) -ne $after){throw 'Invalid guided rule modified draft.'}
+ Send-OwnCommand $dictionary 206;Set-OwnedEdit $key 'fixtureexception';Send-OwnCommand $dictionary 210
+ if((Read-OwnedEdit $editor) -notmatch '(?m)^запрет \| fixtureexception\r?$'){throw 'Guided exception missing.'}
+ Send-OwnCommand $dictionary 207;Set-OwnedEdit $key 'fx';Set-OwnedEdit $value 'Fixture phrase';Send-OwnCommand $dictionary 210
+ if((Read-OwnedEdit $editor) -notmatch '(?m)^сокращение \| fx \| Fixture phrase\r?$'){throw 'Guided shortcut missing.'}
+ if(Test-Path -LiteralPath $personal){throw 'Guided draft wrote preferences without save.'}
+ # Screenshot only our synthetic dictionary window; never the desktop.
+ $dictRect=New-Object 'CybTypePanelCapture+Rect'
+ if([CybTypePanelCapture]::GetWindowRect($dictionary,[ref]$dictRect)){
+   $dw=$dictRect.Right-$dictRect.Left;$dh=$dictRect.Bottom-$dictRect.Top
+   if($dw -gt 300 -and $dh -gt 400 -and $dw -lt 1600 -and $dh -lt 1600){
+      $dictBitmap=[System.Drawing.Bitmap]::new($dw,$dh)
+      try{
+        $g=[System.Drawing.Graphics]::FromImage($dictBitmap)
+        try{$hdc=$g.GetHdc();try{$captured=[CybTypePanelCapture]::PrintWindow($dictionary,$hdc,2)}finally{$g.ReleaseHdc($hdc)}}finally{$g.Dispose()}
+        if($captured){$dictBitmap.Save((Join-Path (Get-Location) 'control-panel-dictionary.png'),[System.Drawing.Imaging.ImageFormat]::Png)}
+      }finally{$dictBitmap.Dispose()}
+   }
+ }
+ Send-OwnCommand $dictionary 202
+ Start-Sleep -Milliseconds 100
+ if(Test-Path -LiteralPath $personal){throw 'Cancel created a personal dictionary file.'}
+ Write-Output 'PASS: actual native guided word, exception and shortcut draft; invalid input unchanged; cancel made no file.'
 
 }finally{
  if(!$p.HasExited){
