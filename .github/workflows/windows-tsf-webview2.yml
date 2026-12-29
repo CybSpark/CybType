@@ -40,11 +40,12 @@ jobs:
           [void](New-Item -ItemType Directory -Path $fixture -ErrorAction Stop)
           try {
             $hostExe = (Resolve-Path windows/dist/webview2_acceptance.exe).Path
-            $p = Start-Process -FilePath $hostExe -ArgumentList @(('"' + $fixture + '"')) -PassThru -RedirectStandardOutput webview2-acceptance.txt -RedirectStandardError webview2-stages.stderr.txt
-            if (!$p.WaitForExit(120000)) { $p.Kill(); throw 'Exact synthetic host timed out.' }
-            $code = $p.ExitCode
-            Get-Content webview2-acceptance.txt
-            Get-Content webview2-stages.stderr.txt | Tee-Object -FilePath webview2-acceptance.txt -Append
+            # Direct child invocation retains the hosted console foreground
+            # eligibility; Start-Process can launch without that eligibility.
+            # Never bypass the host's exact window/focus guard.
+            $PSNativeCommandUseErrorActionPreference = $false
+            & $hostExe $fixture 2>&1 | Tee-Object -FilePath webview2-acceptance.txt
+            $code = $LASTEXITCODE
             if ($code -eq 77) { Write-Warning 'Synthetic fixture unavailable. Not an acceptance pass.' }
             elseif ($code -ne 0) { throw "WebView2 actual fixture failed: $code" }
             elseif (!(Select-String -Quiet -SimpleMatch 'SYNTHETIC_WEBVIEW2_TEST_COMPLETE' webview2-acceptance.txt)) { throw 'Missing actual acceptance marker.' }
