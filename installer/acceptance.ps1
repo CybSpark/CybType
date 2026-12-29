@@ -116,6 +116,45 @@ function Invoke-InstalledProbe([string]$Arch) {
     if(!(Test-Path 'ui-acceptance.txt')){throw "Missing $Arch acceptance report."}
     Write-Host "PASS: actual input using installed $Arch profile/module."
 }
+# Disposable hosted runner only: establish a known two-stock-keyboard fixture.
+# This is test setup, never a step executed by the installer or on a user PC.
+function Initialize-StockFixture {
+    if(!(Get-Command New-WinUserLanguageList -ErrorAction SilentlyContinue) -or
+       !(Get-Command Set-WinUserLanguageList -ErrorAction SilentlyContinue)){
+        throw 'International language-list fixture unavailable.'
+    }
+    $list=New-WinUserLanguageList -Language 'en-US'
+    $list.Add('ru-RU')
+    Set-WinUserLanguageList -LanguageList $list -Force
+    Start-Sleep -Seconds 2
+    $tips=@(Get-WinUserLanguageList | ForEach-Object {$_.InputMethodTips} | Where-Object {$_ -match '^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}$'} | Sort-Object -Unique)
+    if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){
+        throw 'Could not establish exactly the two ordinary US/Russian stock keyboard IDs.'
+    }
+    Write-Host 'PASS: disposable runner fixture has exact US and Russian standard keyboards.'
+}
+function Assert-StockFixture([string]$Stage,[int]$Owned) {
+    $rows=@(& $check64 --profile-inventory)
+    if($LASTEXITCODE -ne 0){throw "Profile inventory failed at $Stage"}
+    $rows | ForEach-Object {Write-Host "$Stage TSF: $_"}
+    foreach($lang in 'EN','RU'){
+        $pattern="^$lang stock=1 owned=$Owned enabled=[01]$"
+        if(@($rows | Where-Object {$_ -match $pattern}).Count -ne 1){
+            throw "Unexpected stock/owned TSF profile set at $Stage for $lang"
+        }
+    }
+    $tips=@(Get-WinUserLanguageList | ForEach-Object {$_.InputMethodTips} | Where-Object {$_ -match '^[0-9A-Fa-f]{4}:[0-9A-Fa-f]{8}$'} | Sort-Object -Unique)
+    if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){
+        throw "Ordinary keyboard IDs changed at $Stage."
+    }
+    $rc=Run-Process $rawProbe @('--stock-layouts') 60000
+    if(Test-Path 'stock-layout-acceptance.txt'){
+        Copy-Item 'stock-layout-acceptance.txt' (Join-Path $logs "stock-$Stage.txt")
+        Get-Content 'stock-layout-acceptance.txt'
+    }
+    if($rc -ne 0){throw "Stock input was not fully verified at $Stage (exit $rc)"}
+    Write-Host "PASS: exact ordinary keyboard IDs, owned profile inventory and actual stock input at $Stage."
+}
 function Standard-Keyboard {
     & $check64 --standard-input
     if($LASTEXITCODE -ne 0){throw 'Could not positively select a standard US keyboard before removal.'}
@@ -207,6 +246,8 @@ function Remove-Preview {
 }
 try {
     Assert-Clean
+    Initialize-StockFixture
+    Assert-StockFixture 'before-install' 0
     $aclCode=Test-SecureDirectory $env:ProgramFiles
     if($aclCode -ne 0){throw "Default Program Files ACL did not pass the read-only owner/access check: $aclCode (see CYBTYPE_ACL reason above)."}
     Write-Host 'PASS: default Program Files directory owner and ACL verified.'
@@ -254,6 +295,7 @@ try {
     Require-Exit $SetupPath @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-',('/LOG="' + (Join-Path $logs 'install.log') + '"'))
     $installed=$true
     Test-Registered
+    Assert-StockFixture 'installed' 1
     foreach($d in @((Split-Path $base),$base,(Join-Path $base 'x64'),(Join-Path $base 'x86'))){
         $aclCode=Test-SecureDirectory $d
         if($aclCode -ne 0){throw "Installed directory ACL did not pass owner/access check: $aclCode (see CYBTYPE_ACL reason)."}
@@ -314,6 +356,7 @@ try {
     $installed=$true
     if(!(Select-String -Quiet -SimpleMatch 'Verified previous build removal completed.' (Join-Path $logs 'next-install.log'))){throw 'New installer did not verify prior removal.'}
     Test-Registered
+    Assert-StockFixture 'updated' 1
     foreach($arch in 'x64','x86'){
         $oldDll=Join-Path $oldBase "$arch\CybTypeTsf.dll"
         $newDll=Join-Path $base "$arch\CybTypeTsf.dll"
@@ -341,6 +384,7 @@ try {
     Write-Host 'PASS: different build registered and actual input tested in both bitnesses, without Windows restart, while old DLLs remain locked.'
     foreach($lock in $locks){$lock.Dispose()};$locks=@()
     Remove-Preview
+    Assert-StockFixture 'uninstalled' 0
     if(!(Test-Path -LiteralPath $personal) -or (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $personalHash){
         throw 'Uninstall did not preserve the synthetic personal dictionary.'
     }

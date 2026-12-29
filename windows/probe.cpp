@@ -281,6 +281,58 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!raw_field(normal))return report(12,"FAIL: pause did not preserve input in unlisted process.");
  return report(0,"PASS: opt-in real TSF input in a previously unlisted executable; correction and F8, private/default/URL fields, exact case-insensitive app exclusion, removal and pause verified.");
 }
+// Only a CI-owned foreground window and two exact stock keyboard layouts.
+// These tests intentionally expect literal input, not CybType correction.
+int stock_layout_acceptance(HWND w){
+ wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
+ if(_wcsicmp(ci,L"true")!=0)return 77;
+ std::ofstream out("stock-layout-acceptance.txt",std::ios::trunc);
+ const auto report=[&](int rc,const char* text){out<<text<<"\n";out.flush();return rc;};
+ pump(250);SetForegroundWindow(w);SetFocus(normal);pump(250);
+ if(!normal||GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: isolated stock-layout focus unavailable.");
+ ComPtr<ITfInputProcessorProfiles> languages;ComPtr<ITfInputProcessorProfileMgr> profiles;
+ if(FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf())))||
+    FAILED(languages.As(&profiles)))return report(1,"FAIL: stock profile manager unavailable.");
+ const auto stock_is=[&](LANGID lang){
+   TF_INPUTPROCESSORPROFILE active{};LANGID current=0;
+   const auto hkl=reinterpret_cast<ULONG_PTR>(GetKeyboardLayout(0));
+   return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==lang&&
+       SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active))&&
+       active.dwProfileType==TF_PROFILETYPE_KEYBOARDLAYOUT&&active.clsid!=CLSID_CybType&&
+       LOWORD(hkl)==lang&&HIWORD(hkl)==lang;
+ };
+ const auto select=[&](LANGID lang){
+   if(GetForegroundWindow()!=w||GetFocus()!=normal)return false;
+   ComPtr<IEnumTfInputProcessorProfiles> list;
+   if(FAILED(profiles->EnumProfiles(lang,list.GetAddressOf()))||!list)return false;
+   TF_INPUTPROCESSORPROFILE row{};ULONG got=0;HKL chosen=nullptr;unsigned count=0;
+   while(list->Next(1,&row,&got)==S_OK&&got==1){
+     if(++count>256)return false;
+     const auto hkl=reinterpret_cast<ULONG_PTR>(row.hkl);
+     if(row.dwProfileType==TF_PROFILETYPE_KEYBOARDLAYOUT&&LOWORD(hkl)==lang&&HIWORD(hkl)==lang)chosen=row.hkl;
+   }
+   if(!chosen)return false;
+   LANGID current=0;
+   if(FAILED(languages->GetCurrentLanguage(&current))||
+      (current!=lang&&FAILED(languages->ChangeCurrentLanguage(lang))))return false;
+   if(FAILED(profiles->ActivateProfile(TF_PROFILETYPE_KEYBOARDLAYOUT,lang,CLSID_NULL,GUID_NULL,chosen,TF_IPPMF_FORSESSION)))return false;
+   pump(350);
+   return GetForegroundWindow()==w&&GetFocus()==normal&&stock_is(lang);
+ };
+ // Verify the exact ordinary keyboard before every synthetic input and after
+ // it. Nothing is sent outside this window and no live user fields are read.
+ if(!select(LangEn))return report(77,"SKIP: ordinary en-US keyboard unavailable.");
+ if(!enter(w,"ghbdtn ")||!equals(normal,L"ghbdtn ")||!stock_is(LangEn))
+   return report(2,"FAIL: stock EN changed text or language.");
+ out<<"PASS: standard EN entered literal ghbdtn and retained stock keyboard.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(100);
+ if(!select(LangRu))return report(77,"SKIP: standard ru-RU keyboard unavailable; EN only confirmed.");
+ if(!enter(w,"hello ")||!equals(normal,L"руддщ ")||!stock_is(LangRu))
+   return report(3,"FAIL: stock RU changed text or language.");
+ out<<"PASS: standard RU entered literal Russian mapping and retained stock keyboard.\n";
+ if(!select(LangEn))return report(4,"FAIL: could not return to ordinary EN.");
+ return report(0,"PASS: both exact stock keyboards, EN to RU to EN, ordinary input unchanged.");
+}
 int post_uninstall(HWND w){
  wchar_t ci[16]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);
  if(_wcsicmp(ci,L"true")!=0)return 77;
@@ -594,6 +646,9 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  if(arguments&&(std::wstring_view(arguments)==L"--universal-off"||std::wstring_view(arguments)==L"--universal-acceptance")){
    int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance",testPermit.h,testGlobal.h);
    DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
+ }
+ if(arg==L"--stock-layouts"){
+   int rc=stock_layout_acceptance(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
  }
  if(arguments&&std::wstring_view(arguments)==L"--post-uninstall"){
    int rc=post_uninstall(w);DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;

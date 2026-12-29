@@ -21,6 +21,29 @@ int wmain(int argc,wchar_t**argv){
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  if(FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(languages.GetAddressOf())))||
     FAILED(languages.As(&profiles)))return 2;
+ if(arg==L"--profile-inventory"){
+   // Only the two stock keyboards and the two exact owned profiles. No
+   // document text, keys, user identity or registry writes.
+   for(auto lang:{LangEn,LangRu}){
+     ComPtr<IEnumTfInputProcessorProfiles> list;
+     if(FAILED(profiles->EnumProfiles(lang,list.GetAddressOf()))||!list)return 13;
+     unsigned stock=0,own=0,enabled=0;TF_INPUTPROCESSORPROFILE row{};ULONG got=0;
+     HRESULT status=S_OK;unsigned steps=0;
+     while((status=list->Next(1,&row,&got))==S_OK&&got==1){
+       if(++steps>256)return 14;
+       const auto hkl=reinterpret_cast<ULONG_PTR>(row.hkl);
+       if(row.dwProfileType==TF_PROFILETYPE_KEYBOARDLAYOUT&&LOWORD(hkl)==lang&&HIWORD(hkl)==lang){
+         ++stock;
+       }else if(row.dwProfileType==TF_PROFILETYPE_INPUTPROCESSOR&&row.clsid==CLSID_CybType&&
+               row.guidProfile==(lang==LangEn?ProfileEn:ProfileRu)){
+         ++own;if(row.dwFlags&TF_IPP_FLAG_ENABLED)++enabled;
+       }
+     }
+     if(status!=S_FALSE||stock>1||own>1)return 15;
+     std::cout<<(lang==LangEn?"EN":"RU")<<" stock="<<stock<<" owned="<<own<<" enabled="<<enabled<<"\n";
+   }
+   return 0;
+ }
  if(arg==L"--standard-input"){
    // Registry/profile registration is not altered. Select an existing
    // standard physical US keyboard only in the disposable test desktop.
