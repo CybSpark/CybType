@@ -143,6 +143,26 @@ int main(int argc,char **argv){
     if(exact(f.ordinary,"hello привет "))stage("GTK_REFOCUS_EXACT_RUST_CORRECTION");
     else if(exact(f.ordinary,"hello ghbdtn "))stage("GTK_REFOCUS_LITERAL_METADATA_UNVERIFIED");
     else goto done;
+    // The host (our synthetic GTK widget) changes its own metadata.
+    // The engine must never manufacture authorization merely on re-focus.
+    rc=13;
+    gtk_entry_set_text(GTK_ENTRY(f.ordinary),"");
+    gtk_editable_set_position(GTK_EDITABLE(f.ordinary),-1);
+    pump(20);gtk_entry_set_input_hints(GTK_ENTRY(f.ordinary),GTK_INPUT_HINT_NO_SPELLCHECK);
+    pump(45);
+    if(!own_focus(&f,f.ordinary)||!type(&f,f.ordinary,"ghbdtn ghbdtn ")||
+       !exact(f.ordinary,"ghbdtn ghbdtn "))goto done;
+    stage("GTK_HOST_METADATA_NO_SPELLCHECK_LITERAL");
+    rc=14;
+    gtk_entry_set_text(GTK_ENTRY(f.ordinary),"");
+    gtk_editable_set_position(GTK_EDITABLE(f.ordinary),-1);
+    pump(20);gtk_entry_set_input_hints(GTK_ENTRY(f.ordinary),GTK_INPUT_HINT_SPELLCHECK);
+    pump(45);
+    if(!own_focus(&f,f.ordinary)||!type(&f,f.ordinary,"hello ")||
+       !exact(f.ordinary,"hello ")||!type(&f,f.ordinary,"ghbdtn "))goto done;
+    if(exact(f.ordinary,"hello привет "))stage("GTK_HOST_METADATA_FRESH_REARM_CORRECTION");
+    else if(exact(f.ordinary,"hello ghbdtn "))stage("GTK_HOST_METADATA_FRESH_REARM_LITERAL");
+    else goto done;
     stage("GTK_SYNTHETIC_WIDGET_FIXTURE_COMPLETE");rc=0;
 done:
     gtk_widget_destroy(f.window);pump(20);g_object_unref(bus);
