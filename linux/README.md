@@ -60,3 +60,10 @@ rearms exact Rust correction. This is a host-provided fresh signal, not a
 license to force hints on other apps. The earlier dynamic protected-scope
 transition can still lose pending raw input. These are valuable toolkit
 results, not a real desktop, Wayland, or production-ready native IME.
+
+## Separate Writer investigation
+
+[Private Writer app-local research](WRITER-RESEARCH.md) compares ordinary
+keyboard-compatible native replacement and a separate explicit selection
+command with actual Rust core, style/range guards and native Undo. Technical-context replacement
+is a blocker for unsafe profile-wide AutoCorrect; no production adapter.

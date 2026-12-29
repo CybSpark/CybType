@@ -88,6 +88,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs, and React 18.3.1 controlled textarea/input with exact model parity and rerender. Trix 2.1.21 and CodeMirror 5.65.16 are verified pass-through only. Unsupported/private/marked-up fields pass through, including explicit personal/medical descriptors, associated labels/descriptions and numeric/contact autofill hints. |
 | Windows classic Notepad | Actual isolated hosted test; composition and undo, commit on Enter. |
 | Windows ordinary RichEdit | Actual hosted synthetic control; verified layout, sentence capitals, punctuation and exact undo. |
+| LibreOffice Writer | [Private app-local research](linux/WRITER-RESEARCH.md): native AutoCorrect and Undo verified, technical-context blocker; separate selected-word Rust proof. Not released. |
 | Word desktop | Limited earlier real Word x86 synthetic acceptance; equal-length tokens only, separately gated. Full Word/x64 compatibility not established. |
 | Native Chrome / Edge via TSF | Safe pass-through only; independent browser extension is a different path. |
 | ChatGPT Desktop | Exact-process, opt-in stage-only diagnostic; actual composer repair not established. |

@@ -15,6 +15,7 @@ truth for supported routes, not a general claim of system-wide input.
 | Windows 10/11 native preview | User-selected TSF service; x64 and x86 components in one x64 Windows installer. Classic Notepad and synthetic ordinary RichEdit tested; separate restricted Word candidate with older x86 evidence; recent Word and ChatGPT Desktop unverified. |
 | Linux native input | Actual private IBus protocol fixture with both Rust layout repairs and scope/focus safeguards; one real synthetic GTK3 entry correction and exact old-widget preedit transfer. Re-focus stayed literal; no native correction package or real desktop acceptance. Fcitx5 is an alternative framework, not an installed dependency. |
 | macOS native input | Possible user-enabled InputMethodKit source; no implementation or live acceptance yet. |
+| LibreOffice Writer app-local research | [Private Writer fixture](linux/WRITER-RESEARCH.md): exact built-in correction and Undo, technical-context blocker; separate explicit selection Rust proof. Not released. |
 | Linux/macOS portable editor | [Exact tested hosts and architectures](docs/PORTABLE-DESKTOP.md), own local editor/trainer only. Not a native input method. |
 
 ### Why ordinary system keyboard profiles matter
