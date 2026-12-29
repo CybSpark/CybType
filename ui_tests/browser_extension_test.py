@@ -101,6 +101,27 @@ window.pmText=()=>pm.state.doc.textBetween(0,pm.state.doc.content.size,'\\n');
 window.pmMarks=()=>pm.state.doc.firstChild.toJSON();
 pmFocusEnd();
 </script>"""
+REACT_HTML=b"""<!doctype html><meta charset=utf-8><title>React controlled synthetic editor</title>
+<div id=root></div><script src=/react/react.js></script><script src=/react/react-dom.js></script><script>
+const h=React.createElement;
+function Demo(){
+ const [value,setValue]=React.useState(""),[other,setOther]=React.useState(""),[line,setLine]=React.useState("");
+ const [revision,setRevision]=React.useState(0),[sensitive,setSensitive]=React.useState(false);
+ React.useLayoutEffect(()=>{
+   window.reactModel={value,other,line,revision,sensitive};
+   window.reactRerender=()=>setRevision(r=>r+1);
+   window.reactReset=()=>{setValue("");setOther("");setLine("");setSensitive(false)};
+   window.reactSensitive=flag=>setSensitive(flag);
+   window.reactSetMessage=text=>setValue(text);
+ });
+ return h("div",null,
+   h("textarea",{id:"reactMessage",value,onChange:e=>setValue(e.target.value),"aria-label":sensitive?"Patient record":"Ordinary message"}),
+   h("textarea",{id:"reactOther",value:other,onChange:e=>setOther(e.target.value),"aria-label":"Other message"}),
+   h("input",{id:"reactLine",type:"text",value:line,onChange:e=>setLine(e.target.value),"aria-label":"Ordinary note",autoComplete:"off"}),
+   h("output",{id:"revision"},revision));
+}
+ReactDOM.createRoot(document.getElementById("root")).render(h(Demo));
+</script>"""
 class Handler(BaseHTTPRequestHandler):
     assets={}
 
@@ -109,6 +130,7 @@ class Handler(BaseHTTPRequestHandler):
         elif self.path=="/quill" and "/quill.js" in self.assets:data,mime=QUILL_HTML,"text/html; charset=utf-8"
         elif self.path=="/trix" and "/trix.js" in self.assets:data,mime=TRIX_HTML,"text/html; charset=utf-8"
         elif self.path=="/pm" and "/pm/prosemirror-view.js" in self.assets:data,mime=PM_HTML,"text/html; charset=utf-8"
+        elif self.path=="/react" and "/react/react.js" in self.assets:data,mime=REACT_HTML,"text/html; charset=utf-8"
         elif self.path in self.assets:data,mime=self.assets[self.path]
         elif self.path=="/favicon.ico":self.send_response(204);self.end_headers();return
         else:self.send_error(404);return
@@ -146,6 +168,13 @@ def main():
                 data=(Path(pm_dir)/(name+".js")).read_bytes()
                 assert hashlib.sha256(data).hexdigest()==sha,name
                 Handler.assets["/pm/"+name+".js"]=(data,"text/javascript")
+        react_dir=os.environ.get("CYBTYPE_REACT_DIST")
+        if react_dir:
+            from fetch_react_fixture import PACKAGES as REACT_PACKAGES
+            for name,(_,_,sha) in REACT_PACKAGES.items():
+                data=(Path(react_dir)/(name+".js")).read_bytes()
+                assert hashlib.sha256(data).hexdigest()==sha,name
+                Handler.assets["/react/"+name+".js"]=(data,"text/javascript")
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         url=f"http://127.0.0.1:{server.server_port}/"
@@ -650,6 +679,48 @@ def main():
                         print("TRIX 2.1.21: PASS_THROUGH_ONLY; document model and original formatting preserved.")
                     else:
                         print("TRIX: SKIPPED (provide pinned CYBTYPE_TRIX_DIST)")
+                    if react_dir:
+                        # React-controlled fields must preserve the application's
+                        # state, not just the transient native DOM value.
+                        page.goto(url+"react")
+                        page.wait_for_function("window.reactModel && React.version==='18.3.1' && ReactDOM.version==='18.3.1'")
+                        def model_value(key,value):
+                            page.wait_for_function("([key,value])=>reactModel[key]===value",arg=[key,value])
+                        def reset_react():
+                            page.evaluate("reactReset()")
+                            model_value("value","");model_value("other","");model_value("line","")
+                        page.locator("#reactMessage").click();action("ON")
+                        type_text("ghbdtn ")
+                        expect_value("#reactMessage","Привет ");model_value("value","Привет ")
+                        page.evaluate("reactRerender()");model_value("revision",1)
+                        expect_value("#reactMessage","Привет ")
+                        page.keyboard.press("F8")
+                        expect_value("#reactMessage","ghbdtn ");model_value("value","ghbdtn ")
+                        off();reset_react();page.locator("#reactMessage").click();action("ON")
+                        type_text("ghbdtn ");model_value("value","Привет ")
+                        page.evaluate("reactSetMessage('External synthetic update')")
+                        model_value("value","External synthetic update")
+                        page.keyboard.press("F8")
+                        expect_value("#reactMessage","External synthetic update");model_value("value","External synthetic update")
+                        off();reset_react()
+                        page.locator("#reactMessage").click();action("ON")
+                        type_text("hello world. next ")
+                        expect_value("#reactMessage","Hello world. Next ");model_value("value","Hello world. Next ")
+                        page.keyboard.press("F8");model_value("value","Hello world. next ")
+                        page.locator("#reactOther").click();type_text("ghbdtn ")
+                        expect_value("#reactOther","ghbdtn ");model_value("other","ghbdtn ")
+                        model_value("value","Hello world. next ")
+                        reset_react();page.locator("#reactMessage").click();action("ON")
+                        type_text("ghbdtn");page.evaluate("reactSensitive(true)");model_value("sensitive",True)
+                        type_text(" ");model_value("value","ghbdtn ")
+                        page.evaluate("reactSensitive(false)");model_value("sensitive",False)
+                        type_text("ghbdtn ");model_value("value","ghbdtn ghbdtn ")
+                        reset_react();page.locator("#reactLine").click();action("ON")
+                        type_text("ghbdtn ");expect_value("#reactLine","привет ");model_value("line","привет ")
+                        page.keyboard.press("F8");model_value("line","ghbdtn ");off()
+                        print("REACT 18.3.1: controlled textarea and input model parity, rerender/F8, external model update refusal, sentence capitals, blur and sensitive relabel refusal.")
+                    else:
+                        print("REACT: SKIPPED (provide pinned CYBTYPE_REACT_DIST)")
                     # Host-owned fixture only: demonstrate that a toggle reuses
                     # the exact engine in the isolated world and that a stale
                     # content API is stopped rather than re-injected over.

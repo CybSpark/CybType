@@ -9,6 +9,7 @@ on:
       - 'data/**'
       - 'ui_tests/browser_extension_test.py'
       - 'ui_tests/fetch_pm_fixture.py'
+      - 'ui_tests/fetch_react_fixture.py'
       - 'CybType.html'
       - 'web/index.html'
       - 'web/style.css'
@@ -70,7 +71,9 @@ jobs:
           PY
       - name: Fetch pinned ProseMirror ESM fixture
         run: python ui_tests/fetch_pm_fixture.py "$RUNNER_TEMP/pm-fixture"
-      - run: CYBTYPE_PM_DIST="$RUNNER_TEMP/pm-fixture" CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
+      - name: Fetch pinned React controlled editor fixture
+        run: python ui_tests/fetch_react_fixture.py "$RUNNER_TEMP/react-fixture"
+      - run: CYBTYPE_REACT_DIST="$RUNNER_TEMP/react-fixture" CYBTYPE_PM_DIST="$RUNNER_TEMP/pm-fixture" CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
       - name: Package exact verified extension
         run: |
           mkdir -p package
