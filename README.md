@@ -23,6 +23,7 @@ The launcher serves the application on loopback only. No runtime third-party pac
 ## Standalone editor and trainer features
 
 - Conservative automatic wrong-layout repair (RU ↔ EN), bounded common-typo dictionary, accidental word splits, two capitals, sentence starts, a small list of names/places, explicit ё substitutions, duplicate function words and a few context-specific grammar/punctuation rules.
+- Preview vocabulary expansion: 684 additional everyday RU/EN forms (248 Russian, 436 English), checked against shared synthetic layout fixtures. This remains a bounded dictionary; unknown and ambiguous input is not automatically guessed.
 - Rules can be enabled individually. Smart, Lite and Off modes; Lite omits contextual grammar and comma insertion and reduces trainer updates. The dictionaries are small and do not claim grammar completeness. Unknown or ambiguous words may remain unchanged. Very long lines are left unchanged during automatic tail correction when the full context cannot be verified.
 - User vocabulary, words excluded from correction and abbreviation expansions; autocomplete suggestions accepted with Tab or a click. Manual selection/word layout conversion, full-text explicit check, copy and TXT export.
 - Double solo Shift (or Ctrl+Alt+Z) cancels the last compatible edit in the editor; it will not overwrite a changed fragment. The session correction journal is opt-in and records only timestamp and rule category; never before/after text, even in exports.

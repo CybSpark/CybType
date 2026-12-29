@@ -492,6 +492,31 @@ mod tests {
         assert_eq!(correct_boundary("abc ",Mode::Smart,&p).text,format!("{} ","a".repeat(79)));
     }
     #[test]
+    fn expanded_everyday_vocabulary() {
+        for line in include_str!("../../tests/layout-vocabulary.tsv").lines() {
+            let (raw, word) = line.split_once('\t').expect("valid synthetic pair");
+            let input = format!("{raw} ");
+            let expected = format!("{word} ");
+            let p = Personal::default();
+            for mode in [Mode::Smart, Mode::Lite] {
+                let got = correct_boundary(&input, mode, &p);
+                assert_eq!(got.text, expected, "{raw}");
+                assert!(got.layout_changed, "{raw}");
+                assert_eq!(correct_boundary(&expected, mode, &p).text, expected);
+            }
+            assert_eq!(correct_boundary(&input, Mode::Off, &p).text, input);
+            for exception in [raw, word] {
+                let mut p = Personal::default();
+                assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input, Mode::Smart, &p).text, input);
+            }
+            for protected in [format!("{} ", raw.to_uppercase()), format!("{raw}99 "),
+                              format!("{raw}@example.com ")] {
+                assert_eq!(smart(&protected).text, protected);
+            }
+        }
+    }
+    #[test]
     fn safe_suggestions() {
         let mut p=Personal::default();
         assert!(p.add_word("достопримечательность"));

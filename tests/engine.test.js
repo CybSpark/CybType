@@ -114,3 +114,20 @@ test('contextual punctuation respects locked layout result',()=>{
  assert.equal(result.text,'знаю что ');
  assert(!result.changes.some(c=>c.rule==='punctuation'));
 });
+test('expanded everyday vocabulary: both layouts and protected tokens',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'layout-vocabulary.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ const settings={rules:{capitals:false}};
+ const misses=rows.filter(([raw,word])=>correctTail(raw+' ',settings).text!==word+' ');
+ assert.deepEqual(misses,[], 'all curated layout pairs must be recognized');
+ for(const [raw,word] of rows){
+   assert.equal(correctTail(word+' ',settings).text,word+' ');
+   assert.equal(correctTail(raw+' ',{...settings,mode:'lite'}).text,word+' ');
+   assert.equal(correctTail(raw+' ',{...settings,mode:'off'}).text,raw+' ');
+   assert.equal(correctTail(raw+' ',{...settings,exceptions:[raw]}).text,raw+' ');
+   assert.equal(correctTail(raw+' ',{...settings,exceptions:[word]}).text,raw+' ');
+   assert.equal(correctTail(raw.toUpperCase()+' ',settings).text,raw.toUpperCase()+' ');
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.com ',settings).text,raw+'@example.com ');
+   assert.equal(correctTail('const x = "'+raw+'"; ',settings).text,'const x = "'+raw+'"; ');
+ }
+});
