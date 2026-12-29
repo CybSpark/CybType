@@ -181,6 +181,7 @@ def main():
                     opt.locator("#mode").select_option("lite")
                     opt.locator("#exceptions").fill("ghbdtn\nПрЕвЕт")
                     opt.locator("#words").fill("руддщ")
+                    opt.locator("#shortcuts").fill("спс | Спасибо большое\nпревет | Приветствие")
                     opt.locator("#save").click()
                     expect(opt.locator("#status")).to_have_text("Сохранено.")
                     expect(opt.locator("#exceptions")).to_have_value("ghbdtn\nпревет")
@@ -198,8 +199,16 @@ def main():
                     }"""),"content scripts must not read local preferences"
                     off();prime();type_text("знаю что ")
                     expect_value("#main","Знаю что ")
+                    off();prime();type_text("hello спс ")
+                    expect_value("#main","Hello Спасибо большое ")
+                    page.keyboard.press("F8");expect_value("#main","Hello спс ")
+                    off();prime();type_text("спс recieve ")
+                    expect_value("#main","Спасибо большое receive ")
+                    off();prime();type_text("превет ");expect_value("#main","превет ")
+                    off();prime("#single");type_text("спс ");expect_value("#single","спс ");off()
                     assert worker.evaluate("async ()=>Object.keys(await chrome.storage.local.get(null)).join(',')")== "preferences"
                     assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences.exceptions.join(',')+':'+preferences.words.join(',')}")== "ghbdtn,превет:руддщ"
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences.shortcuts}")==[["спс","Спасибо большое"],["превет","Приветствие"]]
                     opt=options_page()
                     expect(opt.locator("#mode")).to_have_value("lite")
                     opt.locator("#mode").select_option("off");opt.locator("#save").click()
@@ -496,7 +505,20 @@ def main():
                         action("!");type_text("ghbdtn ")
                         page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
                         assert page.evaluate("pmMarks()")==prefix
-                        print("PROSEMIRROR 1.40.0: exact model, layout, sentence capitals, adjacent paragraph, F8/double Shift; styled and sensitive refusals.")
+                        # Explicit local shortcut expansion uses only the fresh
+                        # model paragraph; never borrow the generated words as
+                        # a later physical typing proof.
+                        page.evaluate("pm.dom.setAttribute('id','prompt-textarea');pm.dom.setAttribute('role','textbox');pmReset()")
+                        opt=options_page();opt.locator("#shortcuts").fill("спс | Спасибо большое")
+                        opt.locator("#save").click();expect(opt.locator("#status")).to_have_text("Сохранено.")
+                        opt.close();page.bring_to_front();page.evaluate("pmReset()")
+                        action("ON");type_text("спс ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nСпасибо большое '")
+                        page.keyboard.press("F8");page.wait_for_function("pmText()==='Bold Italic\\nспс '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off();opt=options_page();opt.locator("#reset").click();expect(opt.locator("#status")).to_have_text("Настройки сброшены.")
+                        opt.close();page.bring_to_front()
+                        print("PROSEMIRROR 1.40.0: exact model, layout, sentence capitals, adjacent paragraph, F8/double Shift; styled and sensitive refusals; explicit shortcut expansion.")
                     else:
                         print("PROSEMIRROR: SKIPPED (provide pinned CYBTYPE_PM_DIST)")
                     # Trix owns its own immutable document model and is deliberately passive.

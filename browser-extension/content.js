@@ -18,6 +18,7 @@
   const letter=/^[A-Za-zА-Яа-яЁё]$/u;
   const fragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+)? ?$/u;
   const commaFragment=/^[A-Za-zА-Яа-яЁё]+, [A-Za-zА-Яа-яЁё]+ $/u;
+  const expansionFragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+){0,2} $/u;
   const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|one[\s_-]*time[\s_-]*code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
   // HTML autocomplete is a case-insensitive list of space-delimited tokens,
   // not a single field type; section/billing prefixes are routine.
@@ -319,10 +320,13 @@
     if(corrected.text===p.next)return;
     const comma=prose&&commaFragment.test(corrected.text)&&
       corrected.changes.filter(x=>x.rule==='punctuation').length===1;
-    const allowed=prose?(activeSettings.mode==='smart'?['layout','typo','join','capitals','duplicates','grammar','yo','punctuation']:['layout','typo','join','capitals']):['layout','typo','join'];
-    if((!fragment.test(corrected.text)&&!comma)||corrected.text.length>MAX||
+    const expanded=prose&&expansionFragment.test(corrected.text)&&
+      corrected.changes.length===1&&corrected.changes[0].rule==='abbreviations';
+    const allowed=prose?(activeSettings.mode==='smart'?['layout','typo','join','capitals','duplicates','grammar','yo','punctuation','abbreviations']:['layout','typo','join','capitals','abbreviations']):['layout','typo','join'];
+    if((!fragment.test(corrected.text)&&!comma&&!expanded)||corrected.text.length>MAX||
        !corrected.changes.length||!corrected.changes.every(x=>allowed.includes(x.rule))||
-       (corrected.changes.some(x=>x.rule==='punctuation')&&!comma)){
+       (corrected.changes.some(x=>x.rule==='punctuation')&&!comma)||
+       (corrected.changes.some(x=>x.rule==='abbreviations')&&!expanded)){
       reset(s);return;
     }
     const rawBefore=view(s)?.raw(p.start,p.start+p.next.length);
@@ -335,6 +339,10 @@
         const cut=corrected.text.indexOf(', ')+2;
         s.start=p.start+cut;s.buffer=corrected.text.slice(cut);s.initial=false;
       }
+      // A user-defined expansion is not a physically observed sequence.
+      // Retire it completely from the active proof; the next physical word
+      // starts at the confirmed caret. Immediate undo still owns exact text.
+      if(expanded){s.start=-1;s.buffer='';s.initial=false;s.lineSafe=true;}
       s.undo={start:p.start,before:p.next,after:corrected.text,rawBefore,until:performance.now()+UNDO_MS};
     }else reset(s);
   }
@@ -390,7 +398,9 @@
     const adapter=hostType(el),block=adapter?richStart(el):null;
     if(adapter&&!block)return 'denied';
     const prose=!(el instanceof HTMLInputElement),base=prose&&config.mode==='smart'?proseSettings:settings;
-    const activeSettings={...base,words:config.words,exceptions:config.exceptions};
+    const activeSettings={...base,words:config.words,exceptions:config.exceptions,
+      shortcuts:prose?Object.fromEntries(config.shortcuts):{},
+      rules:{...base.rules,abbreviations:prose}};
     const capitalsSettings={...activeSettings,rules:{...activeSettings.rules,capitals:true}};
     const s={el,block,adapter,abort:new AbortController(),writing:false,
       activeSettings,capitalsSettings,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);

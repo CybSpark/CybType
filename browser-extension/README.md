@@ -45,8 +45,7 @@ The preferences become active on the next explicit activation of a supported
 field; changing them does not grant any page access. Existing captures still
 end on field blur or page hiding. The settings page uses no network. Use
 ordinary RU/EN operating-system layouts; no native TIP or installer is needed.
-The extension does not learn from typing or store history. Personal shortcut
-expansions remain a native/offline-editor feature.
+The extension does not learn from typing or store history. Personal word lists are not learned from typing.
 
 ### 0.1.7 technical input
 
@@ -58,3 +57,16 @@ fresh-field activation can resume. No later arguments or previous document
 text are captured or reconstructed. This is a conservative guard for known
 prefixes, not a complete code detector; unknown source syntax remains outside
 compatibility guarantees.
+
+### 0.1.8 explicit browser abbreviations
+
+The local settings also accept up to 128 manually entered `shortcut | phrase`
+lines. A key is at most 32 letters; a replacement is one or two plain words,
+at most 79 UTF-16 units. Mixed-script words, punctuation, code, markup, conflicting
+duplicates and special keys are rejected. Only explicitly armed multiline
+fields can expand these entries. Exceptions and personal words take precedence;
+single-line/search stays basic. The whole generated phrase is retired from
+the active typing proof. F8/double Shift can immediately undo the exact
+replacement, provided caret and current model still match. No phrase is learned
+from input, synced, sent to a website outside the selected edit, or recorded in
+an input journal.
