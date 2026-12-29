@@ -161,8 +161,13 @@ function markMode(){
  $("pause").textContent=paused?"Возобновить":"Пауза";$("pause").setAttribute("aria-pressed",String(paused));
  doc.querySelectorAll('input[name="mode"]').forEach(n=>n.checked=n.value===settings.mode);
  doc.body.classList.toggle("lite-mode",m==="lite");
+ syncSelectionButton();
+}
+function syncSelectionButton(){
+ $("check-selection").disabled=effective().mode==="off"||composing||ed.selectionStart===ed.selectionEnd;
 }
 function stats(){
+ syncSelectionButton();
  const value=ed.value;
  $("text-stats").textContent=(value.trim()?value.trim().split(/\s+/u).length:0)+" слов · "+Array.from(value).length+" символов";
  const last=value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
@@ -233,6 +238,20 @@ function checkAll(){
  try{const before=ed.value,r=engine.correctText(before,effective());if(!setCorrected(before,r,r.text.length,ed.selectionStart))feedback("Поддерживаемые правила не нашли изменений.")}catch{feedback("Не удалось проверить текст.")}
  ed.focus()
 }
+function checkSelection(){
+ if(effective().mode==="off"||composing){feedback("Включите помощник для проверки выделения.");return}
+ const before=ed.value,start=ed.selectionStart,end=ed.selectionEnd;
+ if(start===end){feedback("Выделите фрагмент для проверки.");return}
+ try{
+  const result=engine.correctSelection(before,start,end,effective());
+  // Guard the explicit range again before applying the same local transaction.
+  if(ed.value!==before||ed.selectionStart!==start||ed.selectionEnd!==end)return;
+  const newEnd=end+result.text.length-before.length;
+  if(setCorrected(before,result,newEnd,start)){
+   ed.focus();ed.setSelectionRange(start,newEnd);stats();updateSuggestions();
+  }else feedback("В выделении нет поддерживаемых изменений.");
+ }catch{feedback("Не удалось проверить выделенный текст.")}
+}
 function manual(target){
  const v=ed.value,old=ed.selectionStart;let start=ed.selectionStart,end=ed.selectionEnd;
  if(start===end){const word=v.slice(0,start).match(/[A-Za-zА-Яа-яЁё]+(?=[\s]*$)/u);if(word){start=word.index;end=start+word[0].length}else{feedback("Выделите фрагмент или введите слово.");return}}
@@ -300,9 +319,10 @@ function showTab(tab){
  if(tab==="trainer"&&!trainer&&root.CybTypeTrainer)trainer=root.CybTypeTrainer.mount($("trainer-root"),{getSettings:effective});
 }
 ed.addEventListener("input",doInput);
-ed.addEventListener("compositionstart",()=>{composing=true;updateSuggestions()});
+ed.addEventListener("compositionstart",()=>{composing=true;syncSelectionButton();updateSuggestions()});
 ed.addEventListener("compositionend",()=>{composing=false;stats();updateSuggestions()});
 ed.addEventListener("click",()=>{stats();updateSuggestions()});
+ed.addEventListener("select",()=>{syncSelectionButton();updateSuggestions()});
 ed.addEventListener("keyup",e=>{
  if(e.key==="Shift"){
   const now=Date.now();
@@ -317,7 +337,9 @@ ed.addEventListener("keydown",e=>{
  if(e.key==="Tab"&&!e.shiftKey&&suggestions.length&&effective().mode!=="off"){e.preventDefault();completeWord(suggestions[0])}
 });
 ed.addEventListener("blur",()=>{shiftSolo=false;shiftStart=null;lastShift=0});
-$("check-text").addEventListener("click",checkAll);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
+$("check-text").addEventListener("click",checkAll);
+$("check-selection").addEventListener("mousedown",e=>e.preventDefault());
+$("check-selection").addEventListener("click",checkSelection);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
 $("copy-text").addEventListener("click",async()=>{try{await root.navigator.clipboard.writeText(ed.value);feedback("Текст скопирован.")}catch{ed.focus();ed.select();feedback("Текст выделен. Нажмите Ctrl+C / ⌘C.")}});
 $("export-text").addEventListener("click",()=>download("CybType-text.txt",ed.value,"text/plain;charset=utf-8"));
 $("pause").addEventListener("click",()=>{paused=!paused;markMode();updateSuggestions();feedback(paused?"Помощник на паузе.":"Помощник снова включён.")});

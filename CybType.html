@@ -639,7 +639,7 @@ kbd {
  <div class="editor-grid">
   <article class="card editor-card">
    <div class="card-head"><div><h1>Редактор</h1><p>Начните печатать. Исправления применяются на границе слова.</p></div><div id="layout-indicator" class="tiny-badge">RU / EN</div></div>
-   <div class="editor-toolbar"><button id="check-text" type="button" class="primary"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg><span>Проверить текст</span></button><button id="manual-ru" type="button" class="ghost" title="Перевести раскладку на русский">→ RU</button><button id="manual-en" type="button" class="ghost" title="Перевести раскладку на английский">→ EN</button><button id="undo" type="button" class="ghost" disabled><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h10a5 5 0 0 1 5 5v2M8 5l-5 5 5 5"/></svg><span>Отменить</span></button><button id="copy-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Копировать</span></button><button id="export-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Скачать TXT</span></button></div>
+   <div class="editor-toolbar"><button id="check-text" type="button" class="primary"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m5 12 4 4 10-10"/></svg><span>Проверить текст</span></button><button id="check-selection" type="button" class="ghost" title="Проверить только выделенный фрагмент" disabled>Выделенное</button><button id="manual-ru" type="button" class="ghost" title="Перевести раскладку на русский">→ RU</button><button id="manual-en" type="button" class="ghost" title="Перевести раскладку на английский">→ EN</button><button id="undo" type="button" class="ghost" disabled><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h10a5 5 0 0 1 5 5v2M8 5l-5 5 5 5"/></svg><span>Отменить</span></button><button id="copy-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></svg><span>Копировать</span></button><button id="export-text" type="button" class="ghost"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg><span>Скачать TXT</span></button></div>
    <textarea id="editor" aria-label="Текст для проверки" maxlength="50000" placeholder="Например: ghbdtn, здра вствуйте..." spellcheck="false" autocorrect="off" autocapitalize="off" autocomplete="off"></textarea>
    <div class="suggestion-row"><span>Дополнения <kbd>Tab</kbd></span><div id="suggestions" aria-label="Продолжение слова"></div></div>
    <div class="editor-bottom"><span id="text-stats">0 слов · 0 символов</span><span id="editor-feedback" role="status" aria-live="polite">Готов к вводу</span></div>
@@ -825,9 +825,12 @@ kbd {
     if (['который','которая','которые','которое'].includes(word)) return ['дом','человек','файл','документ','программа','город','люди','слово','окно'].includes(p);
     return false;
   }
-  function correct(input,settings,tail) {
+  function correct(input,settings,tail,selection=null) {
     const original=String(input??''); const c=config(settings);
     if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
+    if(selection&&(tail||!Number.isInteger(selection.start)||!Number.isInteger(selection.end)||
+       selection.start<0||selection.end>original.length||selection.start>=selection.end))
+      return {text:original,changes:[]};
     // Only react after a token has been completed by a delimiter.
     if(tail && !/[\s!?.,;:»”")']$/u.test(original)) return {text:original,changes:[]};
     let offset=0;
@@ -864,8 +867,13 @@ kbd {
     for(let i=tail?tokens.length-1:0;i<tokens.length;i++) {
       const t=tokens[i]; const prev=tokens[i-1];
       if(!t.word||locked(t.word,c)||inCode(t)) continue;
+      // Explicit selected correction only touches complete selected words.
+      // Keep the full local line's technical guard and sentence context,
+      // but never join or edit a neighboring unselected word.
+      if(selection&&(t.ws<selection.start||t.we>selection.end))continue;
       const w=l(t.word);
-      const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
+      const adj=prev && prev.word && (!selection||(prev.ws>=selection.start&&prev.we<=selection.end)) &&
+        !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
         if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && (known(p+w,c)||(c.mode==='smart'&&text.slice(prev.end,t.start)===' '&&splitIndex().get(p+' '+w)===p+w)) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
@@ -951,6 +959,8 @@ kbd {
     let cursor=0,out='',changes=[];
     for(const e of edits) {
       if(e.start<cursor||e.before===e.after)continue;
+      if(selection&&(e.start<selection.start||e.end>selection.end||
+         (e.start===e.end&&(e.start<=selection.start||e.start>=selection.end))))continue;
       out+=text.slice(cursor,e.start)+e.after;
       cursor=e.end;
       changes.push({before:e.before,after:e.after,rule:e.rule});
@@ -963,7 +973,7 @@ kbd {
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest,proseWord,technicalPrefix});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });
 
 (function (root) {
@@ -1628,8 +1638,13 @@ function markMode(){
  $("pause").textContent=paused?"Возобновить":"Пауза";$("pause").setAttribute("aria-pressed",String(paused));
  doc.querySelectorAll('input[name="mode"]').forEach(n=>n.checked=n.value===settings.mode);
  doc.body.classList.toggle("lite-mode",m==="lite");
+ syncSelectionButton();
+}
+function syncSelectionButton(){
+ $("check-selection").disabled=effective().mode==="off"||composing||ed.selectionStart===ed.selectionEnd;
 }
 function stats(){
+ syncSelectionButton();
  const value=ed.value;
  $("text-stats").textContent=(value.trim()?value.trim().split(/\s+/u).length:0)+" слов · "+Array.from(value).length+" символов";
  const last=value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
@@ -1700,6 +1715,20 @@ function checkAll(){
  try{const before=ed.value,r=engine.correctText(before,effective());if(!setCorrected(before,r,r.text.length,ed.selectionStart))feedback("Поддерживаемые правила не нашли изменений.")}catch{feedback("Не удалось проверить текст.")}
  ed.focus()
 }
+function checkSelection(){
+ if(effective().mode==="off"||composing){feedback("Включите помощник для проверки выделения.");return}
+ const before=ed.value,start=ed.selectionStart,end=ed.selectionEnd;
+ if(start===end){feedback("Выделите фрагмент для проверки.");return}
+ try{
+  const result=engine.correctSelection(before,start,end,effective());
+  // Guard the explicit range again before applying the same local transaction.
+  if(ed.value!==before||ed.selectionStart!==start||ed.selectionEnd!==end)return;
+  const newEnd=end+result.text.length-before.length;
+  if(setCorrected(before,result,newEnd,start)){
+   ed.focus();ed.setSelectionRange(start,newEnd);stats();updateSuggestions();
+  }else feedback("В выделении нет поддерживаемых изменений.");
+ }catch{feedback("Не удалось проверить выделенный текст.")}
+}
 function manual(target){
  const v=ed.value,old=ed.selectionStart;let start=ed.selectionStart,end=ed.selectionEnd;
  if(start===end){const word=v.slice(0,start).match(/[A-Za-zА-Яа-яЁё]+(?=[\s]*$)/u);if(word){start=word.index;end=start+word[0].length}else{feedback("Выделите фрагмент или введите слово.");return}}
@@ -1767,9 +1796,10 @@ function showTab(tab){
  if(tab==="trainer"&&!trainer&&root.CybTypeTrainer)trainer=root.CybTypeTrainer.mount($("trainer-root"),{getSettings:effective});
 }
 ed.addEventListener("input",doInput);
-ed.addEventListener("compositionstart",()=>{composing=true;updateSuggestions()});
+ed.addEventListener("compositionstart",()=>{composing=true;syncSelectionButton();updateSuggestions()});
 ed.addEventListener("compositionend",()=>{composing=false;stats();updateSuggestions()});
 ed.addEventListener("click",()=>{stats();updateSuggestions()});
+ed.addEventListener("select",()=>{syncSelectionButton();updateSuggestions()});
 ed.addEventListener("keyup",e=>{
  if(e.key==="Shift"){
   const now=Date.now();
@@ -1784,7 +1814,9 @@ ed.addEventListener("keydown",e=>{
  if(e.key==="Tab"&&!e.shiftKey&&suggestions.length&&effective().mode!=="off"){e.preventDefault();completeWord(suggestions[0])}
 });
 ed.addEventListener("blur",()=>{shiftSolo=false;shiftStart=null;lastShift=0});
-$("check-text").addEventListener("click",checkAll);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
+$("check-text").addEventListener("click",checkAll);
+$("check-selection").addEventListener("mousedown",e=>e.preventDefault());
+$("check-selection").addEventListener("click",checkSelection);$("manual-ru").addEventListener("click",()=>manual("ru"));$("manual-en").addEventListener("click",()=>manual("en"));$("undo").addEventListener("click",undo);
 $("copy-text").addEventListener("click",async()=>{try{await root.navigator.clipboard.writeText(ed.value);feedback("Текст скопирован.")}catch{ed.focus();ed.select();feedback("Текст выделен. Нажмите Ctrl+C / ⌘C.")}});
 $("export-text").addEventListener("click",()=>download("CybType-text.txt",ed.value,"text/plain;charset=utf-8"));
 $("pause").addEventListener("click",()=>{paused=!paused;markMode();updateSuggestions();feedback(paused?"Помощник на паузе.":"Помощник снова включён.")});

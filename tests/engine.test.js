@@ -353,3 +353,29 @@ test('audited Lite layout parity preserves explicit guards without full index',(
   for(const raw of ['git jnrhsk ','JNRHSK ','jnrhsk@example.invalid '])
     assert.equal(correctTail(raw,opts).text,raw);
 });
+
+
+test('explicit selection corrects only complete selected words in their original safe context',()=>{
+ const text='ghbdtn ghbdtn ghbdtn';
+ const result=engine.correctSelection(text,7,13);
+ assert.equal(result.text,'ghbdtn привет ghbdtn');
+ assert.equal(result.changes.length,1);
+ assert.equal(engine.correctSelection(text,8,12).text,text);
+ assert.equal(engine.correctSelection(text,7,13,{mode:'off'}).text,text);
+ assert.equal(engine.correctSelection(text,7,7).text,text);
+ assert.equal(engine.correctSelection(text,-1,7).text,text);
+ assert.equal(engine.correctSelection(text,0,text.length+1).text,text);
+ const split='здра вствуйте';
+ assert.equal(engine.correctSelection(split,5,split.length).text,split);
+ assert.equal(engine.correctSelection(split,0,split.length).text,'Здравствуйте');
+ const code='git ghbdtn';
+ assert.equal(engine.correctSelection(code,4,code.length).text,code);
+ const url='https://example.invalid/ghbdtn';
+ assert.equal(engine.correctSelection(url,url.indexOf('ghbdtn'),url.length).text,url);
+ const multi='git ghbdtn\nhello ghbdtn\nfinal ghbdtn';
+ const from=multi.indexOf('hello'),to=multi.indexOf('\nfinal');
+ assert.equal(engine.correctSelection(multi,from,to).text,'git ghbdtn\nhello привет\nfinal ghbdtn');
+ const comma='я знаю что делать';
+ assert.equal(engine.correctSelection(comma,0,7).text,'Я знаю что делать');
+ assert.equal(engine.correctSelection(comma,0,10).text,'Я знаю, что делать');
+});

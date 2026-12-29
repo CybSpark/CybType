@@ -117,9 +117,12 @@
     if (['который','которая','которые','которое'].includes(word)) return ['дом','человек','файл','документ','программа','город','люди','слово','окно'].includes(p);
     return false;
   }
-  function correct(input,settings,tail) {
+  function correct(input,settings,tail,selection=null) {
     const original=String(input??''); const c=config(settings);
     if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
+    if(selection&&(tail||!Number.isInteger(selection.start)||!Number.isInteger(selection.end)||
+       selection.start<0||selection.end>original.length||selection.start>=selection.end))
+      return {text:original,changes:[]};
     // Only react after a token has been completed by a delimiter.
     if(tail && !/[\s!?.,;:»”")']$/u.test(original)) return {text:original,changes:[]};
     let offset=0;
@@ -156,8 +159,13 @@
     for(let i=tail?tokens.length-1:0;i<tokens.length;i++) {
       const t=tokens[i]; const prev=tokens[i-1];
       if(!t.word||locked(t.word,c)||inCode(t)) continue;
+      // Explicit selected correction only touches complete selected words.
+      // Keep the full local line's technical guard and sentence context,
+      // but never join or edit a neighboring unselected word.
+      if(selection&&(t.ws<selection.start||t.we>selection.end))continue;
       const w=l(t.word);
-      const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
+      const adj=prev && prev.word && (!selection||(prev.ws>=selection.start&&prev.we<=selection.end)) &&
+        !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
         if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && (known(p+w,c)||(c.mode==='smart'&&text.slice(prev.end,t.start)===' '&&splitIndex().get(p+' '+w)===p+w)) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
@@ -243,6 +251,8 @@
     let cursor=0,out='',changes=[];
     for(const e of edits) {
       if(e.start<cursor||e.before===e.after)continue;
+      if(selection&&(e.start<selection.start||e.end>selection.end||
+         (e.start===e.end&&(e.start<=selection.start||e.start>=selection.end))))continue;
       out+=text.slice(cursor,e.start)+e.after;
       cursor=e.end;
       changes.push({before:e.before,after:e.after,rule:e.rule});
@@ -255,5 +265,5 @@
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),convertLayout,suggest,proseWord,technicalPrefix});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });
