@@ -377,6 +377,15 @@ def main():
                             page.keyboard.press("F8")
                             page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
                             off()
+                        page.evaluate("pmReset()");action("ON");type_text("я")
+                        page.evaluate("""() => {const p=pm.dom.lastElementChild;
+                            const n=document.createTextNode(p.textContent);
+                            p.replaceChildren(n);getSelection().collapse(n,n.length)}""")
+                        type_text(" ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nЯ '")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("pmText()==='Bold Italic\\nя '")
+                        off()
                         page.evaluate("pmReset()");action("ON");type_text("gh")
                         page.evaluate("""() => {const p=pm.dom.lastElementChild;
                             const n=document.createTextNode(p.textContent);
@@ -412,7 +421,7 @@ def main():
                           const id=n=>{if(!n)return 0;if(!ids.has(n))ids.set(n,next++);return ids.get(n)};
                           const add=e=>{const p=pm.dom.lastChild;const n=p?.firstChild;const sel=getSelection();
                             cybSmartTrace.push([e.type,e.inputType,e.data,e.isTrusted,id(n),p?.textContent,
-                              id(sel?.anchorNode),sel?.anchorOffset])};
+                              id(sel?.anchorNode),sel?.anchorOffset,sel?.anchorNode?.nodeName,sel?.anchorNode?.isConnected,sel?.anchorNode===p,sel?.anchorNode?.textContent])};
                           for(const kind of ['beforeinput','input'])pm.dom.addEventListener(kind,add,true);
                         }""")
                         type_text("я уверен что ")

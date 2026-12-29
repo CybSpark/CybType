@@ -194,11 +194,12 @@
   function adoptFirstModelNode(s,event){
     if(s.adapter!=='prosemirror'||s.rebound||s.start!==0||s.buffer.length!==1||
        !s.initial||s.pending||s.undo||!s.node||!event.isTrusted||event.isComposing||
-       event.inputType!=='insertText'||!letter.test(event.data||''))return;
+       event.inputType!=='insertText'||(!letter.test(event.data||'')&&event.data!==' '))return;
     if(!focused(s))return;
     const node=s.block.firstChild,sel=document.getSelection();
     // ProseMirror can replace its initial text node while adopting the
-    // FIRST trusted character into its model. Never rebind an edited word,
+    // FIRST trusted character into its model, including a one-letter word
+    // followed by a physical Space. Never rebind an edited word,
     // a prior correction, a populated paragraph, or an undo transaction.
     if(!node||node===s.node||node.nodeType!==Node.TEXT_NODE||
        s.block.childNodes.length!==1||node.data!==s.buffer||
