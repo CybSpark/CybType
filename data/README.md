@@ -101,3 +101,7 @@ unchanged). The web engine recognizes one exact existing native-curated
 layout target, `открыл`, without decoding the full Smart index. The
 subsets inherit the existing CC BY-SA 4.0 data notice; no new external
 dictionary or arbitrary short-fragment joining is involved.
+
+The native tiny layout subset also has a generated ASCII first-byte and
+byte-length prefilter, so unrelated Lite tokens do not enter its binary
+search. This is a lookup-only optimization; candidate rows are unchanged.

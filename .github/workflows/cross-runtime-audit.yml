@@ -26,6 +26,9 @@ jobs:
         run: |
           set -o pipefail
           node tools/cross_runtime_audit.js rust-core/target/release/examples/cross_runtime_probe | tee cross-runtime-audit.txt
+          # Pure prefix-filter optimization must preserve the exact accepted
+          # 73893e5 cross-runtime decisions byte-for-byte.
+          grep -qx 'CROSS_RUNTIME_DIGEST 124e7fa8dfbc2f5f0eb2a00ceab501132409d4599f8ea8449e8e8697c9044a05' cross-runtime-audit.txt
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false

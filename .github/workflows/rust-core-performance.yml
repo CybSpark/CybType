@@ -37,7 +37,7 @@ jobs:
         with:
           persist-credentials: false
           path: accepted
-          ref: c8fb753937427ed8089c52c39a37bd68bb1bfa22
+          ref: 73893e59b7862106303858bfe5bcd5829ec5adbf
       - name: Reproduce historical pure optimization equivalence (not the new lexical policy)
         shell: bash
         run: |
@@ -62,9 +62,9 @@ jobs:
           echo 'Previous accepted: 85b4743 (runtime frequency indexes)'
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example throughput
           cp candidate/rust-core/examples/throughput.rs accepted/rust-core/examples/throughput.rs
-          echo 'Accepted before Lite parity fix: c8fb753'
+          echo 'Accepted Lite parity fix: 73893e5'
           cargo run --locked --release --manifest-path accepted/rust-core/Cargo.toml --example throughput
-          echo 'Candidate: generated static frequency indexes plus compact Lite subset'
+          echo 'Candidate: compact Lite subset with generated first-byte bypass'
           cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example throughput
 
       - name: Benchmark prefix suggestions against the last accepted implementation

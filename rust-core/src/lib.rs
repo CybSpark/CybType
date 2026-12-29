@@ -244,6 +244,10 @@ fn lite_frequency_split(left:&str,right:&str)->Option<&'static str>{
     frequency_split_lookup(LITE_FREQUENCY_SPLIT,left,right)
 }
 fn lite_frequency_layout(word:&str)->Option<&'static str>{
+    let bytes=word.as_bytes();
+    if bytes.len()<LITE_LAYOUT_MIN_BYTES||bytes.len()>LITE_LAYOUT_MAX_BYTES{return None;}
+    let first=*bytes.first()?;
+    if !first.is_ascii_lowercase()||LITE_LAYOUT_FIRST_MASK&(1u32<<(first-b'a'))==0{return None;}
     frequency_pair_lookup(LITE_FREQUENCY_LAYOUT,word)
 }
 fn frequency_target(word:&str)->bool{
@@ -972,6 +976,7 @@ mod tests {
         for r in LITE_FREQUENCY_LAYOUT {
             let raw=frequency_field(r[0],r[1]);let target=frequency_field(r[1],r[2]);
             assert_eq!(frequency_layout(raw),Some(target));
+            assert_eq!(lite_frequency_layout(raw),Some(target));
             let input=format!("{raw} ");let expected=format!("{target} ");
             let result=correct_boundary(&input,Mode::Lite,&p);
             assert_eq!(result.text,expected);assert!(result.layout_changed);
@@ -1002,6 +1007,9 @@ mod tests {
         }
         // The large independent corpus remains Smart-only except for this subset.
         assert_eq!(correct_boundary("unde rstand ",Mode::Lite,&p).text,"unde rstand ");
+        for missed in ["","a","unknown","пример","HELLO","alphabet","jjjjjjjjjjjjjjjjjjjjjjj"]{
+            assert_eq!(lite_frequency_layout(missed),None);
+        }
     }
     #[test]
     fn exact_frequency_split_pairs_preserve_lite_and_exceptions(){

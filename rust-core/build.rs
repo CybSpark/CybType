@@ -80,7 +80,23 @@ fn main() {
     let lite_split: Vec<_> = split.iter().filter(|r| lite_targets.contains(&field(&blob,r[2],r[3]))).copied().collect();
     assert_eq!(lite_layout.len(),10);
     assert_eq!(lite_split.len(),17);
+    // Exact first-byte and byte-length prefilter generated from the same
+    // ten keys. A nonmatching word cannot enter even this tiny binary search.
+    let mut first_mask = 0u32;
+    let mut min_bytes = usize::MAX;
+    let mut max_bytes = 0;
+    for r in &lite_layout {
+        let key = field(&blob,r[0],r[1]);
+        let first = key.as_bytes()[0];
+        assert!(first.is_ascii_lowercase());
+        first_mask |= 1u32 << (first-b'a');
+        min_bytes = min_bytes.min(key.len());
+        max_bytes = max_bytes.max(key.len());
+    }
     let mut code = String::new();
+    writeln!(code,"const LITE_LAYOUT_FIRST_MASK: u32 = {first_mask};").unwrap();
+    writeln!(code,"const LITE_LAYOUT_MIN_BYTES: usize = {min_bytes};").unwrap();
+    writeln!(code,"const LITE_LAYOUT_MAX_BYTES: usize = {max_bytes};").unwrap();
     emit(&mut code,"LITE_FREQUENCY_LAYOUT",&lite_layout);
     emit(&mut code,"LITE_FREQUENCY_SPLIT",&lite_split);
     emit(&mut code,"FREQUENCY_LAYOUT",&layout);
