@@ -37,6 +37,8 @@ jobs:
           grep -qx WRITER_EXPLICIT_SELECTION_FIXTURE_COMPLETE writer-probe-stages.txt
           grep -qx SELECTION_MIXED_STYLE_LITERAL writer-probe-stages.txt
           grep -qx SELECTION_HYPERLINK_LITERAL writer-probe-stages.txt
+          grep -qx SELECTION_MOVED_SAME_WORD_REFUSED writer-probe-stages.txt
+          grep -qx SELECTION_EXTERNAL_EDIT_REFUSED writer-probe-stages.txt
           grep -qx SELECTION_FIELD_DOCUMENT_REFUSED writer-probe-stages.txt
           grep -qx SELECTION_TABLE_DOCUMENT_REFUSED writer-probe-stages.txt
           grep -qx SELECTION_PROTECTED_SECTION_DOCUMENT_REFUSED writer-probe-stages.txt

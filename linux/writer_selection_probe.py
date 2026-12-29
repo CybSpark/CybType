@@ -67,17 +67,29 @@ class ExactCore:
         return value
 
 
+def metadata_presence(doc):
+    # For text fields, XEnumerationAccess.hasElements may describe the
+    # collection rather than whether a field currently exists. Ask only
+    # hasMoreElements on a fresh enumeration, never advance/read objects.
+    result = {}
+    for key, getter in (("SECTIONS", "getTextSections"), ("TABLES", "getTextTables"),
+                        ("FIELDS", "getTextFields"), ("FRAMES", "getTextFrames")):
+        try:
+            collection = getattr(doc, getter)()
+            if collection is None:
+                result[key] = None
+            elif key == "FIELDS":
+                result[key] = bool(collection.createEnumeration().hasMoreElements())
+            else:
+                result[key] = bool(collection.hasElements())
+        except Exception:
+            result[key] = None
+    return result
+
+
 def plain_document_metadata(doc):
-    # Conservative document-level refusal: metadata presence only, never
-    # enumerate/read other ranges, field contents, sections or table cells.
-    try:
-        for collection in (doc.getTextSections(), doc.getTextTables(),
-                           doc.getTextFields(), doc.getTextFrames()):
-            if collection is None or collection.hasElements():
-                return False
-    except Exception:
-        return False
-    return True
+    # Presence-only metadata; unknown also refuses before selection read.
+    return all(value is False for value in metadata_presence(doc).values())
 
 
 def selected_range(doc, controller, desktop):
@@ -106,25 +118,32 @@ def try_explicit_selection(doc, controller, desktop, core):
     raw = selected.getString()
     if not WORD.fullmatch(raw):
         return False
+    body = doc.getText()
+    # An independent cursor marks the original range; do not rely on a
+    # view-selection proxy staying unchanged while the core runs.
+    original_range = body.createTextCursorByRange(selected)
+    if (original_range.getString() != raw or
+        body.compareRegionStarts(original_range, selected) != 0 or
+        body.compareRegionEnds(original_range, selected) != 0):
+        return False
+    style_before = uniform_style(original_range)
+    if style_before is None:
+        return False
     replacement = core.replacement(raw)
     if replacement is None:
         return False
-    body = doc.getText()
-    # Hold a range marker only for this one synchronous user-command-shaped
-    # fixture operation; recheck selection and text immediately before edit.
     latest = selected_range(doc, controller, desktop)
     if (latest is None or latest.getString() != raw or
-        body.compareRegionStarts(selected, latest) != 0 or body.compareRegionEnds(selected, latest) != 0):
+        body.compareRegionStarts(original_range, latest) != 0 or body.compareRegionEnds(original_range, latest) != 0 or
+        uniform_style(latest) != style_before):
         return False
-    style = uniform_style(latest)
-    if style is None:
-        return False
+    style = style_before
     manager = doc.getUndoManager()
     manager.enterUndoContext("CybType synthetic selection")
     try:
         current = selected_range(doc, controller, desktop)
         if (current is None or current.getString() != raw or
-            body.compareRegionStarts(latest, current) != 0 or body.compareRegionEnds(latest, current) != 0 or
+            body.compareRegionStarts(original_range, current) != 0 or body.compareRegionEnds(original_range, current) != 0 or
             uniform_style(current) != style):
             return False
         current.setString(replacement)
@@ -158,6 +177,10 @@ def run_selection_fixture(doc, controller, desktop):
     for raw, corrected in (("ghbdtn", "привет"), ("recieve", "receive")):
         set_fixture(raw)
         selected = selected_range(doc, controller, desktop)
+        if selected is None:
+            for key, value in metadata_presence(doc).items():
+                stage("FIXTURE_METADATA_" + key + ("_UNKNOWN" if value is None else "_PRESENT" if value else "_EMPTY"))
+            raise RuntimeError("PLAIN_SYNTHETIC_SELECTION_NOT_CONFIRMED")
         expected_style = uniform_style(selected)
         if expected_style is None:
             raise RuntimeError("SYNTHETIC_UNIFORM_STYLE_UNAVAILABLE")
@@ -233,6 +256,54 @@ def run_selection_fixture(doc, controller, desktop):
         raise RuntimeError("HYPERLINK_SELECTION_MODEL_CHANGED")
     stage("SELECTION_HYPERLINK_LITERAL")
 
+    # Simulate host-driven change during the synchronous computation using
+    # two identical raw words in our synthetic document. Same text alone
+    # cannot authorize a different occurrence.
+    body = doc.getText()
+    body.setString("ghbdtn before ghbdtn")
+    first = body.createTextCursor()
+    first.gotoStart(False)
+    first.goRight(6, True)
+    controller.select(first)
+
+    class MoveSelection:
+        called = False
+
+        def replacement(self, raw):
+            self.called = True
+            result = core.replacement(raw)
+            other = body.createTextCursor()
+            other.gotoEnd(False)
+            other.goLeft(6, True)
+            controller.select(other)
+            return result
+
+    moved = MoveSelection()
+    if try_explicit_selection(doc, controller, desktop, moved):
+        raise RuntimeError("STALE_SAME_WORD_SELECTION_CHANGED")
+    if not moved.called:
+        raise RuntimeError("STALE_TEST_NOT_REACHED")
+    if body.getString() != "ghbdtn before ghbdtn":
+        raise RuntimeError("STALE_SAME_WORD_MODEL_CHANGED")
+    stage("SELECTION_MOVED_SAME_WORD_REFUSED")
+
+    set_fixture("ghbdtn")
+
+    class ChangeSelectedText:
+        def replacement(self, raw):
+            result = core.replacement(raw)
+            host_selection = selected_range(doc, controller, desktop)
+            if host_selection is None:
+                raise RuntimeError("HOST_FIXTURE_SELECTION_UNAVAILABLE")
+            host_selection.setString("abcdef")
+            return result
+
+    if try_explicit_selection(doc, controller, desktop, ChangeSelectedText()):
+        raise RuntimeError("STALE_HOST_EDIT_OVERWRITTEN")
+    if body.getString() != "before abcdef after":
+        raise RuntimeError("STALE_HOST_EDIT_MODEL_CHANGED")
+    stage("SELECTION_EXTERNAL_EDIT_REFUSED")
+
     # Separate actual Writer object fixtures. Refuse on metadata presence
     # before reading even the selected text. Do not query their contents.
     set_fixture("ghbdtn")
@@ -242,7 +313,7 @@ def run_selection_fixture(doc, controller, desktop):
     field = doc.createInstance("com.sun.star.text.TextField.PageNumber")
     body.insertTextContent(append, field, False)
     before = body.getString()  # our synthetic fixture only
-    if not doc.getTextFields().hasElements() or plain_document_metadata(doc):
+    if metadata_presence(doc)["FIELDS"] is not True or plain_document_metadata(doc):
         raise RuntimeError("FIELD_METADATA_NOT_OBSERVED")
     if try_explicit_selection(doc, controller, desktop, core) or body.getString() != before:
         raise RuntimeError("FIELD_DOCUMENT_CHANGED")
