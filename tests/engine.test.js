@@ -280,3 +280,25 @@ test('exact accidental split pairs require Smart and both owned fragments',()=>{
  }
  assert(added>=3300,added);
 });
+
+test('unique missing internal letters are Smart-only exact repairs',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/frequency-missing.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,1816);
+ const settings={rules:{capitals:false,grammar:false,punctuation:false,yo:false,names:false}};
+ let added=0;
+ for(const [raw,word] of rows){
+   assert([...word].some((_,i)=>i>0&&i<word.length-1&&word.slice(0,i)+word.slice(i+1)===raw));
+   const input=raw+' ',expected=word+' ';
+   const lite=correctTail(input,{...settings,mode:'lite'}),smart=correctTail(input,settings);
+   if(lite.text!==input||smart.text!==expected)continue;
+   added++;
+   assert(smart.changes.some(c=>c.rule==='typo'));
+   for(const exception of [raw,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(input,{rules:{...settings.rules,typo:false}}).text,input);
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.invalid ',settings).text,raw+'@example.invalid ');
+   assert.equal(correctTail(raw.toUpperCase()+' ',settings).text,raw.toUpperCase()+' ');
+ }
+ assert(added>=1750,added);
+});

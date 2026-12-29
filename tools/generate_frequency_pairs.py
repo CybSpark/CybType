@@ -126,14 +126,52 @@ def generate_splits(directory,layout,transpositions,repeats):
                 rows[(left,right)]=target
     return [(left,right,target) for (left,right),target in sorted(rows.items())]
 
-def render(pairs,transpositions,repeats,splits):
+def generate_missing(directory,layout,transpositions,repeats,splits):
+    # Independently derive exact missing internal letters of frequent curated
+    # targets. Every possible deletion from the complete corpus is used to
+    # reject ambiguous shorter forms, even if an alternative target is rare.
+    # Exclude first/last-letter omissions for the emitted pairs, existing
+    # rule keys, valid source words and all already accepted split fragments.
+    lexicon=(ROOT/"rust-core/src/lexicon.rs").read_text(encoding="utf-8")
+    known=set(re.findall(r'"([^"]+)"',lexicon.split("pub const KNOWN:")[1].split("];")[0]))
+    names=set(re.findall(r'"([^"]+)"',lexicon.split("pub const NAMES:")[1].split("];")[0]))
+    direct=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const TYPO:")[1].split("];")[0]))
+    yo=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const YO:")[1].split("];")[0]))
+    occupied=set(dict(layout))|set(dict(transpositions))|set(dict(repeats))|direct|yo|names
+    occupied|={piece for left,right,_ in splits for piece in (left,right)}
+    pairs={}
+    for lang in ("en","ru"):
+        words=load_words(directory,lang)
+        full={word.lower() for word in words}
+        eligible=[w for w in words if PATTERNS[lang].fullmatch(w) and len(w)>=7][:LIMIT]
+        candidate={}
+        for target in eligible:
+            if target not in known:continue
+            for index in range(1,len(target)-1):
+                raw=target[:index]+target[index+1:]
+                opposite=raw.translate(MAPS[lang])
+                if raw in occupied or raw in full or raw in known or opposite in known or opposite in direct or opposite in yo or opposite in names:continue
+                candidate.setdefault(raw,set()).add(target)
+        reverse={raw:set() for raw in candidate}
+        for target in full:
+            if not 7<=len(target)<=24:continue
+            for index in range(len(target)):
+                raw=target[:index]+target[index+1:]
+                if raw in reverse:reverse[raw].add(target)
+        for raw,targets in candidate.items():
+            if len(targets)==1 and reverse[raw]==targets:
+                pairs[raw]=next(iter(targets))
+    return sorted(pairs.items())
+
+def render(pairs,transpositions,repeats,splits,missing):
     text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
     typo_text = "".join(f"{raw}\t{word}\n" for raw, word in transpositions)
     repeat_text = "".join(f"{raw}\t{word}\n" for raw, word in repeats)
     split_text = "".join(f"{left}\t{right}\t{word}\n" for left,right,word in splits)
+    missing_text = "".join(f"{raw}\t{word}\n" for raw,word in missing)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
- * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits, corpus collision exclusion.
+ * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits and missing internal letters, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
@@ -149,14 +187,18 @@ def render(pairs,transpositions,repeats,splits):
   const splits=[
 """+",\n".join("    "+json.dumps([left+" "+right,word],ensure_ascii=False,separators=(",",":")) for left,right,word in splits)+"""
   ];
-  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits};
+  const missing=[
+"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw,word in missing)+"""
+  ];
+  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits,missing};
   root.CybTypeFrequencyPairs=pairs;
   root.CybTypeFrequencyTypos=typos;
   root.CybTypeFrequencyRepeats=repeats;
   root.CybTypeFrequencySplits=splits;
+  root.CybTypeFrequencyMissing=missing;
 })(typeof globalThis!=='undefined'?globalThis:this);
 """
-    return text, typo_text, repeat_text, split_text, js
+    return text, typo_text, repeat_text, split_text, missing_text, js
 
 def main():
     parser = argparse.ArgumentParser()
@@ -167,13 +209,14 @@ def main():
     transpositions = generate_transpositions(args.source)
     repeats = generate_repeats(args.source,pairs,transpositions)
     splits = generate_splits(args.source,pairs,transpositions,repeats)
-    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"data/frequency-splits.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats,splits)):
+    missing = generate_missing(args.source,pairs,transpositions,repeats,splits)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"data/frequency-splits.tsv", ROOT/"data/frequency-missing.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats,splits,missing)):
         if args.check:
             if path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"Generated data mismatch: {path.name}")
         else:
             path.write_text(content, encoding="utf-8")
-    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; {len(splits)} exact split repairs; source English/Russian each checked against 50,000 entries")
+    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; {len(splits)} exact split repairs; {len(missing)} unique missing internal letters; source English/Russian each checked against 50,000 entries")
 
 if __name__ == "__main__":
     main()

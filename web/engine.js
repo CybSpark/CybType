@@ -1,13 +1,13 @@
 /* CybType: conservative, offline text rules; no input tracking or storage. */
 (function (root, factory) {
-  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats,splits:root.CybTypeFrequencySplits};
+  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats,splits:root.CybTypeFrequencySplits,missing:root.CybTypeFrequencyMissing};
   const api = factory(data||{});
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.CybTypeEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (frequencyData) {
   'use strict';
   const frequencyPairs=new Map(frequencyData.layout||[]);
-  const frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[])]);
+  const frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[])]);
   const frequencySplits=new Map(frequencyData.splits||[]);
   const frequencyTargets=new Set(frequencyPairs.values());
   const layoutVeto=new Set(['рук','tot','nen']);

@@ -212,7 +212,10 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
    return report(54,"FAIL: unexpected synthetic split result.");
  }
  if(!send_key(w,VK_F8)||!equals(normal,L"unde rstand "))return report(54,"FAIL: exact split undo failed.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap, repeated letter and split join.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"docment ")||!equals(normal,L"Document ")||!send_key(w,VK_F8)||!equals(normal,L"docment "))
+   return report(55,"FAIL: exact Smart missing internal letter or exact undo failed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap, repeated letter, split join and missing letter.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);

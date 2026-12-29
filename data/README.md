@@ -1,6 +1,6 @@
 # Licensed frequency-derived lexical data
 
-`frequency-layout.tsv`, `frequency-transpositions.tsv`, `frequency-repeats.tsv`, `frequency-splits.tsv` and the generated `../web/frequency-data.js` contain
+`frequency-layout.tsv`, `frequency-transpositions.tsv`, `frequency-repeats.tsv`, `frequency-splits.tsv`, `frequency-missing.tsv` and the generated `../web/frequency-data.js` contain
 an independently prepared adaptation of **FrequencyWords 2018** by
 **Hermit Dave**, under **Creative Commons Attribution-ShareAlike 4.0
 International (CC BY-SA 4.0)**. The source project licenses its code under MIT
@@ -55,6 +55,13 @@ words, and excluded if an existing exact rule recognizes either piece,
 including curated opposite-layout forms. Smart only, a single literal
 space, same alphabet and personal exceptions are required. No arbitrary
 word joining and no automatic join of two valid corpus words.
+
+A separate 1,816-row table covers one missing **internal** letter of a known
+curated target of at least seven letters. The shorter raw form is absent
+from the full source and curated words, and only one original target may
+produce it after any single-letter deletion (including endpoints). First
+and last letter omissions, existing exact keys and every accepted split
+fragment are excluded from new repairs. Smart only; no fuzzy search.
 
 The source wordlists can contain mistakes and informal
 language: the corpus exclusion reduces collisions but cannot guarantee

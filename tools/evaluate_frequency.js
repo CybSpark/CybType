@@ -35,6 +35,16 @@ for(const [raw,target] of repeats){
  else if(after!==before)otherRepeats++;
  else unrepairedRepeats++;
 }
+const missing=fs.readFileSync(path.join(__dirname,'../data/frequency-missing.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+let addedMissing=0,existingMissing=0,otherMissing=0,unrepairedMissing=0;
+for(const [raw,target] of missing){
+ const input=raw+' ',expected=target+' ';
+ const before=baseline.correctTail(input,typoSettings).text,after=next.correctTail(input,typoSettings).text;
+ if(before===input&&after===expected)addedMissing++;
+ else if(before===expected&&after===expected)existingMissing++;
+ else if(after!==before)otherMissing++;
+ else unrepairedMissing++;
+}
 const splits=fs.readFileSync(path.join(__dirname,'../data/frequency-splits.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
 const joinSettings={rules:{...settings.rules,layout:false,typo:false,join:true}};
 let addedSplits=0,existingSplits=0,otherSplits=0,unrepairedSplits=0;
@@ -89,6 +99,6 @@ const report={derivedPairs:pairs.length,addedExactConversions:added,existingExac
   candidateTypoChanges:typoCandidateChanged,newlyChangedCleanWordsByTypos:typoNewSpoiled,otherTypoSourceChanges:typoOtherChanged,
   derivedRepeatedLetters:repeats.length,addedExactRepeats:addedRepeats,existingExactRepeats:existingRepeats,
   otherRepeatChanges:otherRepeats,unrepairedRepeats,combinedLayoutTypoChanges:combinedChanged,
-  combinedNewSpoiled,combinedOtherChanged,derivedSplits:splits.length,addedExactSplits:addedSplits,existingExactSplits:existingSplits,otherSplitChanges:otherSplits,unrepairedSplits,cleanPairsChecked,cleanPairChanges};
+  combinedNewSpoiled,combinedOtherChanged,derivedSplits:splits.length,addedExactSplits:addedSplits,existingExactSplits:existingSplits,otherSplitChanges:otherSplits,unrepairedSplits,cleanPairsChecked,cleanPairChanges,derivedMissingLetters:missing.length,addedExactMissing:addedMissing,existingExactMissing:existingMissing,otherMissingChanges:otherMissing,unrepairedMissing};
 console.log(JSON.stringify(report,null,2));
-if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0||addedRepeats<3000||otherRepeats!==0||unrepairedRepeats!==0||combinedNewSpoiled!==0||combinedOtherChanged!==0||addedSplits<3300||otherSplits!==0||unrepairedSplits!==0||cleanPairsChecked<95000||cleanPairChanges!==0)process.exit(1);
+if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0||addedRepeats<3000||otherRepeats!==0||unrepairedRepeats!==0||combinedNewSpoiled!==0||combinedOtherChanged!==0||addedSplits<3300||otherSplits!==0||unrepairedSplits!==0||cleanPairsChecked<95000||cleanPairChanges!==0||addedMissing<1750||otherMissing!==0||unrepairedMissing!==0)process.exit(1);

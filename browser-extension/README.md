@@ -110,3 +110,11 @@ word, for example `unde rstand` → `understand`. Both pieces are managed
 by the existing bounded-input proof and must be absent from the source
 corpus and curated vocabulary; known words, exceptions, technical input,
 punctuation and unverified scopes remain protected. No guessing long text.
+
+### 0.2.4 missing internal letters
+
+Smart adds exact, independently corpus-checked omissions, e.g.
+`docment` → `document` or `инфомация` → `информация`. Every possible
+one-letter deletion from the complete corpus must identify one target.
+First/last letter omissions, known source words, existing rules and
+split fragments are excluded. Word's native equal-length policy is unchanged.
