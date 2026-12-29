@@ -149,3 +149,15 @@ Repeated toolbar toggles reuse the same isolated extension world rather
 than rebuilding the engine. A new navigation starts from a fresh world.
 A stale isolated world from an extension update is stopped and requires a
 tab reload before reactivation; observers are never stacked.
+
+### 0.2.8 associated-label safeguards
+
+The selected field's explicit HTML labels and `aria-labelledby` references
+are checked as bounded descriptors, including a labelled editor/group
+ancestor. This protects generic fields marked with a separate label such
+as "Patient record", "Full name" or "Date of birth". A missing, excessive
+or complex reference is refused. No arbitrary page-text search, no reads
+of other controls' values, and no label text is retained. A sensitive
+relabel ends the session before the next edit; returning to an ordinary
+label does not rearm it automatically. These are explicit labels, not
+detection of confidential information in unlabeled ordinary text.

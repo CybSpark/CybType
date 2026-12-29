@@ -33,6 +33,68 @@
   // do not search page text, neighboring input values or existing documents.
   const personalDescriptor=/(?:patient|medical[\s_-]*(?:record|note)|clinical[\s_-]*(?:record|note)|user[\s_-]*name|login|account[\s_-]*number|e[\s_-]*mail|phone|mobile|address|iban|passport|birth[\s_-]*date|пациент|медицинск[а-яё]*[\s_-]*(?:карт|запис)|клиническ[а-яё]*[\s_-]*запис|логин|почт[а-яё]*|телефон|адрес|паспорт|дата[\s_-]*рожд)/iu;
   const personalIdentifier=/(?:^|[\s_:.\/-])(?:фио|инн|снилс|ssn|tin|dob)(?=$|[\s_:.\/-])/iu;
+  // Accessible labels can be the only indication that an otherwise generic
+  // textarea is a personal/medical field. Inspect only the field's explicitly
+  // associated label or aria-labelledby descriptor. Do not query arbitrary
+  // page text, use innerText/textContent, follow further references, or read
+  // another control's value. Unknown structure, large or unresolved labels
+  // are refused, not treated as ordinary prose.
+  const labelPersonal=/(?:full[\s_-]*name|first[\s_-]*name|last[\s_-]*name|given[\s_-]*name|family[\s_-]*name|surname|date[\s_-]*of[\s_-]*birth|personal[\s_-]*data|health[\s_-]*record|diagnosis|(?:^|[^\p{L}\p{N}])ф[.\s]*и[.\s]*о[.]?(?=$|[^\p{L}\p{N}])|фамили[яию]|отчеств|персональн[а-яё]*[\s_-]*данн|диагноз)/iu;
+  const unsafeDescriptor=value=>value.length>512||sensitive.test(value)||personalDescriptor.test(value)||personalIdentifier.test(value)||labelPersonal.test(value);
+  const inlineLabelTags=new Set(['SPAN','B','STRONG','I','EM','SMALL','ABBR','SUP','SUB','BR']);
+  const rootLabelTags=new Set(['LABEL','LEGEND','SPAN','DIV','P','H1','H2','H3','H4','H5','H6','STRONG','B','EM','SMALL']);
+  function ordinaryLabel(root,selected){
+    if(!(root instanceof HTMLElement)||root===selected||!rootLabelTags.has(root.tagName)||
+       (root.contains(selected)&&root.tagName!=='LABEL'))return false;
+    let budget=64,descriptor='';
+    const stack=[root];
+    while(stack.length){
+      if(--budget<0)return false;
+      const node=stack.pop();
+      if(node===selected)continue; // a wrapping <label> may contain the selected control
+      if(node.nodeType===Node.COMMENT_NODE)continue;
+      if(node.nodeType===Node.TEXT_NODE){
+        if(node.length+descriptor.length>512)return false;
+        descriptor+=node.data;
+        continue;
+      }
+      if(!(node instanceof HTMLElement)||node.isContentEditable||node.hasAttribute('contenteditable')||
+         node.hasAttribute('aria-labelledby')||node.hasAttribute('data-sensitive')||
+         (node!==root&&!inlineLabelTags.has(node.tagName)))return false;
+      for(const attr of ['id','name','aria-label','title'])
+        if(unsafeDescriptor(node.getAttribute(attr)||''))return false;
+      if(node.tagName==='BR')descriptor+=' ';
+      if(node.childNodes.length>budget||descriptor.length>512)return false;
+      for(let i=node.childNodes.length-1;i>=0;i--)stack.push(node.childNodes[i]);
+    }
+    const normalized=descriptor.replace(/\s+/gu,' ').trim();
+    return !!(normalized||root.getAttribute('aria-label')?.trim())&&!unsafeDescriptor(normalized);
+  }
+  function ordinaryAccessibleLabels(el){
+    try{
+      // The DOM labels collection resolves both for= and wrapping labels.
+      if(el instanceof HTMLInputElement||el instanceof HTMLTextAreaElement){
+        const labels=el.labels;
+        if(!labels||labels.length>8)return false;
+        for(const label of labels)if(!ordinaryLabel(label,el))return false;
+      }
+      // A labelled group/editor ancestor can also carry a sensitive descriptor.
+      // Bound the walk and the aggregate number of explicit references.
+      let depth=0,refs=0;
+      for(let node=el;node&&node!==document.body;node=node.parentElement){
+        if(++depth>48)return false;
+        if(!node.hasAttribute('aria-labelledby'))continue;
+        const value=node.getAttribute('aria-labelledby');
+        if(!value||value.length>512)return false;
+        const ids=value.trim().split(/\s+/u);
+        if(!ids[0]||(refs+=ids.length)>8)return false;
+        for(const id of ids){
+          if(unsafeDescriptor(id)||!ordinaryLabel(document.getElementById(id),el))return false;
+        }
+      }
+      return true;
+    }catch{return false;}
+  }
   function sensitiveForm(form){
     if(!form)return false;
     if(!(form instanceof HTMLFormElement))return true;
@@ -129,10 +191,10 @@
       if(sensitiveAutocomplete(ancestor.getAttribute('autocomplete')||''))return false;
       for(const attr of ['id','name','autocomplete','aria-label','placeholder','title']){
         const descriptor=ancestor.getAttribute(attr)||'';
-        if(sensitive.test(descriptor)||personalDescriptor.test(descriptor)||personalIdentifier.test(descriptor))return false;
+        if(unsafeDescriptor(descriptor))return false;
       }
     }
-    if(sensitiveForm(el.form||el.closest('form')))return false;
+    if(!ordinaryAccessibleLabels(el)||sensitiveForm(el.form||el.closest('form')))return false;
     return true;
   }
   function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(hostType(s.el)===s.adapter&&richBlock(s.el,s.block)));}

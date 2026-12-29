@@ -43,6 +43,19 @@ HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</ti
 <textarea id=fieldL name=patient_note></textarea>
 <div contenteditable=plaintext-only id=fieldM aria-label="Clinical record" style="min-height:40px"></div>
 <form><input autocomplete="email"><textarea id=fieldN></textarea></form>
+<label for=fieldO>Patient record</label><textarea id=fieldO></textarea>
+<label><span>&#1057;&#1053;&#1048;&#1051;&#1057;</span><textarea id=fieldP></textarea></label>
+<span id=captionQ>Full name</span><textarea id=fieldQ aria-labelledby=captionQ></textarea>
+<span id=captionR>Diagnosis</span><div contenteditable=plaintext-only id=fieldR aria-labelledby=captionR style="min-height:40px"></div>
+<span id=captionS>Ordinary prose</span><textarea id=fieldS aria-labelledby=captionS></textarea>
+<label for=fieldT><strong>Message</strong> body</label><textarea id=fieldT></textarea>
+<label for=fieldU>Ordinary text</label><textarea id=fieldU></textarea>
+<textarea id=fieldV aria-labelledby=missingCaption></textarea>
+<span id=captionW>Comment<textarea id=otherLabelControl>Neighbor text</textarea></span><textarea id=fieldW aria-labelledby=captionW></textarea>
+<span id=captionX>Medical record</span><div aria-labelledby=captionX><textarea id=fieldX></textarea></div>
+<label>Ordinary message <textarea id=fieldY></textarea></label>
+<label for=fieldZ aria-label="Private token">Comment</label><textarea id=fieldZ></textarea>
+<label for=fieldAA><span>First</span> <em>name</em></label><input id=fieldAA type=text>
 <div contenteditable=true id=rich><b>Sample</b></div>
 <div contenteditable=plaintext-only id=plain style='min-height:40px;border:1px solid'></div>
 <div data-sensitive><div contenteditable=plaintext-only id=privatePlain style='min-height:40px'></div></div>
@@ -359,6 +372,36 @@ def main():
                     page.locator("#main").evaluate("(e)=>e.setAttribute('aria-label','Ordinary prose')")
                     prime();type_text("ghbdtn ");expect_value("#main","Привет ");off()
                     print("SENSITIVE DESCRIPTORS: explicit personal/medical/autofill, multiline numeric, dynamic refusal; ordinary prose still works.")
+                    # Associated labels are independent descriptors, even when
+                    # the selected field's own attributes are ordinary. No
+                    # neighboring field's text may participate in correction.
+                    for selector in ("#fieldO","#fieldP","#fieldQ","#fieldV","#fieldW","#fieldX","#fieldZ","#fieldAA"):
+                        page.locator(selector).click();action("!")
+                        type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
+                    expect_value("#otherLabelControl","Neighbor text")
+                    page.locator("#fieldR").click();action("!")
+                    type_text("ghbdtn ");expect(page.locator("#fieldR")).to_have_text("ghbdtn")
+                    for selector in ("#fieldS","#fieldT","#fieldU","#fieldY"):
+                        prime(selector);type_text("ghbdtn ");expect_value(selector,"Привет ");off()
+                    # Relabel an armed field before the boundary: the previously
+                    # typed range and continuation remain literal after disarm.
+                    prime("#fieldS");type_text("ghbdtn")
+                    page.locator("#captionS").evaluate("(e)=>e.textContent='Patient record'")
+                    type_text(" ");expect_value("#fieldS","ghbdtn ")
+                    page.locator("#captionS").evaluate("(e)=>e.textContent='Ordinary prose'")
+                    type_text("ghbdtn ");expect_value("#fieldS","ghbdtn ghbdtn ")
+                    prime("#fieldS");type_text("ghbdtn ");expect_value("#fieldS","Привет ");off()
+                    prime("#fieldU");type_text("ghbdtn")
+                    page.locator("label[for=fieldU]").evaluate("(e)=>e.textContent='Date of birth'")
+                    type_text(" ");expect_value("#fieldU","ghbdtn ")
+                    page.locator("label[for=fieldU]").evaluate("(e)=>e.textContent='Ordinary text'")
+                    prime("#fieldU");type_text("ghbdtn ");expect_value("#fieldU","Привет ");off()
+                    # Bound both label text length and unresolved references.
+                    page.locator("#captionS").evaluate("(e)=>e.textContent='a'.repeat(513)")
+                    page.locator("#fieldS").fill("");page.locator("#fieldS").click();action("!")
+                    type_text("ghbdtn ");expect_value("#fieldS","ghbdtn ")
+                    page.locator("#captionS").evaluate("(e)=>e.textContent='Ordinary prose'")
+                    print("LABEL GUARDS: explicit label and aria-labelledby, nested/wrapping labels, unknown/complex refs, relabel disarm, ordinary rearm; no neighboring values changed.")
                     # Explicit plaintext-only editing host; preserve its text-node identity.
                     plain=page.locator("#plain")
                     def plain_value(value):
