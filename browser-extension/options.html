@@ -33,6 +33,16 @@
         <textarea id="shortcuts" rows="4" maxlength="15000" spellcheck="false" autocomplete="off" placeholder="спс | Спасибо большое"></textarea>
         <small>До 128 правил: сокращение | одно или два слова. Не вводите секретные данные. Только в выбранных многострочных полях.</small>
       </section>
+      <section>
+        <h2>Перенос настроек</h2>
+        <p>Локальный JSON содержит только режим, ваши слова, исключения и сокращения. Не храните в нём секреты.</p>
+        <div class="actions backup-actions"><button type="button" id="export">Экспорт черновика</button></div>
+        <label for="import-file">Импорт JSON (до 128 КиБ)</label>
+        <input type="file" id="import-file" accept=".json,application/json">
+        <small>Проверка файла не меняет настройки. Затем можно заменить черновик и отдельно сохранить его.</small>
+        <div class="actions backup-actions"><button type="button" id="import-apply" disabled>Заменить черновик</button></div>
+        <p id="backup-status" role="status" aria-live="polite"></p>
+      </section>
       <div class="actions"><button type="submit" id="save">Сохранить</button><button type="button" id="reset">Сбросить</button></div>
       <p id="status" role="status" aria-live="polite"></p>
     </form>

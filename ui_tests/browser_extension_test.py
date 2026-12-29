@@ -247,6 +247,56 @@ def main():
                     opt.locator("#save").click()
                     expect(opt.locator("#status")).to_have_text("Сохранено.")
                     expect(opt.locator("#exceptions")).to_have_value("ghbdtn\nпревет")
+                    # Explicit local backup: actual browser download, staged
+                    # import, separate draft replacement and separate Save.
+                    initial=worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")
+                    with opt.expect_download() as downloaded:
+                        opt.locator("#export").click()
+                    export=downloaded.value
+                    assert export.suggested_filename=="CybType-settings.json"
+                    exported=Path(export.path()).read_bytes()
+                    backup=json.loads(exported)
+                    assert set(backup)=={"format","version","preferences"} and backup["preferences"]==initial
+                    assert backup["format"]=="CybType-browser-preferences" and backup["version"]==1
+                    alt={"format":backup["format"],"version":1,"preferences":{"mode":"off","exceptions":["synthetic"],"words":["пример"],"shortcuts":[["пример","Тестовый пример"]]}}
+                    def import_bytes(data):
+                        opt.locator("#import-file").set_input_files({"name":"synthetic.json","mimeType":"application/json","buffer":data})
+                    import_bytes(json.dumps(alt,ensure_ascii=False).encode("utf-8"))
+                    expect(opt.locator("#import-apply")).to_be_enabled()
+                    expect(opt.locator("#mode")).to_have_value("lite")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
+                    opt.locator("#import-apply").click();expect(opt.locator("#mode")).to_have_value("off")
+                    expect(opt.locator("#shortcuts")).to_have_value("пример | Тестовый пример")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
+                    for raw,message in [(b"{bad","Некорректный"),(b"x"*(128*1024+1),"превышает"),(b"\xff","Не удалось"),(json.dumps({**alt,"history":[]}).encode(),"Некорректный")]:
+                        import_bytes(raw)
+                        expect(opt.locator("#backup-status")).to_contain_text(message)
+                        expect(opt.locator("#import-apply")).to_be_disabled()
+                        expect(opt.locator("#mode")).to_have_value("off")
+                        expect(opt.locator("#shortcuts")).to_have_value("пример | Тестовый пример")
+                        assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
+                    opt.locator("#save").click();expect(opt.locator("#status")).to_have_text("Сохранено.")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==alt["preferences"]
+                    import_bytes(exported);expect(opt.locator("#import-apply")).to_be_enabled()
+                    opt.locator("#import-apply").click();opt.locator("#save").click()
+                    expect(opt.locator("#status")).to_have_text("Сохранено.")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
+                    # Detect another options tab updating stored preferences
+                    # after a draft was opened. Never overwrite detected changes.
+                    other_opt=options_page()
+                    other_opt.locator("#mode").select_option("off");other_opt.locator("#save").click()
+                    expect(other_opt.locator("#status")).to_have_text("Сохранено.")
+                    opt.bring_to_front();opt.locator("#mode").select_option("smart");opt.locator("#save").click()
+                    expect(opt.locator("#status")).to_contain_text("Настройки были изменены")
+                    expect(opt.locator("#mode")).to_have_value("smart")
+                    opt.locator("#reset").click();expect(opt.locator("#status")).to_contain_text("Настройки были изменены")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences.mode}")=="off"
+                    other_opt.bring_to_front();other_opt.locator("#mode").select_option("lite");other_opt.locator("#save").click()
+                    expect(other_opt.locator("#status")).to_have_text("Сохранено.")
+                    other_opt.close();opt.bring_to_front()
+                    opt.locator("#mode").select_option("lite")
+                    assert worker.evaluate("async ()=>{const {preferences}=await chrome.storage.local.get('preferences');return preferences}")==initial
+                    print("PREFERENCES BACKUP: actual local download, strict/sized UTF-8 import, staged draft then Save, invalid files leave saved and draft unchanged, restore exact original settings.")
                     opt.locator("#exceptions").fill("aб")
                     opt.locator("#save").click()
                     expect(opt.locator("#status")).to_contain_text("Допустимы")

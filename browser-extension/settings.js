@@ -44,5 +44,24 @@
     }
     return normalize({mode:'smart',exceptions:[],words:[],shortcuts:pairs})?.shortcuts??null;
   }
-  globalThis.CybTypePreferences=Object.freeze({normalize,parseLines,parseShortcuts});
+  const BACKUP_MAX_BYTES=128*1024;
+  const BACKUP_FORMAT='CybType-browser-preferences';
+  const exactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+    Object.keys(value).length===keys.length&&keys.every(k=>Object.hasOwn(value,k));
+  function encodeBackup(value){
+    const prefs=normalize(value);
+    if(value===undefined||!prefs)return null;
+    const text=JSON.stringify({format:BACKUP_FORMAT,version:1,preferences:prefs},null,2)+'\n';
+    return new TextEncoder().encode(text).length<=BACKUP_MAX_BYTES?text:null;
+  }
+  function parseBackup(text){
+    if(typeof text!=='string'||text.length>BACKUP_MAX_BYTES||new TextEncoder().encode(text).length>BACKUP_MAX_BYTES)return null;
+    try{
+      const data=JSON.parse(text);
+      if(!exactKeys(data,['format','version','preferences'])||data.format!==BACKUP_FORMAT||data.version!==1||
+         !exactKeys(data.preferences,['mode','exceptions','words','shortcuts']))return null;
+      return normalize(data.preferences);
+    }catch{return null;}
+  }
+  globalThis.CybTypePreferences=Object.freeze({normalize,parseLines,parseShortcuts,encodeBackup,parseBackup,BACKUP_MAX_BYTES});
 })();

@@ -205,3 +205,20 @@ The pinned React 18.3.1 controlled textarea/input fixture verifies model
 parity, forced re-render, exact F8, external model-update refusal, sentence
 capitals, blur and sensitive relabel in hosted Chromium. This is not a test
 of the actual ChatGPT site or Desktop app.
+
+### 0.2.13 local preference transfer
+
+Export the visible validated draft to a local versioned JSON file. It contains
+only mode, explicit words, exceptions and abbreviations. No browsing or typing
+history, timestamps, account ID, telemetry or network access. Import checks
+UTF-8, strict schema and 128 KiB limit; an accepted file is staged and only
+replaces the draft after clicking the separate button. Save is another
+explicit action. Invalid files do not change the draft or saved preferences.
+Use this before moving or reinstalling the unpacked extension; do not put
+secrets into your dictionary or share backups indiscriminately. No new
+extension permissions.
+
+Before Save or Reset, the options page rechecks the exact stored preferences
+against the opened/saved snapshot and refuses detected changes by another
+options tab. This is a conservative conflict guard, not an atomic storage
+compare-and-swap. Export a draft before reopening if needed.

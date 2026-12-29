@@ -26,3 +26,33 @@ test('browser abbreviations are explicit bounded plain phrases, no code or ambig
  assert.equal(parseShortcuts('constructor | data'),null);
  assert.equal(parseShortcuts('x | '+ 'x'.repeat(80)),null);
 });
+test('versioned backup includes only explicit normalized preferences and round trips',()=>{
+ const {encodeBackup,parseBackup,BACKUP_MAX_BYTES}=globalThis.CybTypePreferences;
+ const p={mode:'lite',exceptions:['GHBDTN'],words:['СЛОВО'],shortcuts:[['СПС','Спасибо большое']]};
+ const text=encodeBackup({...p,history:'not exported'});
+ const decoded=JSON.parse(text);
+ assert.deepEqual(Object.keys(decoded),['format','version','preferences']);
+ assert.deepEqual(Object.keys(decoded.preferences),['mode','exceptions','words','shortcuts']);
+ assert.deepEqual(parseBackup(text),normalize(p));
+ assert.equal(encodeBackup(null),null);
+ assert.equal(encodeBackup(undefined),null);
+ assert.equal(parseBackup('x'.repeat(BACKUP_MAX_BYTES+1)),null);
+ const max={mode:'off',exceptions:Array(512).fill('а'.repeat(40)).map((w,i)=>w.slice(0,30)+i.toString(2).replaceAll('0','а').replaceAll('1','б')),
+   words:Array(512).fill('в'.repeat(40)).map((w,i)=>w.slice(0,30)+i.toString(2).replaceAll('0','а').replaceAll('1','б')),
+   shortcuts:Array(128).fill('г').map((w,i)=>[w+i.toString(2).replaceAll('0','а').replaceAll('1','б'),'а'.repeat(39)+' '+'б'.repeat(39)])};
+ assert.deepEqual(parseBackup(encodeBackup(max)),normalize(max));
+});
+test('backup import rejects unknown versions, attributes and invalid rules without coercion',()=>{
+ const {encodeBackup,parseBackup}=globalThis.CybTypePreferences;
+ const good=JSON.parse(encodeBackup({mode:'off',exceptions:[],words:[],shortcuts:[]}));
+ for(const bad of [{...good,version:2},{...good,format:'other'},{...good,history:[]},
+    {...good,preferences:{...good.preferences,history:[]}},
+    {...good,preferences:{...good.preferences,mode:'unknown'}},
+    {...good,preferences:{...good.preferences,shortcuts:[['x','<script>']]}},
+    {...good,preferences:{...good.preferences,words:Array(513).fill('a')}},
+    {...good,preferences:{mode:'smart',words:[],exceptions:[]}},
+    null,[],{},JSON.parse('{"__proto__":{},"version":1,"format":"CybType-browser-preferences","preferences":{}}')]){
+   assert.equal(parseBackup(JSON.stringify(bad)),null);
+ }
+ assert.equal(parseBackup('{oops'),null);
+});
