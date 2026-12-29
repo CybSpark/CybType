@@ -683,7 +683,10 @@ def main():
                         # React-controlled fields must preserve the application's
                         # state, not just the transient native DOM value.
                         page.goto(url+"react")
-                        page.wait_for_function("window.reactModel && React.version==='18.3.1' && ReactDOM.version==='18.3.1'")
+                        # Official npm 18.3.1 ReactDOM UMD reports the exact prerelease
+                        # build suffix internally despite the published package version.
+                        page.wait_for_function("window.reactModel && document.querySelector('#reactMessage')")
+                        assert page.evaluate("[React.version,ReactDOM.version]")==["18.3.1","18.3.1-next-f1338f8080-20240426"]
                         def model_value(key,value):
                             page.wait_for_function("([key,value])=>reactModel[key]===value",arg=[key,value])
                         def reset_react():
