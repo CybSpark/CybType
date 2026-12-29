@@ -13,10 +13,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
-            name: CybType-Portable-Linux
-          - os: macos-latest
-            name: CybType-Portable-macOS
+          # PyInstaller Linux packages use host libc. Build against the
+          # oldest currently supported hosted runner, not ubuntu-latest.
+          - os: ubuntu-22.04
+            name: CybType-Portable-Linux-x64
+            arch: x86_64
+          - os: ubuntu-22.04-arm
+            name: CybType-Portable-Linux-arm64
+            arch: aarch64
+          - os: macos-15
+            name: CybType-Portable-macOS-arm64
+            arch: arm64
+          - os: macos-15-intel
+            name: CybType-Portable-macOS-x64
+            arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 18
     steps:
@@ -29,6 +39,7 @@ jobs:
       - name: Record actual platform and verify dependency-free Rust core
         run: |
           uname -srm
+          test "$(uname -m)" = "${{ matrix.arch }}"
           rustc --version
           cargo --version
           cargo test --locked --manifest-path rust-core/Cargo.toml
