@@ -1,0 +1,58 @@
+name: Windows TSF synthetic WebView2 acceptance
+on:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'windows/webview2_acceptance.cpp'
+      - 'windows/build-webview2-test.cmd'
+      - 'windows/settings.hpp'
+      - 'ui_tests/fetch_webview2_fixture.py'
+      - '.github/workflows/windows-tsf-webview2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  webview2:
+    runs-on: windows-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - run: python ui_tests/fetch_webview2_fixture.py "$env:RUNNER_TEMP/webview2-sdk"
+        shell: pwsh
+      - run: windows\build.cmd diagnostics
+        shell: cmd
+      - run: windows\build-webview2-test.cmd "%RUNNER_TEMP%\webview2-sdk"
+        shell: cmd
+      - name: Test only a fresh synthetic WebView2 host (not ChatGPT Desktop)
+        shell: pwsh
+        run: |
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Disposable hosted runner required' }
+          $dll = (Resolve-Path windows/dist/CybTypeTsf.dll).Path
+          $reg = Join-Path $env:SystemRoot 'System32\regsvr32.exe'
+          $r = Start-Process -FilePath $reg -ArgumentList @('/s', ('"' + $dll + '"')) -PassThru -Wait
+          if ($r.ExitCode -ne 0) { throw "WebView2 test registration failed: $($r.ExitCode)" }
+          $fixture = Join-Path $env:RUNNER_TEMP ("CybType_WebView2_CI_" + [Guid]::NewGuid().ToString("N"))
+          [void](New-Item -ItemType Directory -Path $fixture -ErrorAction Stop)
+          try {
+            & windows/dist/webview2_acceptance.exe $fixture 2>&1 | Tee-Object -FilePath webview2-acceptance.txt
+            $code = $LASTEXITCODE
+            if ($code -eq 77) { Write-Warning 'Synthetic fixture unavailable. Not an acceptance pass.' }
+            elseif ($code -ne 0) { throw "WebView2 actual fixture failed: $code" }
+            elseif (!(Select-String -Quiet -SimpleMatch 'SYNTHETIC_WEBVIEW2_TEST_COMPLETE' webview2-acceptance.txt)) { throw 'Missing actual acceptance marker.' }
+          } finally {
+            $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
+            if ($u.ExitCode -ne 0) { throw "WebView2 test cleanup failed: $($u.ExitCode)" }
+            # Only the just-created fixture directory; never a system profile.
+            Remove-Item -LiteralPath $fixture -Recurse -Force -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CybType-Synthetic-WebView2-Acceptance
+          path: webview2-acceptance.txt
+          if-no-files-found: warn

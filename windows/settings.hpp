@@ -51,7 +51,7 @@ inline bool owner_path_allowed(const std::wstring& image,DWORD pid){
 #ifdef CYBTYPE_TEST_DIAGNOSTICS
  // Diagnostic binaries are not shipped. Hosted test harnesses may exercise
  // the isolated external Notepad/browser and renamed generic probe fixture.
- if(same(dir+L"\\notepad_acceptance.exe")||same(dir+L"\\browser_acceptance_host.exe")||
+ if(same(dir+L"\\notepad_acceptance.exe")||same(dir+L"\\browser_acceptance_host.exe")||same(dir+L"\\webview2_acceptance.exe")||
     (pid==GetCurrentProcessId()&&(same(dir+L"\\CybTypeGenericProbe.exe")||same(dir+L"\\notepad.exe"))))return true;
 #endif
  return false;
