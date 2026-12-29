@@ -30,21 +30,21 @@ hook, clipboard monitor or background text collection to bridge this gap.
 
 ## Exact downloadable preview (30 December 2026)
 
-Runtime source [73893e5](https://github.com/CybSpark/CybType/tree/73893e59b7862106303858bfe5bcd5829ec5adbf).
+Runtime source [65cb93c](https://github.com/CybSpark/CybType/tree/65cb93cd6381c783803365186d98cf86080d80ce).
 See the [preview release notes](../release-notes/2026-12-30-preview.md) for all
 changes, exact downloads and checksums. The current native and standard
 packages are distinct paths, not a single universal keyboard.
 
-- [Windows synthetic UI](https://github.com/CybSpark/CybType/actions/runs/52636961287),
-  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52636961323)
-  and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52636961365):
+- [Windows synthetic UI](https://github.com/CybSpark/CybType/actions/runs/52637972434),
+  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52637972414)
+  and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52637972525):
   actual classic Notepad/RichEdit and guarded scope/undo; standard RU/EN
   preserved throughout install, upgrade and removal, no forced restart.
   Word was absent from the hosted runner, and real ChatGPT Desktop was not tested.
-- [Browser 0.2.15](https://github.com/CybSpark/CybType/actions/runs/52636961380):
+- [Browser 0.2.15](https://github.com/CybSpark/CybType/actions/runs/52637972421):
   actual local Chromium plain and rich-editor fixtures, model parity, protected
   relabel/technical pass-through and reversible preference transfer.
-- [Cross-runtime lexical audit](https://github.com/CybSpark/CybType/actions/runs/52636961385):
+- [Cross-runtime lexical audit](https://github.com/CybSpark/CybType/actions/runs/52637972377):
   147,829 exact bounded decisions agree; 382,808 source-word/pair cases
   unchanged in both engines. This is engine evidence, not app latency.
 - [Exact independent Rust and UI regression](https://github.com/CybSpark/CybType/actions/runs/52620199415)

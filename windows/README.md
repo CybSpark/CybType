@@ -116,7 +116,7 @@ two ordinary RichEdit controls during unfinished input, then checks the
 first word and isolated undo in the second.
 
 A separate x86 build and smoke/conditional actual input test are described in
-[README-x86.md](README-x86.md). The [exact dual-architecture preview installer](https://github.com/CybSpark/CybType/actions/runs/52636961365)
+[README-x86.md](README-x86.md). The [exact dual-architecture preview installer](https://github.com/CybSpark/CybType/actions/runs/52637972525)
 verified registration, staged update while old x64/x86 DLLs were locked,
 ordinary keyboard preservation and uninstall on a disposable hosted x64
 Windows runner. That does not establish a native 32-bit Windows OS installer.
