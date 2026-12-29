@@ -62,10 +62,10 @@ Earlier hosted Windows tests verified composition and F8 in isolated RichEdit an
 The native Windows preview now uses the local personal-rule file and displays explicit Tab completions in Smart mode. See [personal rules](windows/README.md#personal-rules-and-tab-preview). The native panel also has a separately opt-in, session-only correction event journal with category counters and a bounded history; it records no typed text. An optional native preview can switch the real Windows input language on Enter after a single-word layout repair, preserving F8 before commit; two short solo presses of the same Shift can request the same guarded undo. A separate Space preview permits a transition in ordinary RichEdit fields and attempts it in other explicit ordinary TSF stores with opt-in system mode when fresh scope and exact committed range are verified; classic Notepad retains composition/F8 before Enter but not instant Space switching.
 
 **Microsoft Word candidate:** the optional desktop Word preview is deliberately
-off until explicitly enabled. The exact combined preview `131e775` passed
-6/6 short-pause paragraph-entry corrections and Word Undo in Word x86; an
-ordinary-word transition still missed some words, and other versions are
-unverified. This is not general Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).
+off until explicitly enabled. The exact preview `52ce3d0` passed 6/6 short-pause
+paragraph-entry corrections, 4/4 ordinary-word transitions, 20/20 consecutive
+words at an additional 65 ms key-call delay, Ctrl+Z and content-control
+refusal in Word x86. Unpaced stress was 17/20; other versions are unverified. This is not general Word compatibility; see [Word manual acceptance](windows/WORD-ACCEPTANCE.md).
 
 **System-wide candidate:** a separately opt-in TSF mode permits explicitly
 ordinary text contexts in previously unlisted applications, with exact

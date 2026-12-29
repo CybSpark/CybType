@@ -600,3 +600,51 @@ no zero is counted, no additional text is read, and the complete native
 transaction and lexical boundary guard remain unchanged. Unit tests cover
 neutral, delayed, unverified, superseded and rejected paths. Actual Word
 acceptance of this candidate remains pending; no installation is requested.
+
+
+## Actual Word x86 neutral-boundary acceptance — 2026-12-29
+
+Exact runtime source `52ce3d05d890ea8a42eed36138e41d768cd1f7c5`,
+installer `52460215628-1-1` (EXE SHA256
+`b3cc74864858e3bdfc6f571e11a1667941510f17b910ce6332b9fdc0debf028e`).
+Tests 52460215640, Windows dual-architecture 52460215628, actual classic
+Notepad/TSF 52460215720 and actual Chrome/Edge pass-through 52460215629
+completed successfully. Hosted Word was absent; the following is a
+separate real Word 16.0.5569.1000 x86 / Windows 10 trial on an authorized
+test PC, with the actual RU/EN CybType profiles and session diagnostics.
+
+| Synthetic scenario | Corrected / expected |
+| --- | ---: |
+| Cold profile selection and 1.8 s pause, both directions | 2/2 |
+| First wrong-layout word after an ordinary Test/Тест, 140 ms additional key delay | 2/2 |
+| Same transition with additional one-second pause | 2/2 |
+| First wrong-layout word 350 ms after Enter, three each direction | 6/6 |
+| Ten successive wrong-layout words each direction after neutral warm-up, extra 65 ms between key calls | 20/20 |
+| Same consecutive series with no extra programmed key delay | 17/20 (8/10 EN→RU, 9/10 RU→EN) |
+
+The two speed bands include tool input overhead and are not calibrated
+keystroke latency or maximum words-per-minute benchmarks. Ctrl+Z restored
+the final converted word in the stress trial. The actual diagnostic showed
+a newer key superseding a pending position retry and refusing the word;
+no attempt was made to recover past text or bypass the lexical guard.
+The first neutral-word transition at measured ordinary speed is fixed
+on this build. The fastest unpaced stress trial still misses input; the
+fail-closed behavior is intentional when exact fresh evidence is absent.
+
+A separately verified synthetic DOCX containing a content control
+preserved the raw layout in three wrong-layout words outside the control
+and one inside (4/4), with positive service activity and NativeOM policy
+rejection; the control's original KEEP and surrounding sentinel remained.
+Both original DOCX SHA256 values were checked before and after the
+trial; the files were closed without saving. The helper, diagnostics and
+Word mode were turned off again. The update required no Windows restart.
+No real document was opened. PAGE was tested on the preceding runtime;
+this run does not claim that every negative scenario was retested.
+
+This is a meaningful ordinary-document layout-repair milestone, not
+general Word or system-wide compatibility. Word x64, other Office
+versions, arbitrary applications, full protected/formatting coverage,
+automatic language-profile change in Word, grammar/punctuation in Word
+and high-load input remain unverified or unsupported. Retain the opt-in
+preview and conservative refusal; avoid repeated installations simply to
+chase the unpaced stress case.
