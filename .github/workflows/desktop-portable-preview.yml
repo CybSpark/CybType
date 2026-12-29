@@ -1,0 +1,70 @@
+name: Desktop portable editor preview
+on:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - '.github/workflows/desktop-portable-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            name: CybType-Portable-Linux
+          - os: macos-latest
+            name: CybType-Portable-macOS
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - name: Record actual platform and verify dependency-free Rust core
+        run: |
+          uname -srm
+          rustc --version
+          cargo --version
+          cargo test --locked --manifest-path rust-core/Cargo.toml
+      - name: Verify standalone HTML is deterministic
+        run: python build_offline.py && git diff --exit-code -- CybType.html
+      - name: Build unsigned portable editor (no native system typing)
+        run: |
+          python -m pip install "pyinstaller==6.22.3"
+          python -m PyInstaller --clean --noconfirm --onefile --console --name "${{ matrix.name }}" --add-data "web:web" cybtype.py
+          python build_manifest.py "dist/${{ matrix.name }}"
+      - name: Package exact source and preserve executable mode
+        run: |
+          name="${{ matrix.name }}"
+          mkdir -p "package/$name"
+          cp -p "dist/$name" "dist/SHA256SUMS.txt" "dist/BUILD.txt" "dist/LICENSE" "package/$name/"
+          cp -R "dist/third-party-licenses" "package/$name/"
+          git rev-parse HEAD > "package/$name/SOURCE-COMMIT.txt"
+          git diff --exit-code
+          tar -czf "$name.tar.gz" -C package "$name"
+          python -c "import hashlib, pathlib; p=pathlib.Path('$name.tar.gz'); print(hashlib.sha256(p.read_bytes()).hexdigest()+'  '+p.name)" > "$name.tar.gz.sha256"
+      - name: Smoke test extracted actual executable and notices
+        run: |
+          name="${{ matrix.name }}"
+          folder="$(mktemp -d)"
+          trap 'rm -rf -- "$folder"' EXIT
+          tar -xzf "$name.tar.gz" -C "$folder"
+          test -x "$folder/$name/$name"
+          test "$(cat "$folder/$name/SOURCE-COMMIT.txt")" = "$GITHUB_SHA"
+          test -f "$folder/$name/third-party-licenses/frequency-data/CC-BY-SA-4.0.txt"
+          (cd "$folder/$name" && shasum -a 256 -c SHA256SUMS.txt)
+          python ui_tests/frozen_smoke.py "$folder/$name/$name"
+          echo "PORTABLE_EDITOR_EXTRACTED_SMOKE_PASS (not native system input)"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ${{ matrix.name }}-Preview
+          path: |
+            ${{ matrix.name }}.tar.gz
+            ${{ matrix.name }}.tar.gz.sha256
+          if-no-files-found: error
