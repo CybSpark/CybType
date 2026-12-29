@@ -30,20 +30,23 @@ hook, clipboard monitor or background text collection to bridge this gap.
 
 ## Exact downloadable preview (30 December 2026)
 
-Runtime source [de1cb5f](https://github.com/CybSpark/CybType/tree/de1cb5f705c4d73e71c19e721f9b365be8291eef).
+Runtime source [73893e5](https://github.com/CybSpark/CybType/tree/73893e59b7862106303858bfe5bcd5829ec5adbf).
 See the [preview release notes](../release-notes/2026-12-30-preview.md) for all
 changes, exact downloads and checksums. The current native and standard
 packages are distinct paths, not a single universal keyboard.
 
-- [Windows synthetic UI](https://github.com/CybSpark/CybType/actions/runs/52620199494),
-  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52620199503)
-  and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52620199567):
+- [Windows synthetic UI](https://github.com/CybSpark/CybType/actions/runs/52636961287),
+  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52636961323)
+  and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52636961365):
   actual classic Notepad/RichEdit and guarded scope/undo; standard RU/EN
   preserved throughout install, upgrade and removal, no forced restart.
   Word was absent from the hosted runner, and real ChatGPT Desktop was not tested.
-- [Browser 0.2.14](https://github.com/CybSpark/CybType/actions/runs/52620199511):
+- [Browser 0.2.15](https://github.com/CybSpark/CybType/actions/runs/52636961380):
   actual local Chromium plain and rich-editor fixtures, model parity, protected
   relabel/technical pass-through and reversible preference transfer.
+- [Cross-runtime lexical audit](https://github.com/CybSpark/CybType/actions/runs/52636961385):
+  147,829 exact bounded decisions agree; 382,808 source-word/pair cases
+  unchanged in both engines. This is engine evidence, not app latency.
 - [Exact independent Rust and UI regression](https://github.com/CybSpark/CybType/actions/runs/52620199415)
   and [additional bounded FFI audit](https://github.com/CybSpark/CybType/actions/runs/52621388022):
   synthetic engine evidence, not end-to-end app compatibility.
