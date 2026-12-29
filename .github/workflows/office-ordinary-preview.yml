@@ -1,0 +1,21 @@
+name: Office ordinary-layout trial
+on:
+  push:
+    paths:
+      - 'office-preview/**'
+      - '.github/workflows/office-ordinary-preview.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fake-adapter:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & ./office-preview/Test-OfficeRules.ps1
+          & ./office-preview/OfficeTrial.ps1

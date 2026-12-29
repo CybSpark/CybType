@@ -74,6 +74,10 @@ executable exclusions and no global keyboard hooks. Generic unknown/default/priv
 See [native limits](windows/README.md#system-wide-developer-preview) and
 [separate x86 preview](windows/README-x86.md).
 
+## Standard keyboard layout research
+
+The [Office AutoCorrect trial](office-preview/README.md) is a separate, opt-in proof of concept for ordinary RU/EN profiles without CybType keyboard registration. It uses a tiny curated pack in an isolated Office profile; real Office acceptance is pending. It is not a replacement for the TSF service, does not switch input language, and is not included in the installer.
+
 ## Unified installer developer preview
 
 The optional Inno Setup builder in [installer/](installer/) packages both the
