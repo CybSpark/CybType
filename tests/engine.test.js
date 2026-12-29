@@ -379,3 +379,25 @@ test('explicit selection corrects only complete selected words in their original
  assert.equal(engine.correctSelection(comma,0,7).text,'Я знаю что делать');
  assert.equal(engine.correctSelection(comma,0,10).text,'Я знаю, что делать');
 });
+
+
+test('18000 bounded synthetic selections preserve both unselected fragments',()=>{
+ const examples=['ghbdtn ghbdtn. я знаю что делать. здра вствуйте',
+   'git ghbdtn\nтекст ghbdtn\nhttps://example.invalid/ghbdtn',
+   '🙂 ПРивет 👋 test@example.invalid я спросила где',
+   'abc123 keybaord /путь/ghbdtn\nдействи тельно',
+   'const value = ghbdtn;\nhello ghbdtn ', 'в в магазин. он приехала '];
+ let state=0x65cb93c,cases=0;
+ const next=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state};
+ for(const text of examples)for(let i=0;i<1000;i++){
+   let start=next()%(text.length+1),end=next()%(text.length+1);
+   if(start>end)[start,end]=[end,start];
+   for(const mode of ['smart','lite','off']){
+     const result=engine.correctSelection(text,start,end,{mode});cases++;
+     assert(result.text.startsWith(text.slice(0,start)));
+     assert(result.text.endsWith(text.slice(end)));
+     if(mode==='off'||start===end)assert.equal(result.text,text);
+   }
+ }
+ assert.equal(cases,18000);
+});

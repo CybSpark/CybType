@@ -7,7 +7,7 @@ or organizationally managed systems.
 
 **Нативное системное исправление здесь не установлено.** Сборки запускают
 собственный локальный редактор и тренажёр CybType. На старых или рабочих
-компьютерах проще открыть [автономный HTML](https://raw.githubusercontent.com/CybSpark/CybType/65cb93cd6381c783803365186d98cf86080d80ce/CybType.html).
+компьютерах проще открыть [автономный HTML](https://raw.githubusercontent.com/CybSpark/CybType/2472b4849871ee122f9e4cc32e05e67c14649bd6/CybType.html).
 
 ## Exact verified builds / проверенные сборки
 
@@ -29,6 +29,7 @@ The archives preserve executable permissions and include source commit, binary
 SHA-256, build environment and license notices. No universal distro, older
 macOS, real native typing, Intel/ARM cross-compatibility or notarization claim.
 The current Apple Silicon binary is not yet verified; use current standalone HTML if needed.
+These binary builds precede the newest standalone-only selected-text button; use the current HTML for that feature.
 
 The GitHub run artifact is a ZIP containing the actual `.tar.gz` and its
 SHA-256 file. Verify the archive checksum before extracting, then
@@ -39,7 +40,7 @@ Do not bypass Gatekeeper, signed-code requirements or security settings.
 
 Проверьте SHA-256 скачанного tar.gz и файла внутри. Не меняйте системные
 политики безопасности для запуска. Для Windows используйте отдельный
-[проверенный установщик-предпросмотр](https://github.com/CybSpark/CybType/actions/runs/52637972525)
+[проверенный установщик-предпросмотр](https://github.com/CybSpark/CybType/actions/runs/52639816409)
 или комплект HTML/расширения без установки.
 
 See [platform integration](../NATIVE.md) and
