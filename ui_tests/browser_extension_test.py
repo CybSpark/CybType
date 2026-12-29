@@ -172,6 +172,12 @@ def main():
                         expect(opt.locator("#save")).to_be_enabled()
                         return opt
                     opt=options_page()
+                    visuals=ROOT/"screenshots"/"browser-options";visuals.mkdir(parents=True,exist_ok=True)
+                    for width,scheme in [(390,"dark"),(900,"light")]:
+                        opt.set_viewport_size({"width":width,"height":850})
+                        opt.emulate_media(color_scheme=scheme)
+                        assert opt.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth"),"options horizontal overflow"
+                        opt.screenshot(path=str(visuals/f"options-{width}-{scheme}.png"),full_page=True)
                     opt.locator("#mode").select_option("lite")
                     opt.locator("#exceptions").fill("ghbdtn\nПрЕвЕт")
                     opt.locator("#words").fill("руддщ")

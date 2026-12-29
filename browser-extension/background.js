@@ -29,7 +29,8 @@ async function action(tab) {
     const results=await chrome.scripting.executeScript({target,
       func:preferences=>globalThis.CybTypeBrowserPreview?.toggle(preferences),args:[config]});
     const result=results.length===1 ? results[0].result : null;
-    await badge(tabId,['on','off','paused'].includes(result)?result:'denied');
+    const state=config.mode==='off'&&['off','paused'].includes(result)?'paused':result;
+    await badge(tabId,['on','off','paused'].includes(state)?state:'denied');
   } catch { try { await badge(tabId,'denied'); } catch {} }
 }
 chrome.action.onClicked.addListener(action);

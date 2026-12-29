@@ -75,3 +75,8 @@ jobs:
             package/SHA256SUMS.txt
             package/BUILD-ENVIRONMENT.txt
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-Browser-Options-Visuals
+          path: screenshots/browser-options/
+          if-no-files-found: error
