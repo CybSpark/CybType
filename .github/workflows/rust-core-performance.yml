@@ -27,7 +27,7 @@ jobs:
         with:
           persist-credentials: false
           path: previous
-          ref: 01841007502d72a702d186487533fac16014428b
+          ref: 85b47435ca69e36d1b806fdf07dad40bac1dfc6a
       - name: Compare semantic output of the pure optimization with the previous accepted core
         shell: bash
         run: |
@@ -49,9 +49,9 @@ jobs:
           echo 'Baseline: f877448 (linear personal lookup)'
           cargo run --locked --release --manifest-path baseline/rust-core/Cargo.toml --example throughput
           cp candidate/rust-core/examples/throughput.rs previous/rust-core/examples/throughput.rs
-          echo 'Previous accepted: 0184100 (frequency/transposition)'
+          echo 'Previous accepted: 85b4743 (runtime frequency indexes)'
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example throughput
-          echo 'Candidate: reduced allocations'
+          echo 'Candidate: generated static frequency indexes'
           cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example throughput
 
       - name: Benchmark prefix suggestions against the last accepted implementation
@@ -59,7 +59,30 @@ jobs:
         run: |
           set -euo pipefail
           cp candidate/rust-core/examples/suggestion_throughput.rs previous/rust-core/examples/suggestion_throughput.rs
-          echo 'Previous accepted prefix lookup (unchanged since 0184100)'
+          echo 'Previous accepted prefix lookup (85b4743)'
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example suggestion_throughput
-          echo 'Candidate bounded sorted prefix lookup'
+          echo 'Candidate prefix lookup (unchanged)'
           cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example suggestion_throughput
+
+
+      - name: Alternate cold synthetic index lookup (fresh processes)
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp candidate/rust-core/examples/cold_lookup.rs previous/rust-core/examples/cold_lookup.rs
+          cargo build --locked --release --manifest-path previous/rust-core/Cargo.toml --example cold_lookup
+          cargo build --locked --release --manifest-path candidate/rust-core/Cargo.toml --example cold_lookup
+          python - <<'PYCODE'
+          import pathlib, statistics, subprocess
+          paths = {name: pathlib.Path(name)/"rust-core/target/release/examples/cold_lookup" for name in ("previous","candidate")}
+          samples = {name: [] for name in paths}
+          for i in range(31):
+              order = tuple(paths) if i % 2 == 0 else tuple(reversed(paths))
+              for name in order:
+                  ns = int(subprocess.check_output([str(paths[name])], text=True).strip())
+                  assert ns > 0
+                  samples[name].append(ns)
+          for name, values in samples.items():
+              print(f"{name}: first six native Smart engine calls median={statistics.median(values)/1000:.2f} us, n={len(values)}, example binary={paths[name].stat().st_size} bytes")
+          print(f"cold median ratio={statistics.median(samples['previous'])/statistics.median(samples['candidate']):.3f}x")
+          PYCODE

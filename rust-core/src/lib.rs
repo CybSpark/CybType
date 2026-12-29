@@ -214,43 +214,31 @@ fn result(text: String, layout_changed: bool, input: &str) -> Correction {
     Correction { text, layout_changed }
 }
 // Separate independently licensed data, not application code. See data/README.md.
-type FrequencyPair=(&'static str,&'static str);
-fn frequency_pairs()->&'static [FrequencyPair] {
-    static DATA:std::sync::OnceLock<Vec<FrequencyPair>>=std::sync::OnceLock::new();
-    DATA.get_or_init(||include_str!("../../data/frequency-layout.tsv").lines()
-        .filter_map(|line|line.split_once('\t')).collect())
+// Build-generated immutable, compact byte ranges. Unicode boundaries are
+// constructed from original UTF-8 strings by build.rs; safe slicing only.
+// No allocation, sorting or parsing on the first Smart lookup.
+static FREQUENCY_BLOB: &str = include_str!(concat!(env!("OUT_DIR"), "/frequency-blob.txt"));
+include!(concat!(env!("OUT_DIR"), "/frequency-index.rs"));
+fn frequency_field(a: u32,b: u32)->&'static str {
+    &FREQUENCY_BLOB[a as usize..b as usize]
+}
+fn frequency_pair_lookup(rows:&[[u32;3]],word:&str)->Option<&'static str> {
+    rows.binary_search_by(|r|frequency_field(r[0],r[1]).cmp(word)).ok().map(|i|{
+        let r=rows[i];frequency_field(r[1],r[2])
+    })
 }
 fn frequency_layout(word:&str)->Option<&'static str>{
-    let pairs=frequency_pairs();
-    pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
+    frequency_pair_lookup(FREQUENCY_LAYOUT,word)
 }
 fn frequency_typo(word:&str)->Option<&'static str>{
-    static DATA:std::sync::OnceLock<Vec<FrequencyPair>>=std::sync::OnceLock::new();
-    let pairs=DATA.get_or_init(||{
-        let mut pairs:Vec<_>=include_str!("../../data/frequency-transpositions.tsv").lines()
-            .chain(include_str!("../../data/frequency-repeats.tsv").lines())
-            .chain(include_str!("../../data/frequency-missing.tsv").lines())
-            .chain(include_str!("../../data/frequency-insertions.tsv").lines())
-            .filter_map(|line|line.split_once('\t')).collect();
-        pairs.sort_unstable_by_key(|(raw,_)|*raw);
-        pairs
-    });
-    pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
+    frequency_pair_lookup(FREQUENCY_TYPO,word)
 }
 fn frequency_split(left:&str,right:&str)->Option<&'static str>{
-    type SplitPair=(&'static str,&'static str,&'static str);
-    static DATA:std::sync::OnceLock<Vec<SplitPair>>=std::sync::OnceLock::new();
-    let pairs=DATA.get_or_init(||include_str!("../../data/frequency-splits.tsv").lines().filter_map(|line|{
-        let (a,rest)=line.split_once('\t')?;let (b,target)=rest.split_once('\t')?;Some((a,b,target))
-    }).collect());
-    pairs.binary_search_by(|(a,b,_)|(*a,*b).cmp(&(left,right))).ok().map(|i|pairs[i].2)
+    FREQUENCY_SPLIT.binary_search_by(|r|(frequency_field(r[0],r[1]),frequency_field(r[1],r[2])).cmp(&(left,right)))
+        .ok().map(|i|{let r=FREQUENCY_SPLIT[i];frequency_field(r[2],r[3])})
 }
 fn frequency_target(word:&str)->bool{
-    static TARGETS:std::sync::OnceLock<Vec<&'static str>>=std::sync::OnceLock::new();
-    TARGETS.get_or_init(||{
-        let mut words:Vec<_>=frequency_pairs().iter().map(|(_,target)|*target).collect();
-        words.sort_unstable();words.dedup();words
-    }).binary_search(&word).is_ok()
+    FREQUENCY_TARGETS.binary_search_by(|r|frequency_field(r[0],r[1]).cmp(word)).is_ok()
 }
 /// Explicit technical first tokens, case-sensitive to avoid guessing prose.
 pub fn technical_prefix(word:&str)->bool {
@@ -996,12 +984,16 @@ mod tests {
     }
     #[test]
     fn separate_frequency_data_exact_pairs_and_smart_only_new_coverage(){
-        let pairs=frequency_pairs();
+        let pairs:Vec<_>=include_str!("../../data/frequency-layout.tsv").lines().map(|line|line.split_once('\t').unwrap()).collect();
+        assert_eq!(FREQUENCY_LAYOUT.len(),pairs.len());
         assert_eq!(pairs.len(),5103);
         assert!(pairs.windows(2).all(|p|p[0].0<p[1].0));
         let p=Personal::default();
         let mut new_pairs=0;
-        for &(raw,word) in pairs {
+        for (i,&(raw,word)) in pairs.iter().enumerate() {
+            let r=FREQUENCY_LAYOUT[i];
+            assert_eq!((frequency_field(r[0],r[1]),frequency_field(r[1],r[2])),(raw,word));
+            assert!(frequency_target(word));
             assert_eq!(frequency_layout(raw),Some(word));
             assert!(plain_word(raw)&&plain_word(word));
             assert_eq!(convert(raw,raw.chars().next().map_or(0,alphabet)).as_deref(),Some(word));

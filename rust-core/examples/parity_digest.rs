@@ -18,7 +18,8 @@ fn main() {
         "Ghbdtn ", "PEOPLE ", "ё ", "Ещё ", "hello world ", "a  b ", "рук ", "tot ", "nen "
     ].into_iter().map(str::to_owned).collect();
     for data in [include_str!("../../data/frequency-layout.tsv"),include_str!("../../data/frequency-transpositions.tsv"),
-        include_str!("../../tests/layout-vocabulary.tsv"),include_str!("../../tests/spelling-vocabulary.tsv")] {
+        include_str!("../../data/frequency-repeats.tsv"),include_str!("../../data/frequency-missing.tsv"),
+        include_str!("../../data/frequency-insertions.tsv"),include_str!("../../tests/layout-vocabulary.tsv"),include_str!("../../tests/spelling-vocabulary.tsv")] {
         for line in data.lines() {
             if let Some((raw,target))=line.split_once('\t') {
                 for word in [raw,target] {
@@ -31,6 +32,11 @@ fn main() {
                 }
             }
         }
+    }
+    for line in include_str!("../../data/frequency-splits.tsv").lines(){
+        let mut columns=line.split('\t');
+        let a=columns.next().unwrap();let b=columns.next().unwrap();let word=columns.next().unwrap();
+        input.extend([format!("{a} {b} "),format!("{word} "),format!("{} {} ",a.to_uppercase(),b.to_uppercase())]);
     }
     for settings in [&empty,&configured] {
         for mode in [Mode::Smart,Mode::Lite,Mode::Off] {
