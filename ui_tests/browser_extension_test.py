@@ -51,6 +51,32 @@ TRIX_HTML=b"""<!doctype html><meta charset=utf-8><title>Trix synthetic document<
 <link rel=stylesheet href=/trix.css><script src=/trix.js></script>
 <input id=content type=hidden value="&lt;div&gt;&lt;strong&gt;Bold&lt;/strong&gt; &lt;em&gt;Italic&lt;/em&gt;&lt;/div&gt;">
 <trix-editor id=trix input=content></trix-editor>"""
+PM_HTML=b"""<!doctype html><meta charset=utf-8><title>ProseMirror synthetic document</title>
+<style>.ProseMirror { white-space: pre-wrap; min-height:120px; border:1px solid; padding:8px; }</style>
+<div id=editor></div>
+<script type="importmap">{"imports":{"prosemirror-view":"/pm/prosemirror-view.js","prosemirror-model":"/pm/prosemirror-model.js",
+ "prosemirror-state":"/pm/prosemirror-state.js","prosemirror-transform":"/pm/prosemirror-transform.js","orderedmap":"/pm/orderedmap.js"}}</script>
+<script type="module">
+import {Schema} from 'prosemirror-model';
+import {EditorState,TextSelection} from 'prosemirror-state';
+import {EditorView} from 'prosemirror-view';
+const schema=new Schema({nodes:{doc:{content:'paragraph+'},paragraph:{content:'text*',toDOM:()=>['p',0],parseDOM:[{tag:'p'}]},
+ text:{group:'inline'}},marks:{strong:{toDOM:()=>['strong',0],parseDOM:[{tag:'strong'}]},em:{toDOM:()=>['em',0],parseDOM:[{tag:'em'}]}}});
+function fresh(){
+ const doc=schema.node('doc',null,[schema.node('paragraph',null,[schema.text('Bold',[schema.marks.strong.create()]),
+ schema.text(' Italic',[schema.marks.em.create()])]),schema.node('paragraph')]);
+ return EditorState.create({doc,selection:TextSelection.atEnd(doc)});
+}
+window.pm=new EditorView(document.querySelector('#editor'),{state:fresh(),attributes:{id:'prompt-textarea',role:'textbox','aria-multiline':'true'},
+ handleKeyDown(view,event){if(event.key!=='Enter'||event.shiftKey||event.ctrlKey||event.altKey||event.metaKey)return false;
+ const s=view.state.selection;if(!s.empty)return false;
+ try{view.dispatch(view.state.tr.split(s.from).scrollIntoView());return true;}catch{return false;}}});
+window.pmReset=()=>{pm.updateState(fresh());pm.focus();};
+window.pmFocusEnd=()=>{pm.dispatch(pm.state.tr.setSelection(TextSelection.atEnd(pm.state.doc)));pm.focus();};
+window.pmText=()=>pm.state.doc.textBetween(0,pm.state.doc.content.size,'\\n');
+window.pmMarks=()=>pm.state.doc.firstChild.toJSON();
+pmFocusEnd();
+</script>"""
 class Handler(BaseHTTPRequestHandler):
     assets={}
 
@@ -58,6 +84,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/":data,mime=HTML,"text/html; charset=utf-8"
         elif self.path=="/quill" and "/quill.js" in self.assets:data,mime=QUILL_HTML,"text/html; charset=utf-8"
         elif self.path=="/trix" and "/trix.js" in self.assets:data,mime=TRIX_HTML,"text/html; charset=utf-8"
+        elif self.path=="/pm" and "/pm/prosemirror-view.js" in self.assets:data,mime=PM_HTML,"text/html; charset=utf-8"
         elif self.path in self.assets:data,mime=self.assets[self.path]
         elif self.path=="/favicon.ico":self.send_response(204);self.end_headers();return
         else:self.send_error(404);return
@@ -87,6 +114,14 @@ def main():
                 data=(Path(trix_dir)/name).read_bytes()
                 assert hashlib.sha256(data).hexdigest()==sha,name
                 Handler.assets[url]=(data,mime)
+        pm_dir=os.environ.get("CYBTYPE_PM_DIST")
+        if pm_dir:
+            # Independently reverify the exact ESM bytes served by the isolated fixture.
+            from fetch_pm_fixture import PACKAGES
+            for name,(_,_,sha) in PACKAGES.items():
+                data=(Path(pm_dir)/(name+".js")).read_bytes()
+                assert hashlib.sha256(data).hexdigest()==sha,name
+                Handler.assets["/pm/"+name+".js"]=(data,"text/javascript")
         server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
         url=f"http://127.0.0.1:{server.server_port}/"
@@ -301,6 +336,45 @@ def main():
                         print("QUILL 2.0.3: RU/EN, typo, split-word, F8/double Shift and Ctrl+Z; document model and existing formatted runs preserved.")
                     else:
                         print("QUILL: SKIPPED (provide pinned CYBTYPE_QUILL_DIST)")
+                    # Real ProseMirror model; use only the selected ordinary blank
+                    # paragraph and never reconstruct or flatten past styled content.
+                    if pm_dir:
+                        page.goto(url+"pm");page.wait_for_function("window.pm?.dom?.isContentEditable")
+                        page.evaluate("pmFocusEnd()");page.wait_for_function("document.activeElement===pm.dom")
+                        prefix=page.evaluate("pmMarks()")
+                        action("ON");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off();page.evaluate("pmReset()")
+                        action("ON");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
+                        page.keyboard.press("Enter");type_text("руддщ ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет \\nHello '")
+                        page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет \\nруддщ '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off();page.evaluate("pmReset()")
+                        action("ON");type_text("hello world. next word ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nHello world. Next word '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off();page.evaluate("pmReset();pm.dispatch(pm.state.tr.addStoredMark(pm.state.schema.marks.strong.create()))")
+                        action("ON");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        assert page.evaluate("pm.state.doc.lastChild.firstChild.marks.some(m=>m.type.name==='strong')")
+                        assert page.evaluate("pmMarks()")==prefix
+                        if badge()=="ON":off()
+                        page.evaluate("pmReset();pm.dom.setAttribute('data-sensitive','')")
+                        action("!");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        page.evaluate("pm.dom.removeAttribute('data-sensitive');pmReset();pm.dom.removeAttribute('id');pm.dom.removeAttribute('role')")
+                        action("!");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        print("PROSEMIRROR 1.40.0: exact model, layout, sentence capitals, adjacent paragraph, F8/double Shift; styled and sensitive refusals.")
+                    else:
+                        print("PROSEMIRROR: SKIPPED (provide pinned CYBTYPE_PM_DIST)")
                     # Trix owns its own immutable document model and is deliberately passive.
                     if trix_dir:
                         page.goto(url+"trix")

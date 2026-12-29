@@ -6,6 +6,7 @@ on:
       - 'browser-extension/**'
       - 'web/engine.js'
       - 'ui_tests/browser_extension_test.py'
+      - 'ui_tests/fetch_pm_fixture.py'
       - '.github/workflows/browser-extension.yml'
   workflow_dispatch:
 permissions:
@@ -57,7 +58,9 @@ jobs:
                   assert member.isfile() and member.size<3_000_000
                   (out/name).write_bytes(archive.extractfile(member).read())
           PY
-      - run: CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
+      - name: Fetch pinned ProseMirror ESM fixture
+        run: python ui_tests/fetch_pm_fixture.py "$RUNNER_TEMP/pm-fixture"
+      - run: CYBTYPE_PM_DIST="$RUNNER_TEMP/pm-fixture" CYBTYPE_QUILL_DIST="$RUNNER_TEMP/quill-fixture" CYBTYPE_TRIX_DIST="$RUNNER_TEMP/trix-fixture" python ui_tests/browser_extension_test.py
       - name: Package exact verified extension
         run: |
           mkdir -p package

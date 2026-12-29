@@ -16,3 +16,8 @@ The browser test runs in a newly created local Chromium profile on a synthetic l
 ### Sentence capitals (0.1.3 preview)
 
 In a freshly selected ordinary multiline field, known prose starts are capitalized; the next sentence can start after a fully observed ordinary word followed by `.`, `!` or `?` and Space. No existing text, search fields, sensitive fields, code starters or punctuation without observed Space are capitalized. Unknown words and unverified boundaries remain ordinary input. This browser extension is not a desktop ChatGPT integration.
+
+
+### ProseMirror composer candidate (0.1.4)
+
+The selected top-frame composer may use a ProseMirror root with explicit multiline textbox description or `prompt-textarea` id, `translate=no`, and a fresh unformatted direct paragraph. Existing rich runs, other paragraphs, styled or populated paragraphs, sensitive controls and unverified shapes remain passive. The CI fixture uses pinned official MIT ProseMirror ESM packages, not an imitation DOM; they are test-only, not included in the extension. This is a browser composer candidate, not claimed compatibility with the actual ChatGPT web or Windows desktop application. Use only a blank test draft; do not send it.

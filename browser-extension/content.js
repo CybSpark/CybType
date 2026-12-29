@@ -69,21 +69,34 @@
       el.getAttribute('contenteditable')==='true'&&el.isContentEditable&&
       !el.parentElement?.closest('[contenteditable]:not([contenteditable="false"])');
   }
-  function quillBlock(el,block){
-    if(!(block instanceof HTMLParagraphElement)||block.parentElement!==el||
+  // A deliberately narrow model-based composer, not generic contenteditable.
+  // An ordinary multiline descriptor or known composer id is required in
+  // addition to the editor class, explicit selected field and all other guards.
+  function proseMirrorHost(el){
+    return el instanceof HTMLDivElement&&el.classList.contains('ProseMirror')&&
+      el.getAttribute('contenteditable')==='true'&&el.isContentEditable&&
+      el.getAttribute('translate')==='no'&&
+      (el.id==='prompt-textarea'||(el.getAttribute('role')==='textbox'&&el.getAttribute('aria-multiline')==='true'))&&
+      !el.parentElement?.closest('[contenteditable]:not([contenteditable="false"])');
+  }
+  function hostType(el){return quillHost(el)?'quill':proseMirrorHost(el)?'prosemirror':null;}
+  function richBlock(el,block){
+    const kind=hostType(el);
+    if(!kind||!(block instanceof HTMLParagraphElement)||block.parentElement!==el||
        block.attributes.length||block.childNodes.length>1)return false;
     const child=block.firstChild, style=getComputedStyle(block);
     return style.visibility==='visible'&&style.display!=='none'&&
       (!style.webkitTextSecurity||style.webkitTextSecurity==='none')&&
-      (!child||child.nodeType===Node.TEXT_NODE||child instanceof HTMLBRElement);
+      (!child||child.nodeType===Node.TEXT_NODE||(child instanceof HTMLBRElement&&
+        (kind==='quill'||(child.className==='ProseMirror-trailingBreak'&&child.attributes.length===1))));
   }
-  function quillStart(el){
+  function richStart(el){
     const sel=document.getSelection(),block=sel?.anchorNode;
     return sel?.rangeCount===1&&sel.isCollapsed&&sel.anchorOffset===0&&
-      quillBlock(el,block)&&(!block.firstChild||block.firstChild instanceof HTMLBRElement)?block:null;
+      richBlock(el,block)&&(!block.firstChild||block.firstChild instanceof HTMLBRElement)?block:null;
   }
   function eligible(el) {
-    if(!valueField(el)&&!plain(el)&&!quillHost(el))return false;
+    if(!valueField(el)&&!plain(el)&&!hostType(el))return false;
     if(el.ownerDocument!==document||
        !el.isConnected||el.disabled||el.readOnly||el.inert||
        el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"],[data-sensitive]')||
@@ -101,7 +114,7 @@
     if(sensitiveForm(el.form||el.closest('form')))return false;
     return true;
   }
-  function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(quillHost(s.el)&&quillBlock(s.el,s.block)));}
+  function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(hostType(s.el)===s.adapter&&richBlock(s.el,s.block)));}
   function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;s.initial=false;s.punct=null;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
@@ -117,7 +130,7 @@
         raw:(a,b)=>e.value.slice(a,b),slice:(a,b)=>e.value.slice(a,b)};
     }
     const root=s.block||e;
-    if(s.block?!quillBlock(e,root):!plain(e))return null;
+    if(s.block?!richBlock(e,root):!plain(e))return null;
     const node=root.firstChild?.nodeType===Node.TEXT_NODE?root.firstChild:null,sel=document.getSelection();
     if(s.node&&node!==s.node)return null;
     if(!sel||sel.rangeCount!==1||!sel.isCollapsed)return null;
@@ -150,8 +163,8 @@
         // Quill uses pre-wrap and its Delta retains NBSP as a different character.
         const output=s.block?after:(rawAfter??after.replace(/ $/,'\u00a0'));
         if(output.length!==after.length||output.replace(/\u00a0/g,' ')!==after)return false;
-        // Edit only the owned text node; Quill's mutation observer updates its
-        // document model. Never touch markup, other blocks or formatted runs.
+        // Edit only the owned text node; the tested editor's mutation
+        // observer updates its document model. Never touch markup, other blocks or formatted runs.
         v.node.replaceData(start,before.length,output);
         document.getSelection().collapse(v.node,start+output.length);
       }
@@ -160,12 +173,12 @@
       return exact(s,start,after);
     }catch{return false;}finally{s.writing=false;}
   }
-  function adoptQuillAdvance(s){
+  function adoptRichAdvance(s){
     const a=s.advance;
     if(!a||performance.now()>a.until||session!==s||document.activeElement!==s.el||
-       document.visibilityState!=='visible'||!eligible(s.el)||!quillHost(s.el)||
-       !quillBlock(s.el,a.previous))return false;
-    const block=quillStart(s.el);
+       document.visibilityState!=='visible'||!eligible(s.el)||hostType(s.el)!==s.adapter||
+       !richBlock(s.el,a.previous))return false;
+    const block=richStart(s.el);
     if(!block||block===a.previous||block.previousElementSibling!==a.previous)return false;
     reset(s);s.block=block;s.node=null;
     return true;
@@ -173,7 +186,7 @@
   function before(s,event){
     if(s.advance){
       if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType))return;
-      if(!adoptQuillAdvance(s)){stop();return;}
+      if(!adoptRichAdvance(s)){stop();return;}
     }
     if(!focused(s)){stop();return;}
     if(s.writing)return;
@@ -233,7 +246,7 @@
     if(s.writing)return;
     if(s.advance){
       if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType)){
-        adoptQuillAdvance(s);return;
+        adoptRichAdvance(s);return;
       }
       stop();return;
     }
@@ -287,13 +300,13 @@
     return !!u&&performance.now()<=u.until&&replace(s,u.start,u.after,u.before,u.rawBefore);
   }
   function keydown(s,e){
-    if(s.advance&&!adoptQuillAdvance(s)){stop();return;}
+    if(s.advance&&!adoptRichAdvance(s)){stop();return;}
     if(!focused(s)){stop();return;}
     if(!e.isTrusted||e.isComposing){reset(s);return;}
     if(s.block&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
       const v=view(s),previous=s.block;
       if(!v||v.start!==v.end||v.end!==v.length){stop();return;}
-      // Quill can handle Enter in its own keyboard binding, before a DOM
+      // A model-based editor can handle Enter in its own keyboard binding, before a DOM
       // beforeinput/input event occurs. No mutation by CybType here; the
       // following trusted edit must prove the new adjacent blank block.
       reset(s);s.advance={previous,until:performance.now()+10000};return;
@@ -329,9 +342,9 @@
     if(session)return stop(false);
     const el=document.activeElement;
     if(!engine||!eligible(el))return 'denied';
-    const block=quillHost(el)?quillStart(el):null;
-    if(quillHost(el)&&!block)return 'denied';
-    const s={el,block,abort:new AbortController(),writing:false,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
+    const adapter=hostType(el),block=adapter?richStart(el):null;
+    if(adapter&&!block)return 'denied';
+    const s={el,block,adapter,abort:new AbortController(),writing:false,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
     const on=(target,type,fn)=>target.addEventListener(type,fn,{signal:s.abort.signal,capture:true});
     on(el,'beforeinput',e=>before(s,e));on(el,'input',e=>input(s,e));
     on(el,'keydown',e=>keydown(s,e));on(el,'keyup',e=>keyup(s,e));
