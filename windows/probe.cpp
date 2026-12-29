@@ -114,10 +114,27 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
  if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
  if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
+ // The host's RichEdit control has no ES_WANTRETURN and may ignore
+ // Enter. Reproduce the exact same event with the helper paused, rather
+ // than assuming a newline representation or accepting a swallowed key.
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!cybtype::set_enabled(permit,false)||!enter(w,"ghbdtn")||!send_key(w,VK_RETURN))return report(29,"FAIL: could not establish ordinary Enter behavior with helper paused.");
+ wchar_t baseline[128]{};const int n=GetWindowTextW(normal,baseline,128);
+ const std::wstring plain(baseline,n>0?n:0);
+ if(plain.size()<6||plain.substr(0,6)!=L"ghbdtn")return report(29,"FAIL: paused ordinary Enter baseline changed the synthetic token.");
+ const auto suffix=plain.substr(6);
+ if(suffix!=L""&&suffix!=L"\r"&&suffix!=L"\n"&&suffix!=L"\r\n")return report(29,"FAIL: paused Enter returned an unexpected synthetic suffix.");
+ if(!cybtype::set_enabled(permit,true))return report(29,"FAIL: could not reenable helper after baseline.");
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"ghbdtn")||!send_key(w,VK_RETURN))return report(29,"FAIL: ordinary multiline Enter input not delivered.");
- if(!(equals(normal,L"привет\r")||equals(normal,L"привет\r\n")||equals(normal,L"привет\n")))return report(30,"FAIL: ordinary multiline unfinished word before Enter not repaired or Enter swallowed.");
- out<<"PASS: unlisted ordinary multiline RichEdit corrects a complete word at Enter and preserves the newline.\n";
+ const auto expected=std::wstring(L"привет")+suffix;
+ if(!equals(normal,expected.c_str())){
+   wchar_t actual[128]{};const int actual_n=GetWindowTextW(normal,actual,128);
+   out<<"paused_suffix_length="<<suffix.size()<<" corrected_length="<<actual_n
+      <<" corrected_prefix="<<(std::wstring_view(actual,actual_n>0?actual_n:0).substr(0,6)==L"привет")<<"\n";
+   return report(30,"FAIL: ordinary multiline unfinished word before Enter not repaired or native Enter behavior changed.");
+ }
+ out<<"PASS: unlisted ordinary multiline RichEdit corrects a complete word at Enter and matches the paused host Enter behavior (suffix length "<<suffix.size()<<").\n";
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
 
  // Exercise Space after an ordinary prefix in a separate executable.
