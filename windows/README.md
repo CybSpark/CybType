@@ -129,3 +129,8 @@ One fresh known same-alphabet word can be capitalized after Space if the ordinar
 ### ChatGPT Desktop diagnostic
 
 [Separate acceptance procedure](CHATGPT-ACCEPTANCE.md): System mode with Word preview off exposes an opt-in stage-only diagnostic for the observed packaged ChatGPT executable. No scope or editing permission changes, only isolated flags. Actual ChatGPT composer input remains unverified.
+
+
+### Native sentence boundary candidate (RichEdit)
+
+In an explicitly ordinary Unicode RichEdit control, the service may retain a short-lived collapsed backward-gravity anchor at the end of a freshly owned known prose token. Punctuation (`.`, `!`, `?`) and Space remain host-owned. After their physical events, independent exact scoped proof of one and then two newly typed delimiter characters at that same anchor can enable the existing Smart first-word rule. No old text or other field is read. Unknown words, code starters, personal rules, domain-like no-space sequences, missing scope, navigation, focus/context changes or expired/mismatched position do not grant the rule. Word, classic Notepad and ChatGPT are not claimed. The candidate must pass the synthetic UI test before distribution.

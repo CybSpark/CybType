@@ -289,17 +289,21 @@ bool undo_key(WPARAM key){
 bool eligible_key(WPARAM key){
  if(undo_key(key))return true;
  if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||(key==VK_TAB&&mod(VK_SHIFT)))return false;
- return (key>='A'&&key<='Z')||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
+ return (key>='A'&&key<='Z')||((key=='1'||key=='7')&&mod(VK_SHIFT))||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
         key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
 }
-wchar_t key_letter(WPARAM key,LPARAM data){
+wchar_t translated_character(WPARAM key,LPARAM data){
  if(key==VK_SPACE)return L' ';
  BYTE ks[256]{};if(!GetKeyboardState(ks))return 0;
  WCHAR chars[8]{};int n=ToUnicodeEx(static_cast<UINT>(key),static_cast<UINT>((data>>16)&0xff),ks,chars,8,4,GetKeyboardLayout(0));
- if(n!=1)return 0;
- const std::wstring s(1,chars[0]);
- return cybtype::plain_word(s)?chars[0]:0;
+ return n==1?chars[0]:0;
 }
+wchar_t key_letter(WPARAM key,LPARAM data){
+ const wchar_t c=translated_character(key,data);
+ return c==L' '||cybtype::plain_word(std::wstring(1,c))?c:0;
+}
+bool terminal_punctuation(wchar_t c){return c==L'.'||c==L'!'||c==L'?';}
+
 // Only a known layout repair of the final word may request a language
 // transition. An unchanged ordinary prefix (at most one word) is allowed.
 // Do not infer a transition from a shortcut, punctuation or a mixed word.
@@ -319,6 +323,36 @@ struct CommittedUndo {
  LONG native_start=-1,native_end=-1;
  bool ready()const{return ctx&&range&&focus&&source&&target&&!before.empty()&&!after.empty()&&GetTickCount64()<=deadline;}
  void reset(){ctx.Reset();range.Reset();before.clear();after.clear();focus=nullptr;source=target=0;deadline=0;native_start=native_end=-1;}
+};
+// Fresh punctuation proof holds a position only, never previous document
+// text. The host receives both punctuation and Space normally. Only the exact
+// already-observed one/two characters may be read under a fresh ordinary lock.
+struct SentenceAnchor {
+ ComPtr<ITfContext> ctx;
+ ComPtr<ITfRange> anchor;
+ HWND focus=nullptr;
+ wchar_t punctuation=0;
+ bool space=false;
+ ULONGLONG until=0;
+ bool live(ITfContext* context)const{
+   return ctx&&anchor&&ctx.Get()==context&&focus&&focus==GetFocus()&&GetTickCount64()<=until;
+ }
+ void reset(){ctx.Reset();anchor.Reset();focus=nullptr;punctuation=0;space=false;until=0;}
+ bool exact(ITfContext* context,TfEditCookie ec,ITfRange* caret,bool with_space)const{
+   if(!live(context)||!terminal_punctuation(punctuation)||space!=with_space||!caret)return false;
+   BOOL collapsed=FALSE;
+   if(anchor->IsEmpty(ec,&collapsed)!=S_OK||!collapsed)return false;
+   ComPtr<ITfRange> span;
+   if(caret->Clone(span.GetAddressOf())!=S_OK||!span)return false;
+   const LONG count=with_space?2:1;
+   LONG moved=0,cmp=1;
+   if(span->ShiftStart(ec,-count,&moved,nullptr)!=S_OK||moved!=-count||
+      span->CompareStart(ec,anchor.Get(),TF_ANCHOR_START,&cmp)!=S_OK||cmp!=0)return false;
+   wchar_t text[3]{};ULONG n=0;
+   // Read only the proven span after the anchor, no neighboring material.
+   return span->GetText(ec,0,text,3,&n)==S_OK&&n==static_cast<ULONG>(count)&&
+          text[0]==punctuation&&(!with_space||text[1]==L' ')&&live(context);
+ }
 };
 struct ProfileTransfer {
  CommittedUndo value;
@@ -477,6 +511,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
  std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false,initial_sentence=false;LANGID pending_language=0;
  CommittedUndo committed;
+ SentenceAnchor sentence;
  cybtype::ShiftTaps shift_taps;
  ComPtr<ITfContext> shift_context;
  HWND shift_focus=nullptr;
@@ -1001,7 +1036,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true;
  }
  // Store only our own current composition and its one undo transaction.
- void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;initial_sentence=false;pending_language=0;}
+ void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;initial_sentence=false;pending_language=0;sentence.reset();}
  HRESULT finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
@@ -1023,8 +1058,8 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(FAILED(range->GetText(ec,0,b,static_cast<ULONG>(MaxOwned+1),&n))||n!=owned.size())return false;
    return std::wstring_view(b,n)==owned;
  }
- HRESULT start(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t ch,bool& eaten){
-   initial_sentence=positively_empty_store(ctx,ec,caret);
+ HRESULT start(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t ch,bool& eaten,bool observed_sentence=false){
+   initial_sentence=observed_sentence||positively_empty_store(ctx,ec,caret);
    ComPtr<ITfContextComposition> cc;
    if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf())))){word_stage(WordStage::CompositionDenied);return S_FALSE;}
    ComPtr<ITfComposition> c;
@@ -1048,10 +1083,34 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
       FAILED(move_to_end(ctx,ec,updated.Get())))finish(ec);
    return S_OK;
  }
+ // Restrict the first native sentence-boundary candidate to proven
+ // standard Unicode RichEdit fields. Do not infer this capability from a
+ // process name or a generic/transitory TSF view.
+ bool finish_for_sentence(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t punctuation,const cybtype::Dictionary* dictionary){
+   if(!composition||!rich_edit_focus()||!terminal_punctuation(punctuation)||!dictionary||owned.empty())return false;
+   const std::wstring_view current(owned);
+   const auto split=current.find_last_of(L' ');
+   const auto last=split==std::wstring_view::npos?current:current.substr(split+1);
+   if(last.size()<3||!cybtype::sentence_prose_word(last,dictionary))return false;
+   HWND focus=GetFocus();
+   // This is the same normal finish/no-eat path as any punctuation key.
+   // Do not observe a new boundary if the host did not preserve the position.
+   if(finish(ec)!=S_OK||!focus||GetFocus()!=focus){tick(SentenceProofRejected);return true;}
+   ComPtr<ITfRange> post,anchor;
+   LONG cmp=1;
+   if(get_caret(ctx,ec,post)!=S_OK||
+      post->CompareStart(ec,caret,TF_ANCHOR_START,&cmp)!=S_OK||cmp!=0||
+      post->Clone(anchor.GetAddressOf())!=S_OK||!anchor||
+      anchor->SetGravity(ec,TF_GRAVITY_BACKWARD,TF_GRAVITY_BACKWARD)!=S_OK||
+      GetFocus()!=focus){tick(SentenceProofRejected);return true;}
+   sentence.ctx=ctx;sentence.anchor=anchor;sentence.focus=focus;
+   sentence.punctuation=punctuation;sentence.space=false;sentence.until=GetTickCount64()+10000;
+   tick(SentenceArm);return true;
+ }
  HRESULT key(ITfContext* ctx,TfEditCookie ec,WPARAM keyCode,LPARAM data,bool& eaten,LANGID& switch_after,CommittedUndo& handoff,CommittedUndo& native_undo,const cybtype::WordProof* proof){
    ComPtr<ITfRange> caret;
    if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof)){
-     committed.reset();
+     committed.reset();sentence.reset();
      if(same_context(ctx)&&composition)finish(ec);
      return S_FALSE;
    }
@@ -1071,6 +1130,22 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(!foreground||!cybtype::plain_word(std::wstring(1,key_letter(keyCode,data))))return S_FALSE;
      caret.Reset();
      if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof))return S_FALSE;
+   }
+   bool observed_sentence=false;
+   if(sentence.anchor){
+     if(!composition&&sentence.live(ctx)&&rich_edit_focus()){
+       if(!sentence.space&&keyCode==VK_SPACE){
+         if(sentence.exact(ctx,ec,caret.Get(),false)){sentence.space=true;tick(SentencePunctVerified);}
+         else {sentence.reset();tick(SentenceProofRejected);}
+         return S_FALSE; // host owns Space
+       }
+       if(sentence.space&&cybtype::plain_word(std::wstring(1,key_letter(keyCode,data)))){
+         observed_sentence=sentence.exact(ctx,ec,caret.Get(),true);
+         if(observed_sentence)tick(SentenceStartVerified);else tick(SentenceProofRejected);
+       }
+     }
+     // One attempt. Unexpected navigation/edit/selection has no fallback.
+     sentence.reset();
    }
    if(undo_key(keyCode)&&!composition&&committed.ready()){
      if(!cybtype::instant_layout()){committed.reset();return S_FALSE;}
@@ -1124,7 +1199,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      auto hr=change(ctx,ec,range.Get(),next,eaten);if(eaten&&next.empty())finish(ec);else if(eaten)show_suggestion(ctx,ec,dictionary);return hr;
    }
    wchar_t ch=key_letter(keyCode,data);
-   if(ch==0){if(composition)finish(ec);return S_FALSE;}
+   if(ch==0){if(composition&&!finish_for_sentence(ctx,ec,caret.Get(),translated_character(keyCode,data),dictionary))finish(ec);return S_FALSE;}
    if(ch==L' '&&!composition)return S_FALSE;
    if(composition&&(sealed||owned.size()>=MaxOwned)){
      finish(ec);
@@ -1133,7 +1208,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(get_caret(ctx,ec,caret)!=S_OK)return S_FALSE;
      return start(ctx,ec,caret.Get(),ch,eaten);
    }
-   if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
+   if(!composition)return start(ctx,ec,caret.Get(),ch,eaten,observed_sentence);
    auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
      tick(Boundary);word_stage(WordStage::Boundary);const auto mode=cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart;
@@ -1220,6 +1295,13 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      word_note_key(ctx,w,l);return S_OK; // never eat Word's ordinary input
    }
    if(cybtype::word_metadata_busy)return S_OK;
+   // OnTest may repeat; validate the next expected physical key without
+   // advancing the proof. Only the actual synchronous callback may do that.
+   if(sentence.anchor){
+     if(!foreground||!cybtype::enabled()||!eligible_key(w)||!sentence.live(ctx)||
+        (!sentence.space?w!=VK_SPACE:!cybtype::plain_word(std::wstring(1,key_letter(w,l)))))
+       sentence.reset();
+   }
    if(word_idle_context&&(word_idle_context.Get()!=ctx||word_idle_focus!=GetFocus()||
       !foreground||!cybtype::enabled()))reset_word_idle();
    if(queued_key&&w!=queued_key){cancel_queued();if(shift_key(w))committed.reset();}
@@ -1236,10 +1318,11 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!foreground||!cybtype::enabled()||!eligible_key(w)||!ctx){if(!foreground||!ctx)word_stage(WordStage::SurfaceDenied);else if(!cybtype::enabled())word_stage(WordStage::PermissionDenied);pending_language=0;hide_suggestion();return S_OK;}
    if(w==VK_TAB&&(!popup.visible()||candidate.empty()||!same_context(ctx)||cybtype::lite_mode())){hide_suggestion();return S_OK;}
    const bool canUndoCommitted=undo_key(w)&&committed.ready()&&ctx==committed.ctx.Get();
-   if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted)return S_OK;
+   const bool sentenceSpace=w==VK_SPACE&&sentence.live(ctx)&&!sentence.space;
+   if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted&&!sentenceSpace)return S_OK;
    if(undo_key(w)&&undo_before.empty()&&!canUndoCommitted)return S_OK;
    // Read only focus metadata and a collapsed range; no text retrieval.
-   *eaten=read_scope_allowed(ctx)?TRUE:FALSE;if(!*eaten){pending_language=0;committed.reset();hide_suggestion();}return S_OK;
+   *eaten=read_scope_allowed(ctx)?TRUE:FALSE;if(!*eaten){pending_language=0;committed.reset();sentence.reset();hide_suggestion();}return S_OK;
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);word_stage(WordStage::EditCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
@@ -1259,7 +1342,8 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    // Any Word native-model query occurs before (not during) the TSF edit lock.
    const auto proof=proof_before_edit(ctx);
    // A synchronous edit session is required: refuse locks we cannot obtain now.
-   sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff,&native_undo,&proof](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff,native_undo,&proof);});
+   const HRESULT editResult=sync_session(ctx,cid,TF_ES_READWRITE,[this,ctx,w,l,&handled,&switch_after,&handoff,&native_undo,&proof](TfEditCookie ec){return key(ctx,ec,w,l,handled,switch_after,handoff,native_undo,&proof);});
+   if(FAILED(editResult))sentence.reset();
    // The fallback is outside the TSF lock, after the current normal scope
    // was positively verified in the edit callback. It only uses the
    // same control, recorded absolute caret and exact original word.

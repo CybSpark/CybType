@@ -266,6 +266,17 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
+/// A conservative known prose token. This query sees only caller-owned
+/// text, never an old document prefix. Personal words, exceptions and
+/// shortcuts override the built-in dictionary; code starters are ambiguous.
+pub fn sentence_prose_word(word:&str,personal:&Personal)->bool {
+    if !plain_word(word)||word.encode_utf16().count()>40{return false;}
+    let f=fold(word);
+    !personal.locked(&f)&&!personal.shortcuts.iter().any(|(key,_)|key==&f)
+        &&is_known(&f,personal)&&!matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
+        "import"|"export"|"def"|"from"|"return"|"select"|"insert"|"update"|"delete"|
+        "public"|"private"|"static"|"print"|"type"|"use")
+}
 /// The caller must positively establish an empty ordinary text store before
 /// the first character is typed. Only a known, same-alphabet prose word is
 /// capitalized; no arbitrary previous text is read, and layout transitions
@@ -279,13 +290,7 @@ pub fn correct_initial_boundary(input:&str,mode:Mode,personal:&Personal)->Correc
         || personal.locked(&fold(word))||personal.shortcuts.iter().any(|(key,_)|key==&fold(raw)) {
         return corrected;
     }
-    let f=fold(word);
-    // A standalone prefix may still become a source-code statement.
-    if !is_known(&f,personal)||matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
-        "import"|"export"|"def"|"from"|"return"|"select"|"insert"|"update"|"delete"|
-        "public"|"private"|"static"|"print"|"type"|"use") {
-        return corrected;
-    }
+    if !sentence_prose_word(word,personal) { return corrected; }
     let upper=capitalize(word);
     if personal.exceptions.contains(&fold(&upper)){return corrected;}
     result(format!("{upper} "),false,input)
@@ -453,6 +458,23 @@ pub unsafe extern "C" fn cybtype_correct_initial_utf16(
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
     unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,2)}
 }
+/// Boolean query for one caller-owned ordinary prose token only.
+/// # Safety
+/// Caller provides a readable aligned UTF-16 buffer and an optional immutable
+/// personal dictionary handle, valid for this call. No pointer is retained.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_sentence_prose_utf16(
+    input:*const u16,input_len:u32,personal:*const Personal,
+)->i32 {
+    if input.is_null() || input_len==0 || input_len>40 ||
+       (input as usize)%std::mem::align_of::<u16>()!=0 { return 0; }
+    let empty=Personal::default();
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    std::panic::catch_unwind(||{
+        let text=String::from_utf16(unsafe{std::slice::from_raw_parts(input,input_len as usize)}).ok();
+        text.map(|s|sentence_prose_word(&s,p)).unwrap_or(false) as i32
+    }).unwrap_or(0)
+}
 /// Returns the first displayable prefix completion, zero if none, -1 on
 /// invalid input. No completion is applied here.
 /// # Safety
@@ -511,6 +533,20 @@ mod tests {
         assert!(!smart("спосибо ").layout_changed);
         let oversized = format!("{} ","a".repeat(81));
         assert_eq!(smart(&oversized).text,oversized);
+    }
+    #[test]
+    fn prose_boundary_token_policy() {
+        let mut p=Personal::default();
+        for word in ["hello","world","привет","спасибо","Москва","next"] {
+            assert!(sentence_prose_word(word,&p),"{word}");
+        }
+        for word in ["const","return","http","unknownword","hello.world","мир мир","ghbdtn","123",""] {
+            assert!(!sentence_prose_word(word,&p),"{word}");
+        }
+        assert!(p.add_word("hello"));
+        assert!(p.add_exception("привет"));
+        assert!(p.add_shortcut("next","following"));
+        for word in ["hello","привет","next"] {assert!(!sentence_prose_word(word,&p),"{word}");}
     }
     #[test]
     fn initial_capital_policy() {

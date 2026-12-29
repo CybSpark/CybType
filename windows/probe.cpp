@@ -139,6 +139,30 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"const ")||!equals(normal,L"const "))
    return report(34,"FAIL: source-code-like opening was changed.");
  out<<"PASS: empty ordinary RichEdit first-word capital, exact F8 and conservative nonempty/code refusals.\n";
+ // The host receives punctuation and Space normally; the new proof reads
+ // only the two exact freshly observed characters at the retained anchor.
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello world")||!send_key(w,VK_OEM_PERIOD)||!enter(w," next ")||
+    !equals(normal,L"Hello world. Next ")||!send_key(w,VK_F8)||!equals(normal,L"Hello world. next "))
+   return report(35,"FAIL: observed period/Space did not capitalize next word or preserve exact undo.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello world")||!send_shift_letter(w,'1')||!enter(w," next ")||!equals(normal,L"Hello world! Next "))
+   return report(36,"FAIL: observed exclamation/Space did not capitalize next word.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello world")||!send_shift_letter(w,VK_OEM_2)||!enter(w," next ")||!equals(normal,L"Hello world? Next "))
+   return report(37,"FAIL: observed question/Space did not capitalize next word.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello")||!send_key(w,VK_OEM_PERIOD)||!enter(w,"example ")||!equals(normal,L"hello.example "))
+   return report(38,"FAIL: punctuation without following Space changed a domain-like fragment.");
+ SetWindowTextW(normal,L"prefix. ");SetFocus(normal);SendMessageW(normal,EM_SETSEL,8,8);pump(250);
+ if(!enter(w,"next ")||!equals(normal,L"prefix. next "))
+   return report(39,"FAIL: unobserved document punctuation capitalized new text.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello world")||!send_key(w,VK_OEM_PERIOD)||!send_key(w,VK_SPACE)||
+    !send_key(w,VK_HOME)||!send_key(w,VK_END)||!enter(w,"next ")||!equals(normal,L"Hello world. next "))
+   return report(40,"FAIL: caret navigation did not invalidate sentence proof.");
+ out<<"PASS: observed .!?+Space sentences, F8, existing/domain/navigation refusals.\n";
+
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
 

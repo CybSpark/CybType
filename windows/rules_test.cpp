@@ -54,5 +54,10 @@ int main(){
  assert(cybtype::correct_initial_boundary(L"ghbdtn ").text==L"привет ");
  assert(cybtype::correct_initial_boundary(L"const ").text==L"const ");
  assert(cybtype::correct_initial_boundary(L"hello ",cybtype::Mode::Lite).text==L"hello ");
- std::cout<<"Native rules, initial capitals and Word equal-length policy passed\n";
+ assert(cybtype::sentence_prose_word(L"hello"));
+ assert(cybtype::sentence_prose_word(L"привет"));
+ assert(!cybtype::sentence_prose_word(L"const"));
+ assert(!cybtype::sentence_prose_word(L"hello.world"));
+ assert(!cybtype::sentence_prose_word(L"привет",&personal));
+ std::cout<<"Native rules, initial capitals, sentence token and Word equal-length policy passed\n";
 }

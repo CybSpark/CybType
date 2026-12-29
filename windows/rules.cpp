@@ -16,6 +16,7 @@ extern "C" std::int32_t cybtype_correct_initial_utf16(
     const std::uint16_t* input, std::uint32_t input_len,
     std::uint16_t* output, std::uint32_t output_capacity,
     std::uint32_t mode, std::uint32_t* flags,const void* personal);
+extern "C" std::int32_t cybtype_sentence_prose_utf16(const std::uint16_t* input,std::uint32_t input_len,const void* personal);
 extern "C" std::int32_t cybtype_suggest_utf16(
     const std::uint16_t* input,std::uint32_t input_len,
     std::uint16_t* output,std::uint32_t output_capacity,const void* personal);
@@ -81,6 +82,11 @@ static Correction correct_impl(std::wstring_view owned,Mode mode,const Dictionar
 Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,0);}
 Correction correct_word_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,1);}
 Correction correct_initial_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,2);}
+bool sentence_prose_word(std::wstring_view word,const Dictionary* dictionary){
+ if(word.empty()||word.size()>40)return false;
+ Buffer input{};if(!encode(word,input))return false;
+ return cybtype_sentence_prose_utf16(input.data(),static_cast<std::uint32_t>(word.size()),dictionary?dictionary->handle():nullptr)==1;
+}
 std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary){
  Buffer input{},output{};if(!encode(prefix,input))return {};
  const auto n=cybtype_suggest_utf16(input.data(),static_cast<std::uint32_t>(prefix.size()),output.data(),
