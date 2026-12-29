@@ -70,3 +70,12 @@ the active typing proof. F8/double Shift can immediately undo the exact
 replacement, provided caret and current model still match. No phrase is learned
 from input, synced, sent to a website outside the selected edit, or recorded in
 an input journal.
+
+### 0.1.9 combined correction
+
+An opposite-layout word that lands on an exact existing curated typo may be
+corrected in one transaction. Both layout and typo rules must be enabled.
+The original, intermediate spelling and final word are checked for exceptions;
+known source words, direct typo rules, personal shortcuts, all-caps and
+technical input remain conservative. The shared synthetic corpus is generated
+from CybType's own curated spelling pairs, not another project's code/data.

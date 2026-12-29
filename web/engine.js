@@ -158,6 +158,14 @@
       if(c.on('layout') && !known(w,c) && w.length>=3&&!allUpper(t.word)) {
         const target=alphabet(w)==='en'?'ru':'en'; const converted=convertLayout(next,target);
         if(alphabet(converted)===target && known(converted,c)) update(converted,'layout');
+        else if(c.on('typo')&&w.length>=4&&alphabet(converted)===target&&!known(converted,c)&&
+          !own(typos,w)&&!locked(converted,c)&&!c.shortcuts.has(l(converted))&&own(typos,l(converted))){
+          const repaired=typos[l(converted)];
+          // Only an exact, pre-existing curated typo after layout conversion.
+          // Ambiguous direct typos and personal rules keep precedence.
+          if(alphabet(repaired)===target&&(ru.has(repaired)||en.has(repaired)||names.has(repaired)||own(yo,repaired))&&
+             !c.exceptions.has(repaired))update(sameCase(converted,repaired),'layout');
+        }
       }
       if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
       if(c.mode==='smart'&&c.on('grammar')&&!allUpper(next)) {

@@ -192,7 +192,10 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"ghbdtn ")||!equals(normal,L"привет "))
    return report(49,"FAIL: ordinary fresh input did not resume after technical-line Enter.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"ghtdtn ")||!equals(normal,L"привет ")||!send_key(w,VK_F8)||!equals(normal,L"ghtdtn "))
+   return report(50,"FAIL: combined wrong layout and curated typo, or exact undo failed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);

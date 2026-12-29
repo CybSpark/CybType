@@ -170,3 +170,23 @@ test('known command prefixes protect technical lines and leave following prose e
  for(const word of ['Git','cargo','make','cat','select','hello','привет'])assert(!engine.technicalPrefix(word));
  assert.equal(correctTail('hello ghbdtn ').text,'hello привет ');
 });
+test('combined opposite layout plus exact curated typo, with both policy switches and personal vetoes',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'combined-layout.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ const settings={rules:{capitals:false}};
+ for(const [raw,mid,word] of rows){
+   const input=raw+' ',expected=word+' ';
+   for(const mode of ['smart','lite']){
+     const got=correctTail(input,{...settings,mode});
+     assert.equal(got.text,expected,raw);
+     assert(got.changes.some(c=>c.rule==='layout'),raw);
+   }
+   for(const exception of [raw,mid,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input,raw);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(input,{...settings,mode:'off'}).text,input);
+   for(const rule of ['layout','typo'])assert.equal(correctTail(input,{rules:{capitals:false,[rule]:false}}).text,input,raw);
+   assert.equal(correctTail(raw.toUpperCase()+' ',settings).text,raw.toUpperCase()+' ');
+   assert.equal(correctTail(raw+'99 ',settings).text,raw+'99 ');
+   assert.equal(correctTail(raw+'@example.invalid ',settings).text,raw+'@example.invalid ');
+   assert.equal(correctTail('git checkout '+input,settings).text,'git checkout '+input);
+ }
+});

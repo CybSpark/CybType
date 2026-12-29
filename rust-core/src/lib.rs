@@ -244,6 +244,18 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
             if plain_word(&conv) && is_known(&f,personal) && !personal.has_exception(&f) {
                 next = conv;
                 layout = true;
+            } else if w.chars().count()>=4 && plain_word(&conv) && !is_known(&f,personal)
+                && find(TYPO,&w).is_none() && !personal.locked(&f) && personal.shortcut(&f).is_none() {
+                // A narrow combined correction: the exact opposite-layout
+                // spelling must itself be an existing curated typo. No fuzzy
+                // search over unknown words and no override of direct typos.
+                if let Some(t)=find(TYPO,&f) {
+                    if plain_word(t) && t.chars().next().map(alphabet)==f.chars().next().map(alphabet)
+                        && (contains(KNOWN,t)||contains(NAMES,t)||find(YO,t).is_some())
+                        && !personal.has_exception(t) {
+                        next=case_like(&conv,t);layout=true;
+                    }
+                }
             }
         }
     }
@@ -719,6 +731,34 @@ mod tests {
         for (input,expected) in [("уверен что ","уверен, что "),("пыталась но ","пыталась, но ")] {
             assert_eq!(correct_boundary(input,Mode::Smart,&p).text,expected);
             assert_eq!(correct_boundary(input,Mode::Lite,&p).text,input);
+        }
+    }
+    #[test]
+    fn exact_combined_layout_and_typo_preserves_policy() {
+        for line in include_str!("../../tests/combined-layout.tsv").lines(){
+            let mut columns=line.split('\t');
+            let raw=columns.next().unwrap();let mid=columns.next().unwrap();let word=columns.next().unwrap();
+            assert!(columns.next().is_none());
+            let input=format!("{raw} ");let expected=format!("{word} ");
+            let p=Personal::default();
+            for mode in [Mode::Smart,Mode::Lite]{
+                let got=correct_boundary(&input,mode,&p);
+                assert_eq!(got.text,expected,"{raw}");
+                assert!(got.layout_changed,"{raw}");
+                let after=correct_word_boundary(&input,mode,&p);
+                assert_eq!(after.text.as_str(),if input.encode_utf16().count()==expected.encode_utf16().count(){expected.as_str()}else{input.as_str()});
+            }
+            assert_eq!(correct_boundary(&input,Mode::Off,&p).text,input);
+            for exception in [raw,mid,word]{
+                let mut p=Personal::default();
+                assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input,"{exception}");
+            }
+            let mut p=Personal::default();assert!(p.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            for protected in [format!("{} ",raw.to_uppercase()),format!("{raw}99 "),format!("{raw}@example.invalid ")]{
+                assert_eq!(smart(&protected).text,protected);
+            }
         }
     }
     #[test]
