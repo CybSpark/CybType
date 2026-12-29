@@ -342,23 +342,39 @@ def main():
                         page.goto(url+"pm");page.wait_for_function("window.pm?.dom?.isContentEditable")
                         page.evaluate("pmFocusEnd()");page.wait_for_function("document.activeElement===pm.dom")
                         prefix=page.evaluate("pmMarks()")
-                        page.evaluate("""() => {
-                            window.pmEvents=[];const ids=new WeakMap();let serial=0;
-                            const nodeId=n=>{if(!n)return 0;if(!ids.has(n))ids.set(n,++serial);return ids.get(n)};
-                            for(const kind of ['beforeinput','input'])pm.dom.addEventListener(kind,e=>{
-                              const p=pm.dom.lastElementChild,s=getSelection(),n=p?.firstChild;
-                              pmEvents.push({kind,inputType:e.inputType,trusted:e.isTrusted,data:e.data,
-                                html:p?.outerHTML,node:nodeId(n),selType:s.anchorNode?.nodeType,
-                                selName:s.anchorNode?.nodeName,selNode:nodeId(s.anchorNode),offset:s.anchorOffset});
-                            },true);
-                        }""")
                         action("ON");type_text("ghbdtn ")
-                        page.wait_for_timeout(200)
-                        print("PM first synthetic state:",repr(page.evaluate("({model:pmText(),html:pm.dom.lastElementChild.outerHTML,selection:{type:getSelection().anchorNode?.nodeType,offset:getSelection().anchorOffset},marks:pmMarks()})")), "badge",badge(),flush=True)
-                        print("PM synthetic event trace:",repr(page.evaluate("pmEvents")),flush=True)
                         page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
                         page.keyboard.press("F8")
                         page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        assert page.evaluate("pmMarks()")==prefix
+                        off()
+                        # A real model may re-render the first freshly owned
+                        # character. Exercise this reproducibly, then forbid
+                        # identical replacement of later or corrected nodes.
+                        for _ in range(3):
+                            page.evaluate("pmReset()");action("ON");type_text("g")
+                            page.evaluate("""() => {const p=pm.dom.lastElementChild;
+                                const n=document.createTextNode(p.textContent);
+                                p.replaceChildren(n);getSelection().collapse(n,n.length)}""")
+                            type_text("hbdtn ")
+                            page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
+                            page.keyboard.press("F8")
+                            page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                            off()
+                        page.evaluate("pmReset()");action("ON");type_text("gh")
+                        page.evaluate("""() => {const p=pm.dom.lastElementChild;
+                            const n=document.createTextNode(p.textContent);
+                            p.replaceChildren(n);getSelection().collapse(n,n.length)}""")
+                        type_text("bdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
+                        off();page.evaluate("pmReset()")
+                        action("ON");type_text("ghbdtn ")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
+                        page.evaluate("""() => {const p=pm.dom.lastElementChild;
+                            const n=document.createTextNode(p.textContent);
+                            p.replaceChildren(n);getSelection().collapse(n,n.length)}""")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
                         assert page.evaluate("pmMarks()")==prefix
                         off();page.evaluate("pmReset()")
                         action("ON");type_text("ghbdtn ")

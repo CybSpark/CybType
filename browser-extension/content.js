@@ -76,7 +76,8 @@
     return el instanceof HTMLDivElement&&el.classList.contains('ProseMirror')&&
       el.getAttribute('contenteditable')==='true'&&el.isContentEditable&&
       el.getAttribute('translate')==='no'&&
-      (el.id==='prompt-textarea'||(el.getAttribute('role')==='textbox'&&el.getAttribute('aria-multiline')==='true'))&&
+      ((el.id==='prompt-textarea'&&['','textbox'].includes(el.getAttribute('role')||''))||
+       (el.getAttribute('role')==='textbox'&&el.getAttribute('aria-multiline')==='true'))&&
       !el.parentElement?.closest('[contenteditable]:not([contenteditable="false"])');
   }
   function hostType(el){return quillHost(el)?'quill':proseMirrorHost(el)?'prosemirror':null;}
@@ -115,7 +116,7 @@
     return true;
   }
   function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(hostType(s.el)===s.adapter&&richBlock(s.el,s.block)));}
-  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;s.initial=false;s.punct=null;}
+  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;s.initial=false;s.punct=null;s.rebound=false;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
     if(notify){try{chrome.runtime.sendMessage({type:'cybtype-disarmed'}).catch(()=>{});}catch{}}
@@ -183,6 +184,23 @@
     reset(s);s.block=block;s.node=null;
     return true;
   }
+  function adoptFirstModelNode(s,event){
+    if(s.adapter!=='prosemirror'||s.rebound||s.start!==0||s.buffer.length!==1||
+       !s.initial||s.pending||s.undo||!s.node||!event.isTrusted||event.isComposing||
+       event.inputType!=='insertText'||!letter.test(event.data||''))return;
+    if(!focused(s))return;
+    const node=s.block.firstChild,sel=document.getSelection();
+    // ProseMirror can replace its initial text node while adopting the
+    // FIRST trusted character into its model. Never rebind an edited word,
+    // a prior correction, a populated paragraph, or an undo transaction.
+    if(!node||node===s.node||node.nodeType!==Node.TEXT_NODE||
+       s.block.childNodes.length!==1||node.data!==s.buffer||
+       !sel||sel.rangeCount!==1||!sel.isCollapsed)return;
+    const end=(sel.anchorNode===node&&sel.focusNode===node&&sel.anchorOffset===1)||
+      (sel.anchorNode===s.block&&sel.focusNode===s.block&&sel.anchorOffset===1);
+    if(!end)return;
+    s.node=node;s.rebound=true;
+  }
   function before(s,event){
     if(s.advance){
       if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType))return;
@@ -190,6 +208,7 @@
     }
     if(!focused(s)){stop();return;}
     if(s.writing)return;
+    adoptFirstModelNode(s,event);
     const v=view(s),c=event.data,pos=v?.start;
     s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;
     if(!v||!event.isTrusted||event.isComposing||pos!==v.end||pos!==v.length||pos<0){reset(s);return;}

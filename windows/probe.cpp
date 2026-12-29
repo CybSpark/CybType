@@ -142,8 +142,14 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  // The host receives punctuation and Space normally; the new proof reads
  // only the two exact freshly observed characters at the retained anchor.
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
- if(!enter(w,"hello world")||!send_key(w,VK_OEM_PERIOD)||!enter(w," next ")||
-    !equals(normal,L"Hello world. Next ")||!send_key(w,VK_F8)||!equals(normal,L"Hello world. next "))
+ auto sentence_dump=[&](const char* stage){wchar_t text[128]{};GetWindowTextW(normal,text,128);out<<stage<<": ";for(wchar_t c:std::wstring_view(text))out<<(c>=32&&c<=126?static_cast<char>(c):'?');out<<"\n";};
+ if(!enter(w,"hello world")||!send_key(w,VK_OEM_PERIOD))return report(35,"FAIL: synthetic period delivery failed.");
+ sentence_dump("sentence after period");
+ if(!send_key(w,VK_SPACE))return report(35,"FAIL: synthetic space delivery failed.");
+ sentence_dump("sentence after space");
+ if(!enter(w,"next "))return report(35,"FAIL: synthetic next word delivery failed.");
+ sentence_dump("sentence after next");
+ if(!equals(normal,L"Hello world. Next ")||!send_key(w,VK_F8)||!equals(normal,L"Hello world. next "))
    return report(35,"FAIL: observed period/Space did not capitalize next word or preserve exact undo.");
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"hello world")||!send_shift_letter(w,'1')||!enter(w," next ")||!equals(normal,L"Hello world! Next "))
