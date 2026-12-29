@@ -343,6 +343,8 @@ def main():
                         page.evaluate("pmFocusEnd()");page.wait_for_function("document.activeElement===pm.dom")
                         prefix=page.evaluate("pmMarks()")
                         action("ON");type_text("ghbdtn ")
+                        page.wait_for_timeout(200)
+                        print("PM first synthetic state:",repr(page.evaluate("({model:pmText(),html:pm.dom.lastElementChild.outerHTML,selection:{type:getSelection().anchorNode?.nodeType,offset:getSelection().anchorOffset},marks:pmMarks()})")), "badge",badge(),flush=True)
                         page.wait_for_function("pmText()==='Bold Italic\\nПривет '")
                         page.keyboard.press("F8")
                         page.wait_for_function("pmText()==='Bold Italic\\nghbdtn '")
