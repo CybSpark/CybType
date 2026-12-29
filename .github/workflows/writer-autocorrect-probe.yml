@@ -4,6 +4,7 @@ on:
     branches: [preview/word-unified]
     paths:
       - 'linux/writer_autocorrect_probe.py'
+      - 'linux/writer_selection_probe.py'
       - '.github/workflows/writer-autocorrect-probe.yml'
   workflow_dispatch:
 permissions:
@@ -21,13 +22,21 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno xvfb xauth dbus-x11
           libreoffice --version
+      - name: Build exact Rust core for explicit selection fixture
+        run: |
+          cargo rustc --locked --release --manifest-path rust-core/Cargo.toml --lib --crate-type cdylib --target-dir "$RUNNER_TEMP/cybtype-writer-core"
+          test -f "$RUNNER_TEMP/cybtype-writer-core/release/libcybtype_core.so"
       - name: Exercise only separate synthetic blank Writer documents
         run: |
           set -o pipefail
+          export CYBTYPE_WRITER_CORE="$RUNNER_TEMP/cybtype-writer-core/release/libcybtype_core.so"
           xvfb-run -a dbus-run-session -- timeout 100s /usr/bin/python3 linux/writer_autocorrect_probe.py | tee writer-probe-stages.txt
           grep -qx BASELINE_LITERAL writer-probe-stages.txt
           grep -qx TRIAL_EXACT_APP_LOCAL_CORRECTION writer-probe-stages.txt
           grep -qx WRITER_PRIVATE_PROFILE_FIXTURE_COMPLETE writer-probe-stages.txt
+          grep -qx WRITER_EXPLICIT_SELECTION_FIXTURE_COMPLETE writer-probe-stages.txt
+          test "$(grep -xc SELECTION_EXACT_CORRECTION_AND_STYLE writer-probe-stages.txt)" = 2
+          test "$(grep -xc SELECTION_EXACT_NATIVE_UNDO writer-probe-stages.txt)" = 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

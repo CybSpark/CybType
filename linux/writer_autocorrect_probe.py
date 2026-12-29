@@ -236,6 +236,9 @@ def writer_case(root, profile, trial):
                 stage("TRIAL_" + key + "_CORRECTION_BLOCKER")
             else:
                 stage(("TRIAL_" if trial else "BASELINE_") + key + "_UNVERIFIED_MODEL")
+        if not trial:
+            from writer_selection_probe import run_selection_fixture
+            run_selection_fixture(doc, controller, desktop)
         doc.setModified(False)
         doc.close(True)
         doc = None
