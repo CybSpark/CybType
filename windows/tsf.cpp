@@ -446,12 +446,43 @@ bool switch_on_commit(LANGID desired,HWND original_focus){
     GetFocus()!=original_focus||protected_window()||!cybtype::auto_layout()||!cybtype::enabled())return false;
  // Called outside any edit lock after successful EndComposition.
  // A language transition can synchronously deactivate the old service.
+ // Windows remembers the most recently active input profile per language.
+ // When it remembers a stock keyboard, ChangeCurrentLanguage alone can
+ // select that keyboard rather than our requested, already enabled TIP.
+ // Only recover from that exact stock state, in the same consented focus.
+ const auto still_allowed=[&](){
+   return GetFocus()==original_focus&&!protected_window()&&cybtype::enabled()&&cybtype::auto_layout();
+ };
+ const auto active_is=[&](LANGID lang,const GUID& profile){
+   LANGID current=0;TF_INPUTPROCESSORPROFILE found{};
+   return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==lang&&
+       SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&found))&&
+       found.dwProfileType==TF_PROFILETYPE_INPUTPROCESSOR&&found.clsid==CLSID_CybType&&found.guidProfile==profile;
+ };
+ const auto stock_is=[&](LANGID lang){
+   LANGID current=0;TF_INPUTPROCESSORPROFILE found{};
+   if(FAILED(languages->GetCurrentLanguage(&current))||current!=lang||
+      FAILED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&found))||
+      found.dwProfileType!=TF_PROFILETYPE_KEYBOARDLAYOUT||found.clsid==CLSID_CybType)return false;
+   const auto hkl=reinterpret_cast<ULONG_PTR>(found.hkl);
+   return LOWORD(hkl)==lang&&HIWORD(hkl)==lang;
+ };
+ const auto activate_own_from_stock=[&](LANGID lang,const GUID& profile){
+   BOOL allowed=FALSE;
+   if(!still_allowed()||!stock_is(lang)||
+      FAILED(languages->IsEnabledLanguageProfile(CLSID_CybType,lang,profile,&allowed))||!allowed||!still_allowed())return false;
+   // For this session only: never enable a disabled profile, register a
+   // substitute layout, modify defaults, or touch a different input method.
+   return profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,lang,CLSID_CybType,profile,nullptr,TF_IPPMF_FORSESSION)==S_OK&&
+       active_is(lang,profile);
+ };
  if(languages->ChangeCurrentLanguage(desired)!=S_OK)return false;
- LANGID after=0;TF_INPUTPROCESSORPROFILE next{};
- if(SUCCEEDED(languages->GetCurrentLanguage(&after))&&after==desired&&
-    SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&next))&&next.clsid==CLSID_CybType&&next.guidProfile==requested)return true;
- // Don't leave the application on an unexpected input method.
- if(GetFocus()==original_focus&&!protected_window()&&cybtype::enabled())languages->ChangeCurrentLanguage(before);
+ if(still_allowed()&&(active_is(desired,requested)||activate_own_from_stock(desired,requested)))return true;
+ // Do not touch a different focus or a revoked session. Otherwise try to
+ // restore the exact original profile, not merely its language.
+ const GUID& original=before==LangEn?ProfileEn:ProfileRu;
+ if(still_allowed()&&languages->ChangeCurrentLanguage(before)==S_OK&&
+    still_allowed()&&!active_is(before,original))activate_own_from_stock(before,original);
  return false;
 }
 class EditSession final:public ITfEditSession {
