@@ -303,6 +303,25 @@ test('unique missing internal letters are Smart-only exact repairs',()=>{
  assert(added>=1750,added);
 });
 
+test('unique extra neighboring internal letters are Smart-only exact repairs',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'../data/frequency-insertions.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,2267);
+ const settings={rules:{capitals:false,grammar:false,punctuation:false,yo:false,names:false}};
+ for(const [raw,word] of rows){
+   assert([...raw].some((_,i)=>i>0&&i<raw.length-1&&raw[i]!==raw[i-1]&&raw[i]!==raw[i+1]&&raw.slice(0,i)+raw.slice(i+1)===word));
+   const input=raw+' ',expected=word+' ';
+   assert.equal(correctTail(input,{...settings,mode:'lite'}).text,input);
+   const smart=correctTail(input,settings);
+   assert.equal(smart.text,expected,input);
+   assert(smart.changes.some(c=>c.rule==='typo'));
+   for(const exception of [raw,word])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   assert.equal(correctTail(input,{...settings,words:[raw]}).text,input);
+   assert.equal(correctTail(input,{rules:{...settings.rules,typo:false}}).text,input);
+   for(const protectedText of [raw+'99 ',raw+'@example.invalid ',raw.toUpperCase()+' ','git '+input])
+     assert.equal(correctTail(protectedText,settings).text,protectedText);
+ }
+});
+
 test('250 additional exact comma contexts stay bounded and reversible',()=>{
  const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'punctuation-new.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
  assert.equal(rows.length,250);

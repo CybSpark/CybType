@@ -163,15 +163,58 @@ def generate_missing(directory,layout,transpositions,repeats,splits):
                 pairs[raw]=next(iter(targets))
     return sorted(pairs.items())
 
-def render(pairs,transpositions,repeats,splits,missing):
+def generate_insertions(directory,layout,transpositions,repeats,splits,missing):
+    # Extra nonduplicate letter only BETWEEN two neighboring key strokes.
+    # A physical key must be next to BOTH intended keys in a staggered row
+    # geometry. The target must be an independently known curated word in
+    # the complete source. No unrestricted one-letter deletion search at
+    # runtime: emit an exact candidate only after all deletions have exactly
+    # one source/curated target and all existing rule keys are excluded.
+    lexicon=(ROOT/"rust-core/src/lexicon.rs").read_text(encoding="utf-8")
+    known=set(re.findall(r'"([^"]+)"',lexicon.split("pub const KNOWN:")[1].split("];")[0]))
+    names=set(re.findall(r'"([^"]+)"',lexicon.split("pub const NAMES:")[1].split("];")[0]))
+    direct=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const TYPO:")[1].split("];")[0]))
+    yo=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const YO:")[1].split("];")[0]))
+    original={lang:{word.lower() for word in load_words(directory,lang)} for lang in ("en","ru")}
+    occupied=known|names|direct|yo|set(dict(layout))|set(dict(transpositions))|set(dict(repeats))|set(dict(missing))
+    occupied|={piece for left,right,_ in splits for piece in (left,right)}
+    rows={"en":("qwertyuiop","asdfghjkl","zxcvbnm"),"ru":("йцукенгшщзхъ","фывапролджэ","ячсмитьбю")}
+    pairs={}
+    for lang in ("en","ru"):
+        opposite="ru" if lang=="en" else "en"
+        # Quarter-key units, three rows, bounded neighbor radius squared 20.
+        pos={ch:(x*4+offset,y*4) for y,(row,offset) in enumerate(zip(rows[lang],(0,1,3))) for x,ch in enumerate(row)}
+        def adjacent(a,b):
+            ax,ay=pos[a];bx,by=pos[b]
+            return a!=b and (ax-bx)**2+(ay-by)**2<=20
+        full=original[lang]
+        possible=full|known|names|direct|yo
+        for target in sorted(full&known):
+            if not 6<=len(target)<=23 or not all(ch in pos for ch in target):continue
+            for index in range(1,len(target)):
+                left,right=target[index-1:index+1]
+                if left==right:continue
+                for extra in pos:
+                    if not (adjacent(left,extra) and adjacent(right,extra)):continue
+                    raw=target[:index]+extra+target[index:]
+                    mapped=raw.translate(MAPS[lang])
+                    if raw in occupied or raw in full or mapped in occupied or mapped in original[opposite]:continue
+                    reverse={raw[:j]+raw[j+1:] for j in range(len(raw))}&possible
+                    if reverse!={target}:continue
+                    if raw in pairs and pairs[raw]!=target:raise ValueError("Ambiguous extra-letter candidate")
+                    pairs[raw]=target
+    return sorted(pairs.items())
+
+def render(pairs,transpositions,repeats,splits,missing,insertions):
     text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
     typo_text = "".join(f"{raw}\t{word}\n" for raw, word in transpositions)
     repeat_text = "".join(f"{raw}\t{word}\n" for raw, word in repeats)
     split_text = "".join(f"{left}\t{right}\t{word}\n" for left,right,word in splits)
     missing_text = "".join(f"{raw}\t{word}\n" for raw,word in missing)
+    insertion_text = "".join(f"{raw}\t{word}\n" for raw,word in insertions)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
- * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits and missing internal letters, corpus collision exclusion.
+ * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits, missing and extra internal letters, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
@@ -190,15 +233,19 @@ def render(pairs,transpositions,repeats,splits,missing):
   const missing=[
 """+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw,word in missing)+"""
   ];
-  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits,missing};
+  // Keep the new derived table compact until a Smart typo lookup needs it.
+  const insertions=""" + json.dumps(insertion_text,ensure_ascii=False,separators=(",",":")) + """;
+
+  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits,missing,insertions};
   root.CybTypeFrequencyPairs=pairs;
   root.CybTypeFrequencyTypos=typos;
   root.CybTypeFrequencyRepeats=repeats;
   root.CybTypeFrequencySplits=splits;
   root.CybTypeFrequencyMissing=missing;
+  root.CybTypeFrequencyInsertions=insertions;
 })(typeof globalThis!=='undefined'?globalThis:this);
 """
-    return text, typo_text, repeat_text, split_text, missing_text, js
+    return text, typo_text, repeat_text, split_text, missing_text, insertion_text, js
 
 def main():
     parser = argparse.ArgumentParser()
@@ -210,13 +257,14 @@ def main():
     repeats = generate_repeats(args.source,pairs,transpositions)
     splits = generate_splits(args.source,pairs,transpositions,repeats)
     missing = generate_missing(args.source,pairs,transpositions,repeats,splits)
-    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"data/frequency-splits.tsv", ROOT/"data/frequency-missing.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats,splits,missing)):
+    insertions = generate_insertions(args.source,pairs,transpositions,repeats,splits,missing)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"data/frequency-splits.tsv", ROOT/"data/frequency-missing.tsv", ROOT/"data/frequency-insertions.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats,splits,missing,insertions)):
         if args.check:
             if path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"Generated data mismatch: {path.name}")
         else:
             path.write_text(content, encoding="utf-8")
-    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; {len(splits)} exact split repairs; {len(missing)} unique missing internal letters; source English/Russian each checked against 50,000 entries")
+    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; {len(splits)} exact split repairs; {len(missing)} unique missing internal letters; {len(insertions)} unique extra neighboring internal letters; source English/Russian each checked against 50,000 entries")
 
 if __name__ == "__main__":
     main()

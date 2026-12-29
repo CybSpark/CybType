@@ -171,3 +171,12 @@ or "Date of birth" cannot bypass the check by splitting its words between
 two labels. The aggregate length stays bounded; only the selected
 field's associated descriptor is inspected, not neighboring control
 values. Ordinary multi-label fields continue to work.
+
+
+### 0.2.10 extra neighboring internal letters
+
+Smart typo correction adds exact, independently licensed candidates for
+an extra key that is adjacent to both intended surrounding keys. For
+example, `accdess` becomes `access`. Ambiguous deletions, valid corpus
+words, existing rules and mixed/technical input are excluded. Lite remains
+unchanged; no unrestricted fuzzy deletion search or new browser permissions.

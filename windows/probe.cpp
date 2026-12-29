@@ -216,10 +216,13 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"docment ")||!equals(normal,L"Document ")||!send_key(w,VK_F8)||!equals(normal,L"docment "))
    return report(55,"FAIL: exact Smart missing internal letter or exact undo failed.");
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"accdess ")||!equals(normal,L"Access ")||!send_key(w,VK_F8)||!equals(normal,L"accdess "))
+   return report(57,"FAIL: exact Smart extra neighboring letter or exact undo failed.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"cghjcbk ult "))return report(56,"FAIL: synthetic comma input not delivered.");
  if(!equals(normal,L"спросил, где "))return report(56,"FAIL: exact layout plus contextual comma.");
  if(!send_key(w,VK_F8)||!equals(normal,L"спросил ult "))return report(56,"FAIL: exact comma/layout undo.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap, repeated letter, split join, missing letter and contextual comma.\n";
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap, repeated letter, split join, missing letter, extra neighboring letter and contextual comma.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);

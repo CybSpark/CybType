@@ -230,6 +230,7 @@ fn frequency_typo(word:&str)->Option<&'static str>{
         let mut pairs:Vec<_>=include_str!("../../data/frequency-transpositions.tsv").lines()
             .chain(include_str!("../../data/frequency-repeats.tsv").lines())
             .chain(include_str!("../../data/frequency-missing.tsv").lines())
+            .chain(include_str!("../../data/frequency-insertions.tsv").lines())
             .filter_map(|line|line.split_once('\t')).collect();
         pairs.sort_unstable_by_key(|(raw,_)|*raw);
         pairs
@@ -336,7 +337,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if let Some(t) = find(TYPO,&w) {
         if !personal.locked(&w) && !personal.has_exception(t) { next = case_like(&next,t); }
     } else if mode==Mode::Smart&&!layout&&!source_veto&&!is_known(&w,personal) {
-        // Only a unique adjacent-swap, repeated-letter or missing-letter candidate prevalidated against the
+        // Only a unique adjacent-swap, repeated-letter, missing-letter or extra-neighbor candidate prevalidated against the
         // full independent same-language corpus and our curated dictionary.
         if let Some(t)=frequency_typo(&w){
             if !frequency_target(&w)&&contains(KNOWN,t)&&!personal.has_exception(t)&&!personal.locked(&w)
@@ -928,6 +929,39 @@ mod tests {
             }
         }
         assert!(added>=1750,"new conservative missing letters {added}");
+    }
+    #[test]
+    fn exact_extra_neighbor_letters_preserve_lite_and_word_policy(){
+        let mut added=0;
+        let mut total=0;
+        for line in include_str!("../../data/frequency-insertions.tsv").lines(){
+            total+=1;
+            let (raw,word)=line.split_once('\t').unwrap();
+            assert_eq!(frequency_typo(raw),Some(word));
+            let letters:Vec<char>=raw.chars().collect();
+            assert!((1..letters.len()-1).any(|i|{let mut candidate=letters.clone();
+                let extra=candidate.remove(i);
+                extra!=letters[i-1]&&extra!=letters[i+1]&&candidate.iter().collect::<String>()==word}));
+            let input=format!("{raw} ");let expected=format!("{word} ");
+            let p=Personal::default();
+            let lite=correct_boundary(&input,Mode::Lite,&p);let smart=correct_boundary(&input,Mode::Smart,&p);
+            if lite.text!=input||smart.text!=expected{continue;}
+            added+=1;
+            assert!(!smart.layout_changed);
+            assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,input);
+            for exception in [raw,word]{
+                let mut p=Personal::default();assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            let mut custom=Personal::default();assert!(custom.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&custom).text,input);
+            assert_eq!(correct_boundary(&format!("git {input}"),Mode::Smart,&p).text,format!("git {input}"));
+            for protected in [format!("{raw}99 "),format!("{raw}@example.invalid "),format!("{} ",raw.to_uppercase())]{
+                assert_eq!(correct_boundary(&protected,Mode::Smart,&p).text,protected);
+            }
+        }
+        assert_eq!(total,2267);
+        assert!(added>=2200,"new conservative extra neighbor letters {added}");
     }
     #[test]
     fn exact_frequency_split_pairs_preserve_lite_and_exceptions(){

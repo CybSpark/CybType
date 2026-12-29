@@ -1,6 +1,6 @@
 /* CybType: conservative, offline text rules; no input tracking or storage. */
 (function (root, factory) {
-  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats,splits:root.CybTypeFrequencySplits,missing:root.CybTypeFrequencyMissing};
+  const data = typeof module === 'object' && module.exports ? require('./frequency-data.js') : {layout:root.CybTypeFrequencyPairs,typos:root.CybTypeFrequencyTypos,repeats:root.CybTypeFrequencyRepeats,splits:root.CybTypeFrequencySplits,missing:root.CybTypeFrequencyMissing,insertions:root.CybTypeFrequencyInsertions};
   const api = factory(data||{});
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.CybTypeEngine = api;
@@ -11,7 +11,8 @@
   // Lite/Off session never builds the large Maps or target Set.
   let frequencyPairs,frequencyTypos,frequencySplits,frequencyTargets;
   const layoutIndex=()=>frequencyPairs??(frequencyPairs=new Map(frequencyData.layout||[]));
-  const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[])]));
+  const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[]),
+    ...(typeof frequencyData.insertions==='string'&&frequencyData.insertions ? frequencyData.insertions.trimEnd().split('\n').map(line=>line.split('\t')) : [])]));
   const splitIndex=()=>frequencySplits??(frequencySplits=new Map(frequencyData.splits||[]));
   const targetIndex=()=>frequencyTargets??(frequencyTargets=new Set(layoutIndex().values()));
   const layoutVeto=new Set(['рук','tot','nen']);
