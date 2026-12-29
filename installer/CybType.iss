@@ -54,6 +54,8 @@ Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\windows\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\windows\README-x86.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\windows\WORD-ACCEPTANCE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\windows\CHATGPT-ACCEPTANCE.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\windows\COMPATIBILITY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "INSTALL-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "rust-notices\*"; DestDir: "{app}\rust-notices"; Flags: ignoreversion recursesubdirs createallsubdirs
 

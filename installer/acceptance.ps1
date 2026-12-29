@@ -69,6 +69,16 @@ function Require-Exit([string]$Exe,[string[]]$Arguments,[int]$TimeoutMs=90000) {
     if($code -ne 0){throw "Unexpected exit $code from $Exe"}
 }
 function Test-Registered {
+    foreach($doc in 'WORD-ACCEPTANCE.md','CHATGPT-ACCEPTANCE.md','COMPATIBILITY.md'){
+        $source=Join-Path 'windows' $doc
+        $installedDoc=Join-Path $base $doc
+        if(!(Test-Path -LiteralPath $installedDoc -PathType Leaf) -or
+           (Get-FileHash -LiteralPath $installedDoc -Algorithm SHA256).Hash -ne
+           (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash){
+            throw "Missing or mismatched installed acceptance documentation: $doc"
+        }
+    }
+    Write-Host 'PASS: installed acceptance and compatibility instructions match source.'
     foreach($arch in @('x64','x86')) {
         $view=if($arch -eq 'x64'){'Registry64'}else{'Registry32'}
         $entry=Read-Registration $view

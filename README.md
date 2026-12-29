@@ -10,6 +10,16 @@ A lightweight, offline RU/EN input-assistance prototype and touch-typing trainer
 
 **v0.2.2-preview:** expanded conservative input rules, opt-in numeric lesson progress and a separate experimental Windows TSF input method. Both use a restrained, local-first interface. Earlier releases may retain the previous appearance.
 
+## Choose an input path
+
+- **Without extra Windows keyboard profiles:** the offline editor or the separate
+  [browser extension](browser-extension/README.md), with explicit field activation.
+- **Native Windows preview:** two additional CybType TSF profiles; standard RU/EN
+  remain unchanged. Actual compatibility depends on a positively verified input
+  surface. Review the [compatibility matrix](windows/COMPATIBILITY.md).
+- **Ordinary-layout Office experiment:** [fixed-rule trial](office-preview/README.md)
+  in a disposable profile only; real Office behavior is not yet verified.
+
 ## Run now
 
 Open **CybType.html** in a modern browser. It contains all scripts/styles and runs offline on Windows, Linux and macOS. Hardware keyboard shortcuts depend on the platform. No installation, account, network or global keyboard monitoring is needed.

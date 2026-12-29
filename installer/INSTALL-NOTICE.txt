@@ -36,7 +36,16 @@ the same build directory while its files remain. Restart test applications
 deletion operations. The old module cannot accept consent from a panel in a
 different build directory.
 
-Microsoft Word is an unverified, separately gated test candidate. Actual
-browser support varies by text field and its input scope.
+Microsoft Word is a separately gated, limited test candidate; earlier real
+Word x86 synthetic checks do not prove general compatibility. Native
+Chrome/Edge tests are pass-through only. ChatGPT Desktop has a stage-only
+diagnostic, not established correction support. Read COMPATIBILITY.md,
+WORD-ACCEPTANCE.md and CHATGPT-ACCEPTANCE.md in the installed directory.
+
+The TSF installer registers two additional CybType profiles, not replacements
+for standard RU/EN. Existing/default keyboards remain untouched. If you want
+ordinary RU/EN only, use the standalone offline HTML editor or the independent
+browser extension (explicit selected field, no OS layout switch); the Office
+ordinary-layout trial is disposable-profile only.
 
 Security preview: rejects unsafe installation directory ownership/ACLs and unverified or conflicting registrations. Classic Notepad no longer switches profiles on Space; fresh scope is required before RichEdit committed-range access.
