@@ -1,0 +1,30 @@
+name: Bounded Rust and JavaScript lexical audit
+on:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'rust-core/examples/cross_runtime_probe.rs'
+      - 'tools/cross_runtime_audit.js'
+      - '.github/workflows/cross-runtime-audit.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: cargo build --locked --release --manifest-path rust-core/Cargo.toml --example cross_runtime_probe
+      - name: Compare bounded lexical decisions (report policy differences)
+        run: |
+          set -o pipefail
+          node tools/cross_runtime_audit.js rust-core/target/release/examples/cross_runtime_probe | tee cross-runtime-audit.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CybType-Cross-Runtime-Audit
+          path: cross-runtime-audit.txt
+          if-no-files-found: warn
