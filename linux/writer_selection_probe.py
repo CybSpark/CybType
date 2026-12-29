@@ -11,6 +11,25 @@ import re
 import sys
 
 WORD = re.compile(r"(?:[a-zA-Z]{2,40}|[а-яА-ЯёЁ]{2,40})\Z")
+STYLE_PROPERTIES = ("CharWeight", "CharPosture", "CharFontName", "CharHeight",
+                    "CharColor", "CharBackColor", "CharUnderline", "CharStrikeout",
+                    "CharStyleName", "HyperLinkURL")
+
+
+def uniform_style(selected):
+    # Missing/ambiguous explicit properties fail closed. This is a bounded
+    # fixture policy, not a proof of every Writer rich-text feature.
+    values = []
+    for name in STYLE_PROPERTIES:
+        state = selected.getPropertyState(name)
+        if getattr(state, "value", "") not in ("DIRECT_VALUE", "DEFAULT_VALUE"):
+            return None
+        value = selected.getPropertyValue(name)
+        if name == "HyperLinkURL" and value != "":
+            return None
+        values.append((name, state.value, value))
+    return tuple(values)
+
 
 
 class ExactCore:
@@ -84,9 +103,8 @@ def try_explicit_selection(doc, controller, desktop, core):
     if (latest is None or latest.getString() != raw or
         body.compareRegionStarts(selected, latest) != 0 or body.compareRegionEnds(selected, latest) != 0):
         return False
-    weight = latest.getPropertyValue("CharWeight")
-    state = latest.getPropertyState("CharWeight")
-    if weight not in (100.0, 150.0) or getattr(state, "value", "") == "AMBIGUOUS_VALUE":
+    style = uniform_style(latest)
+    if style is None:
         return False
     manager = doc.getUndoManager()
     manager.enterUndoContext("CybType synthetic selection")
@@ -94,7 +112,7 @@ def try_explicit_selection(doc, controller, desktop, core):
         current = selected_range(doc, controller, desktop)
         if (current is None or current.getString() != raw or
             body.compareRegionStarts(latest, current) != 0 or body.compareRegionEnds(latest, current) != 0 or
-            current.getPropertyValue("CharWeight") != weight or current.getPropertyState("CharWeight") != state):
+            uniform_style(current) != style):
             return False
         current.setString(replacement)
     finally:
@@ -118,12 +136,18 @@ def run_selection_fixture(doc, controller, desktop):
         cursor.goRight(len("before "), False)
         cursor.goRight(len(raw), True)
         cursor.CharWeight = 150.0
+        cursor.CharColor = 0x336699
+        cursor.CharHeight = 13.0
         controller.select(cursor)
         if controller.getViewCursor().getString() != raw:
             raise RuntimeError("EXACT_SYNTHETIC_SELECTION_UNAVAILABLE")
 
     for raw, corrected in (("ghbdtn", "привет"), ("recieve", "receive")):
         set_fixture(raw)
+        selected = selected_range(doc, controller, desktop)
+        expected_style = uniform_style(selected)
+        if expected_style is None:
+            raise RuntimeError("SYNTHETIC_UNIFORM_STYLE_UNAVAILABLE")
         if not try_explicit_selection(doc, controller, desktop, core):
             raise RuntimeError("EXPLICIT_SELECTION_NOT_APPLIED")
         if doc.getText().getString() != "before " + corrected + " after":
@@ -132,7 +156,7 @@ def run_selection_fixture(doc, controller, desktop):
         cursor.gotoStart(False)
         cursor.goRight(len("before "), False)
         cursor.goRight(len(corrected), True)
-        if cursor.getPropertyValue("CharWeight") != 150.0:
+        if uniform_style(cursor) != expected_style:
             raise RuntimeError("EXPLICIT_SELECTION_STYLE_MISMATCH")
         stage("SELECTION_EXACT_CORRECTION_AND_STYLE")
         manager = doc.getUndoManager()
@@ -145,7 +169,7 @@ def run_selection_fixture(doc, controller, desktop):
         cursor.gotoStart(False)
         cursor.goRight(len("before "), False)
         cursor.goRight(len(raw), True)
-        if cursor.getPropertyValue("CharWeight") != 150.0:
+        if uniform_style(cursor) != expected_style:
             raise RuntimeError("EXPLICIT_SELECTION_UNDO_STYLE_MISMATCH")
         stage("SELECTION_EXACT_NATIVE_UNDO")
     for raw in ("ghbdtn42", "hello.txt", "hello", "docment"):
@@ -162,4 +186,37 @@ def run_selection_fixture(doc, controller, desktop):
     if doc.getText().getString() != "before ghbdtn after":
         raise RuntimeError("COLLAPSED_SELECTION_MODEL_CHANGED")
     stage("SELECTION_COLLAPSED_LITERAL")
+
+    # Mixed attributes must not be flattened, even though the token is known.
+    set_fixture("ghbdtn")
+    body = doc.getText()
+    initial = body.createTextCursor()
+    initial.gotoStart(False)
+    initial.goRight(len("before "), False)
+    initial.goRight(3, True)
+    initial.CharWeight = 100.0
+    mixed = body.createTextCursor()
+    mixed.gotoStart(False)
+    mixed.goRight(len("before "), False)
+    mixed.goRight(6, True)
+    controller.select(mixed)
+    actual_mixed = selected_range(doc, controller, desktop)
+    if actual_mixed is None or uniform_style(actual_mixed) is not None:
+        raise RuntimeError("MIXED_SELECTION_METADATA_UNVERIFIED")
+    if try_explicit_selection(doc, controller, desktop, core):
+        raise RuntimeError("MIXED_SELECTION_CHANGED")
+    if body.getString() != "before ghbdtn after":
+        raise RuntimeError("MIXED_SELECTION_MODEL_CHANGED")
+    stage("SELECTION_MIXED_STYLE_LITERAL")
+
+    set_fixture("ghbdtn")
+    link = selected_range(doc, controller, desktop)
+    if link is None:
+        raise RuntimeError("HYPERLINK_SELECTION_UNAVAILABLE")
+    link.HyperLinkURL = "https://example.invalid/"
+    if try_explicit_selection(doc, controller, desktop, core):
+        raise RuntimeError("HYPERLINK_SELECTION_CHANGED")
+    if body.getString() != "before ghbdtn after" or link.HyperLinkURL != "https://example.invalid/":
+        raise RuntimeError("HYPERLINK_SELECTION_MODEL_CHANGED")
+    stage("SELECTION_HYPERLINK_LITERAL")
     stage("WRITER_EXPLICIT_SELECTION_FIXTURE_COMPLETE")

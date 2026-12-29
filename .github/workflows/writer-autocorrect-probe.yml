@@ -35,6 +35,8 @@ jobs:
           grep -qx TRIAL_EXACT_APP_LOCAL_CORRECTION writer-probe-stages.txt
           grep -qx WRITER_PRIVATE_PROFILE_FIXTURE_COMPLETE writer-probe-stages.txt
           grep -qx WRITER_EXPLICIT_SELECTION_FIXTURE_COMPLETE writer-probe-stages.txt
+          grep -qx SELECTION_MIXED_STYLE_LITERAL writer-probe-stages.txt
+          grep -qx SELECTION_HYPERLINK_LITERAL writer-probe-stages.txt
           test "$(grep -xc SELECTION_EXACT_CORRECTION_AND_STYLE writer-probe-stages.txt)" = 2
           test "$(grep -xc SELECTION_EXACT_NATIVE_UNDO writer-probe-stages.txt)" = 2
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
