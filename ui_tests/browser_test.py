@@ -161,6 +161,29 @@ def main():
             assert min(ratios)>=4.5,(theme_name,ratios)
         assert not requests,requests
         assert not errors,errors
+        # Public README screenshots: a fresh offline editor with actual
+        # synthetic corrections and an idle trainer (not automated WPM).
+        demo=browser.new_page(viewport={"width":1280,"height":920},device_scale_factor=1)
+        demo_requests=[];demo_errors=[]
+        demo.on("request",lambda req:demo_requests.append(req.url) if req.url.startswith(("http:","https:")) else None)
+        demo.on("pageerror",lambda e:demo_errors.append(str(e)))
+        demo.goto((ROOT/"CybType.html").as_uri())
+        demo.get_by_role("button",name="Светлая тема").click()
+        raw="ghtdtn! я проверил что документ готов.\nздра вствуйте! зеленый текст исправлен.\nрудддщ world."
+        expected="Привет! Я проверил, что документ готов.\nЗдравствуйте! Зелёный текст исправлен.\nHello world."
+        demo.locator("#editor").fill(raw)
+        demo.locator("#check-text").click()
+        expect(demo.locator("#editor")).to_have_value(expected)
+        demo.screenshot(path=str(ROOT/"screenshots/readme-editor.png"),full_page=True)
+        demo.locator("[data-tab=trainer]").click()
+        demo.get_by_role("button",name="Тёмная тема").click()
+        demo.get_by_role("checkbox",name="С помощником").uncheck()
+        expect(demo.locator(".ct-trainer-input")).to_have_value("")
+        assert demo.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        demo.screenshot(path=str(ROOT/"screenshots/readme-trainer.png"),full_page=True)
+        assert not demo_requests,demo_requests
+        assert not demo_errors,demo_errors
+        demo.close()
         browser.close()
 if __name__=="__main__":
     (ROOT/"screenshots").mkdir(exist_ok=True);main()
