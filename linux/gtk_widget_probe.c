@@ -114,28 +114,35 @@ int main(int argc,char **argv){
     }else if(exact(f.ordinary,"hello ghbdtn ")){
         stage("GTK_ORDINARY_LITERAL_NOT_A_CORRECTION_PASS");
     }else goto done;
+    // Exercise focus transfer while the initial ordinary metadata is still
+    // current, rather than assuming a toolkit replays it on later re-focus.
     rc=9;
-    if(!focus_widget(&f,f.password,TRUE)||!type(&f,f.password,"ghbdtn ghbdtn ")||
-       !exact(f.password,"ghbdtn ghbdtn "))goto done;
-    stage("GTK_PASSWORD_LITERAL");
+    const char *committed=corrected?"hello привет ":"hello ghbdtn ";
+    const char *raw=corrected?"hello привет ghbdtn":"hello ghbdtn ghbdtn";
+    if(!type(&f,f.ordinary,"ghbdtn"))goto done;
+    gboolean pending=corrected&&exact(f.ordinary,committed);
+    if(pending)stage("GTK_OWNED_PREEDIT_PENDING");
+    else if(exact(f.ordinary,raw))stage("GTK_FOCUS_TEST_LITERAL_NO_PREEDIT");
+    else goto done;
     rc=10;
+    if(!focus_widget(&f,f.password,TRUE)||!exact(f.password,""))goto done;
+    if(exact(f.ordinary,raw))stage(pending?"GTK_FOCUS_RAW_OLD_WIDGET_ONLY":"GTK_FOCUS_LITERAL_OLD_WIDGET_ONLY");
+    else if(pending&&exact(f.ordinary,committed))stage("GTK_FOCUS_RAW_PREEDIT_LOSS_BLOCKER");
+    else goto done;
+    if(!type(&f,f.password,"ghbdtn ghbdtn ")||!exact(f.password,"ghbdtn ghbdtn "))goto done;
+    stage("GTK_PASSWORD_LITERAL");
+    stage("GTK_PRIVATE_WIDGET_NO_STALE_PREEDIT");
+    rc=11;
     if(!focus_widget(&f,f.unverified,TRUE)||!type(&f,f.unverified,"ghbdtn ghbdtn ")||
        !exact(f.unverified,"ghbdtn ghbdtn "))goto done;
     stage("GTK_NO_SPELLCHECK_LITERAL");
-    rc=11;
-    if(!focus_widget(&f,f.ordinary,TRUE)||!type(&f,f.ordinary,"hello ghbdtn"))goto done;
-    if(corrected&&!exact(f.ordinary,"hello "))goto done;
-    if(!corrected&&!exact(f.ordinary,"hello ghbdtn"))goto done;
-    if(!focus_widget(&f,f.password,TRUE))goto done;
-    if(!exact(f.password,""))goto done;
-    // If a real widget cancels raw preedit on loss of focus, do not claim
-    // ordinary production readiness. We explicitly surface that blocker.
-    if(exact(f.ordinary,"hello ghbdtn"))stage("GTK_FOCUS_RAW_OLD_WIDGET_ONLY");
-    else if(corrected&&exact(f.ordinary,"hello "))stage("GTK_FOCUS_RAW_PREEDIT_LOSS_BLOCKER");
-    else goto done;
     rc=12;
-    if(!type(&f,f.password,"ghbdtn ")||!exact(f.password,"ghbdtn "))goto done;
-    stage("GTK_PRIVATE_WIDGET_NO_STALE_PREEDIT");
+    if(!focus_widget(&f,f.ordinary,TRUE))goto done;
+    if(!type(&f,f.ordinary,"hello ")||!exact(f.ordinary,"hello "))goto done;
+    if(!type(&f,f.ordinary,"ghbdtn "))goto done;
+    if(exact(f.ordinary,"hello привет "))stage("GTK_REFOCUS_EXACT_RUST_CORRECTION");
+    else if(exact(f.ordinary,"hello ghbdtn "))stage("GTK_REFOCUS_LITERAL_METADATA_UNVERIFIED");
+    else goto done;
     stage("GTK_SYNTHETIC_WIDGET_FIXTURE_COMPLETE");rc=0;
 done:
     gtk_widget_destroy(f.window);pump(20);g_object_unref(bus);
