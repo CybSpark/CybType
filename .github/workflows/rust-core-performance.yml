@@ -53,3 +53,13 @@ jobs:
           cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example throughput
           echo 'Candidate: reduced allocations'
           cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example throughput
+
+      - name: Benchmark prefix suggestions against the last accepted implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp candidate/rust-core/examples/suggestion_throughput.rs previous/rust-core/examples/suggestion_throughput.rs
+          echo 'Previous accepted prefix lookup (unchanged since 0184100)'
+          cargo run --locked --release --manifest-path previous/rust-core/Cargo.toml --example suggestion_throughput
+          echo 'Candidate bounded sorted prefix lookup'
+          cargo run --locked --release --manifest-path candidate/rust-core/Cargo.toml --example suggestion_throughput

@@ -405,15 +405,26 @@ pub fn suggest(prefix: &str, personal: &Personal) -> Vec<String> {
     if !plain_word(prefix) || prefix.chars().count() < 3 || prefix.encode_utf16().count() > 40 {
         return Vec::new();
     }
-    let prefix = fold(prefix);
+    let prefix = fold_view(prefix);
     if personal.locked(&prefix) { return Vec::new(); }
-    let mut found: Vec<&str> = KNOWN.iter().copied()
-        .chain(personal.words.iter().map(String::as_str))
-        .filter(|s| s.starts_with(&prefix) && *s!=prefix && !personal.has_exception(s))
-        .collect();
-    found.sort_unstable_by(|a,b| a.chars().count().cmp(&b.chars().count()).then_with(|| a.cmp(b)));
-    found.dedup();
-    found.into_iter().take(3).map(str::to_owned).collect()
+    // Both lexicons are sorted. Restrict lookup to the contiguous prefix
+    // ranges and retain only the three best unique matches. Ranking and
+    // exclusion checks stay identical; this is only an allocation optimization.
+    let key=prefix.as_ref();
+    let base=KNOWN.partition_point(|word| *word<key);
+    let custom=personal.words.partition_point(|word| word.as_str()<key);
+    let candidates=KNOWN[base..].iter().copied().take_while(|word|word.starts_with(key))
+        .chain(personal.words[custom..].iter().map(String::as_str).take_while(|word|word.starts_with(key)));
+    let mut best:[Option<(&str,usize)>;3]=[None;3];
+    for word in candidates {
+        if word==key||personal.has_exception(word)||best.iter().flatten().any(|(w,_)|*w==word){continue;}
+        let rank=(word,word.chars().count());
+        if let Some(position)=best.iter().position(|entry|entry.map_or(true,|(w,n)|(rank.1,rank.0)<(n,w))){
+            for i in (position+1..best.len()).rev(){best[i]=best[i-1];}
+            best[position]=Some(rank);
+        }
+    }
+    best.into_iter().flatten().map(|(word,_)|word.to_owned()).collect()
 }
 
 /// Bounded UTF-16 ABI; returns number of output UTF-16 units, -1 on invalid
@@ -926,6 +937,35 @@ mod tests {
         assert!(p.words.windows(2).all(|pair|pair[0]<pair[1]));
         assert!(p.exceptions.windows(2).all(|pair|pair[0]<pair[1]));
         assert!(p.shortcuts.windows(2).all(|pair|pair[0].0<pair[1].0));
+    }
+    #[test]
+    fn prefix_index_matches_original_rank_and_exceptions() {
+        fn old(prefix:&str,personal:&Personal)->Vec<String>{
+            if !plain_word(prefix)||prefix.chars().count()<3||prefix.encode_utf16().count()>40{return Vec::new();}
+            let prefix=fold(prefix);
+            if personal.locked(&prefix){return Vec::new();}
+            let mut found:Vec<&str>=KNOWN.iter().copied().chain(personal.words.iter().map(String::as_str))
+                .filter(|s|s.starts_with(&prefix)&&*s!=prefix&&!personal.has_exception(s)).collect();
+            found.sort_unstable_by(|a,b|a.chars().count().cmp(&b.chars().count()).then_with(||a.cmp(b)));
+            found.dedup();found.into_iter().take(3).map(str::to_owned).collect()
+        }
+        let empty=Personal::default();let mut configured=Personal::default();
+        for word in ["достоверность","достопримечательность","достойный","keyboard","keyboards","keyframe","keyboardcustom","процесс","процессор","программа","прочитано","программирование"]{
+            assert!(configured.add_word(word));
+        }
+        for word in ["достоверность","keyboard","программа","процессор","key"]{assert!(configured.add_exception(word));}
+        let mut prefixes=std::collections::BTreeSet::new();
+        for word in KNOWN.iter().copied().chain(configured.words.iter().map(String::as_str)){
+            for (end,_) in word.char_indices().skip(3){prefixes.insert(&word[..end]);}
+            prefixes.insert(word);
+        }
+        for personal in [&empty,&configured]{
+            for prefix in &prefixes{
+                assert_eq!(suggest(prefix,personal),old(prefix,personal),"{prefix}");
+                assert_eq!(suggest(&prefix.to_uppercase(),personal),old(&prefix.to_uppercase(),personal),"{prefix}");
+            }
+            for prefix in ["","gh","foo@bar","123","аbв","ёёё","я","zzzzzz"]{assert_eq!(suggest(prefix,personal),old(prefix,personal));}
+        }
     }
     #[test]
     fn safe_suggestions() {
