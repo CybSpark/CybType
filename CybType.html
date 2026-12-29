@@ -604,6 +604,17 @@ kbd {
   .switch { appearance: auto; width: 24px; flex-basis: 24px; height: 24px; }
   .switch::before { display:none; }
 }
+
+/* Per-lesson target-key feedback. No extra visual treatment in idle state. */
+.ct-trainer-weak-keys {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 8px 0 4px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ct-trainer-weak-keys[hidden] { display: none; }
 </style>
 
 </head><body>
@@ -17104,15 +17115,37 @@ kbd {
     while (a.length - end > start && b.length - end > start && a[a.length - end - 1] === b[b.length - end - 1]) end++;
     return { start, removed: a.slice(start, a.length - end).join(""), inserted: b.slice(start, b.length - end).join("") };
   }
-  function recordInput(stats, previous, next, target) {
-    const { start, inserted } = diffInsert(previous, next);
-    const expected = chars(target);
+  function recordDelta(stats, delta, target, keyErrors=null) {
+    const { start, inserted } = delta, expected = chars(target);
     let attempts = stats.attempts, errors = stats.errors;
     for (const [i, ch] of chars(inserted).entries()) {
       attempts++;
-      if (ch !== expected[start + i]) errors++;
+      const key=expected[start+i];
+      if (ch !== key) {
+        errors++;
+        // Count only the expected character from the built-in lesson.
+        // Never retain the typed erroneous character, text, time or event.
+        // Extra input past the target has no expected key.
+        if(keyErrors&&key!==undefined)keyErrors.set(key,Math.min(10000000,(keyErrors.get(key)||0)+1));
+      }
     }
     return { attempts, errors };
+  }
+  function recordInput(stats, previous, next, target) {
+    return recordDelta(stats,diffInsert(previous,next),target);
+  }
+  function weakestKeys(counts){
+    return [...counts].filter(([,n])=>n>0).sort((a,b)=>b[1]-a[1]||(a[0]<b[0]?-1:a[0]>b[0]?1:0))
+      .slice(0,3).map(([key,errors])=>({key,errors}));
+  }
+  function practiceText(trouble,language) {
+    // All keys come from the predefined exercise target, not typed input.
+    // The short drill uses fixed home-row scaffolding and never becomes a
+    // normal lesson result or a storage bucket.
+    const home=language==="ru"?"фыва":"asdf";
+    const keys=trouble.map(item=>item.key).filter(key=>key!==" ").slice(0,3);
+    if(!keys.length)return home.slice(0,2)+" "+home.slice(2)+" "+home+" "+home.slice(0,2)+" "+home.slice(2);
+    return keys.map(key=>key.repeat(3)+" "+home[0]+key+home[1]+" "+key+home[2]+key).join(" ");
   }
   function metrics(stats, elapsedMs, display, target) {
     const seconds = Math.max(0, elapsedMs / 1000), minutes = seconds / 60;
@@ -17248,20 +17281,22 @@ kbd {
       card.append(values[key], make("span", "stat-label", name));
       statsBox.append(card);
     }
+    const weak=make("p","weak-keys");
+    weak.setAttribute("aria-label","Сложные клавиши текущего урока");
     const progress = make("progress", "progress");
     progress.max = 100; progress.setAttribute("aria-label", "Прогресс урока");
-    const actions = make("div", "actions"), pause = button("Пауза"), reset = button("Сначала"), advance = button("Следующий урок");
-    actions.append(pause, reset, advance);
+    const actions = make("div", "actions"), pause = button("Пауза"), reset = button("Сначала"), advance = button("Следующий урок"), practice=button("Тренировать сложные клавиши");
+    actions.append(pause, reset, advance, practice);
     const history = make("section", "history");
     history.append(make("h3", "history-title", "Результаты текущего урока"));
     const summary = make("div", "history-summary");
     const remember = checkbox(false), erase = button("Очистить результаты");
     const historyControls = make("div", "history-controls");
     historyControls.append(field("Хранить итоги на этом устройстве", remember), erase);
-    history.append(summary, historyControls, make("p", "description", "Сохраняются только суммарные числа завершённых уроков, без текста и истории ввода. По умолчанию — только до закрытия страницы."));
-    box.append(prompt, guide, input, statsBox, progress, actions, status, history);
+    history.append(summary, historyControls, make("p", "description", "Сохраняются только суммарные числа завершённых уроков, без текста и истории ввода. По умолчанию — только до закрытия страницы. Сложные клавиши показываются только в текущем уроке и не сохраняются."));
+    box.append(prompt, guide, input, statsBox, weak, progress, actions, status, history);
     container.append(box);
-    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer, startMode, mixedMode;
+    let target, display, stats, corrections, started, activeSince, elapsed, paused, complete, composing, timer, startMode, mixedMode, keyErrors, drillTarget;
     let message = "", records = sanitizeAggregates(null);
     let storage;
     try {
@@ -17334,21 +17369,31 @@ kbd {
       input.setAttribute("aria-describedby", guide.hidden ? "" : guide.id);
       const key = expected[m.prefix];
       guide.textContent = "Следующая клавиша: " + keyHint(key, language.value);
+      const trouble=weakestKeys(keyErrors);
+      weak.hidden=!started;
+      const feedback=trouble.length
+        ? "Сложные клавиши: "+trouble.map(({key,errors})=>(key===" "?"Пробел":key)+" — "+errors).join(" · ")
+        : "Ошибок на конкретных клавишах пока нет.";
+      if(weak.textContent!==feedback)weak.textContent=feedback;
       renderHistory();
       input.disabled = paused || complete;
       pause.disabled = complete;
       pause.textContent = paused ? "Продолжить" : "Пауза";
-      advance.disabled = !complete || Number(lesson.value) >= lessons[language.value].length - 1;
+      advance.disabled = !complete || (!drillTarget&&Number(lesson.value) >= lessons[language.value].length - 1);
+      advance.textContent=drillTarget?"Вернуться к уроку":"Следующий урок";
+      practice.disabled=!complete||!trouble.length;
       const statusText = message || (mixedMode ? "Режим помощника изменился. Для этого урока итоги не сохраняются." :
-        complete ? "Урок завершён! Отличная работа." : paused ? "Тренировка на паузе." :
+        complete ? (drillTarget?"Разминка завершена. Итог обычного урока не изменился.":"Урок завершён! Отличная работа.") : paused ? "Тренировка на паузе." :
         assisted.checked && activeMode() === "raw" ? "Основной помощник выключен. Сейчас тренировка без исправлений." :
+        drillTarget?"Разминка по сложным клавишам · отдельно от итогов уроков":
         "Урок " + (Number(lesson.value) + 1) + " из " + lessons[language.value].length);
       // Do not repeatedly announce identical status on every keystroke.
       if (status.textContent !== statusText) status.textContent = statusText;
     }
-    function startLesson(focus = false) {
-      target = lessons[language.value][Number(lesson.value)].text;
-      display = ""; input.value = ""; stats = { attempts: 0, errors: 0 };
+    function startLesson(focus = false,practiceTarget=null) {
+      drillTarget=practiceTarget;
+      target = drillTarget||lessons[language.value][Number(lesson.value)].text;
+      display = ""; input.value = ""; stats = { attempts: 0, errors: 0 };keyErrors=new Map();
       corrections = 0; started = false; activeSince = null; elapsed = 0;
       paused = false; complete = false; composing = false; startMode = null; mixedMode = false; message = "";
       updateClock(); render();
@@ -17376,9 +17421,9 @@ kbd {
       const config = settings(), mode = activeMode(config);
       if (!started) { activeSince = now(); started = true; startMode = mode; updateClock(); }
       else if (mode !== startMode) mixedMode = true;
-      stats = recordInput(stats, display, raw, target);
+      const delta = diffInsert(display,raw);
+      stats = recordDelta(stats,delta,target,keyErrors);
       message = "";
-      const delta = diffInsert(display, raw);
       if (mode === "assist" && delta.inserted && !delta.removed &&
           delta.start + chars(delta.inserted).length === chars(raw).length &&
           !target.startsWith(raw) && root.CybTypeEngine && typeof root.CybTypeEngine.correctTail === "function") {
@@ -17395,7 +17440,7 @@ kbd {
         complete = true; stopTime();
         const duration = Math.round(elapsed);
         // Ignore zero-duration programmatic fills and excessively long sessions.
-        if (!mixedMode && duration >= 1000 && duration <= 86400000) {
+        if (!drillTarget && !mixedMode && duration >= 1000 && duration <= 86400000) {
           records = addResult(records, modeKey(startMode),
             { ...stats, ms:duration, fixes:corrections });
           if (remember.checked) persist();
@@ -17420,7 +17465,7 @@ kbd {
     lesson.addEventListener("change", () => startLesson());
     assisted.addEventListener("change", () => {
       if (started) {
-        startLesson();
+        startLesson(false,drillTarget);
         message = "Режим изменён. Урок начат сначала для раздельной статистики.";
       }
       render();
@@ -17441,9 +17486,15 @@ kbd {
       updateClock(); render();
       if (!paused) input.focus();
     });
-    reset.addEventListener("click", () => startLesson(true));
+    reset.addEventListener("click", () => startLesson(true,drillTarget));
+    practice.addEventListener("click",()=>{
+      if(!complete||!keyErrors.size)return;
+      startLesson(true,practiceText(weakestKeys(keyErrors),language.value));
+    });
     advance.addEventListener("click", () => {
-      if (!complete || Number(lesson.value) >= lessons[language.value].length - 1) return;
+      if(!complete)return;
+      if(drillTarget){startLesson(true);return;}
+      if(Number(lesson.value) >= lessons[language.value].length - 1)return;
       lesson.value = String(Number(lesson.value) + 1); startLesson(true);
     });
     const startupMessage = message;
@@ -17452,10 +17503,12 @@ kbd {
     return {
       reset: startLesson,
       getMetrics: () => ({ ...metrics(stats, age(), display, target), corrections, paused, mixedMode }),
-      destroy() { if (timer !== undefined) clearInterval(timer); box.remove(); }
+      getWeakKeys: () => weakestKeys(keyErrors),
+      isPractice:()=>!!drillTarget,
+      destroy() { if (timer !== undefined) clearInterval(timer); keyErrors.clear(); box.remove(); }
     };
   }
-  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics, sanitizeAggregates, addResult, aggregateMetrics, keyHint };
+  const api = { mount, lessons, commonPrefix, diffInsert, recordInput, metrics, sanitizeAggregates, addResult, aggregateMetrics, keyHint, practiceText };
   root.CybTypeTrainer = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(globalThis);

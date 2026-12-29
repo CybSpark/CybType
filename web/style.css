@@ -600,3 +600,14 @@ kbd {
   .switch { appearance: auto; width: 24px; flex-basis: 24px; height: 24px; }
   .switch::before { display:none; }
 }
+
+/* Per-lesson target-key feedback. No extra visual treatment in idle state. */
+.ct-trainer-weak-keys {
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 8px 0 4px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.ct-trainer-weak-keys[hidden] { display: none; }

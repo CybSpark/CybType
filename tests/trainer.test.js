@@ -97,6 +97,8 @@ test("mounted trainer toggles local engine, records corrections, pauses time, ad
     assert.equal(instance.getMetrics().attempts, 2);
     assert.equal(instance.getMetrics().errors, 1);
     assert.equal(instance.getMetrics().corrections, 1);
+    assert.deepEqual(instance.getWeakKeys(),[{key:"ы",errors:1}]);
+    assert.ok(!JSON.stringify(instance.getWeakKeys()).includes("х"));
     pause.fire("click");
     time = 21000;
     assert.equal(instance.getMetrics().seconds, 1);
@@ -110,6 +112,7 @@ test("mounted trainer toggles local engine, records corrections, pauses time, ad
     assert.equal(instance.getMetrics().attempts, Array.from(trainer.lessons.ru[0].text).length);
     next.fire("click");
     assert.equal(instance.getMetrics().attempts, 0);
+    assert.deepEqual(instance.getWeakKeys(),[]);
     assert.equal(input.disabled, false);
     input.value = "й"; input.fire("input");
     assert.equal(instance.getMetrics().attempts, 1);
@@ -151,6 +154,8 @@ test("storage is opt-in and holds only completed numeric aggregates; clear remov
   function getLabel(label) { return host.find(element => element.tagName === "label" && element.textContent === label).children[1]; }
   let input=host.find(element => element.tagName === "textarea");
   input.value="ф"; input.fire("input");
+  input.value="фx"; input.fire("input");
+  assert.deepEqual(instance.getWeakKeys(),[{key:"ы",errors:1}]);
   time=2000;
   input.value=trainer.lessons.ru[0].text; input.fire("input");
   assert.equal(values.size,0);
@@ -160,6 +165,8 @@ test("storage is opt-in and holds only completed numeric aggregates; clear remov
   assert.equal(saved["ru:0:raw"].sessions,1);
   assert.deepEqual(Object.keys(saved["ru:0:raw"]),["sessions","attempts","errors","ms","fixes"]);
   assert.ok(!JSON.stringify(saved).includes("фыва"));
+  assert.ok(!JSON.stringify(saved).includes("ы"));
+  assert.ok(!JSON.stringify(saved).includes("key"));
   instance.destroy();
   instance=trainer.mount(host,{storage,now:()=>time});
   remember=getLabel("Хранить итоги на этом устройстве");
@@ -206,4 +213,35 @@ test("global helper pause vetoes assisted correction and avoids mixed statistics
     input.value=trainer.lessons.ru[0].text; input.fire("input");
     assert.equal(JSON.parse([...values.values()][0])["ru:0:raw"].sessions,1);
   } finally { instance.destroy(); globalThis.CybTypeEngine=previous; }
+});
+
+test("adaptive drill uses only predefined target-key counts and is never aggregated",()=>{
+ const values=new Map(),storage={getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v),removeItem:k=>values.delete(k)};
+ const doc={createElement:tag=>new Element(tag,doc)},host=doc.createElement("main");
+ let time=0;
+ const instance=trainer.mount(host,{storage,now:()=>time,getSettings:()=>({mode:"off"})});
+ try{
+   const input=host.find(el=>el.tagName==="textarea");
+   const remember=host.find(el=>el.tagName==="label"&&el.textContent==="Хранить итоги на этом устройстве").children[1];
+   const drill=host.find(el=>el.tagName==="button"&&el.textContent==="Тренировать сложные клавиши");
+   assert.equal(drill.disabled,true);remember.checked=true;remember.fire("change");
+   input.value="фx";input.fire("input");
+   assert.deepEqual(instance.getWeakKeys(),[{key:"ы",errors:1}]);
+   time=2000;input.value=trainer.lessons.ru[0].text;input.fire("input");
+   assert.equal(instance.getMetrics().complete,true);assert.equal(drill.disabled,false);
+   const saved=[...values.values()][0];
+   assert.equal(JSON.parse(saved)["ru:0:raw"].sessions,1);
+   drill.fire("click");assert.equal(instance.isPractice(),true);
+   assert.deepEqual(instance.getWeakKeys(),[]);
+   const target=host.find(el=>el.className==="ct-trainer-prompt").textContent;
+   assert.equal(target,trainer.practiceText([{key:"ы",errors:1}],"ru"));
+   assert.ok(target.includes("ы")&&!target.includes("x"));
+   input.value=target[0];input.fire("input");time=4000;
+   input.value=target;input.fire("input");
+   assert.equal(instance.getMetrics().complete,true);
+   assert.equal([...values.values()][0],saved);
+   const back=host.find(el=>el.tagName==="button"&&el.textContent==="Вернуться к уроку");
+   back.fire("click");assert.equal(instance.isPractice(),false);
+   assert.equal(host.find(el=>el.className==="ct-trainer-prompt").textContent,trainer.lessons.ru[0].text);
+ }finally{instance.destroy();}
 });
