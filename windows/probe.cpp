@@ -114,6 +114,12 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
  if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
  if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"ghbdtn")||!send_key(w,VK_RETURN))return report(29,"FAIL: ordinary multiline Enter input not delivered.");
+ if(!(equals(normal,L"привет\r")||equals(normal,L"привет\r\n")||equals(normal,L"привет\n")))return report(30,"FAIL: ordinary multiline unfinished word before Enter not repaired or Enter swallowed.");
+ out<<"PASS: unlisted ordinary multiline RichEdit corrects a complete word at Enter and preserves the newline.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+
  // Exercise Space after an ordinary prefix in a separate executable.
  // Fresh scope and the exact owned range remain mandatory.
  {

@@ -144,6 +144,16 @@ bool protected_window(){
  }
  return false;
 }
+// Only a real standard Unicode multiline control can use the Enter shortcut.
+// The ordinary TSF scope and exact owned composition were already verified.
+// Single-line fields and unverified rich/custom editors keep existing behavior.
+bool ordinary_multiline_focus(){
+ HWND focus=GetFocus();wchar_t cls[64]{};
+ if(!focus||!IsWindowUnicode(focus)||!GetClassNameW(focus,cls,64))return false;
+ if(_wcsicmp(cls,L"Edit")!=0&&_wcsnicmp(cls,L"RichEdit",8)!=0)return false;
+ const LONG_PTR style=GetWindowLongPtrW(focus,GWL_STYLE);
+ return (style&ES_MULTILINE)&&!(style&(ES_READONLY|ES_PASSWORD));
+}
 bool compartment_set(ITfContext* context,REFGUID id){
  ComPtr<ITfCompartmentMgr> cm;ComPtr<ITfCompartment> c;
  if(FAILED(context->QueryInterface(IID_PPV_ARGS(cm.GetAddressOf())))||
@@ -1077,7 +1087,19 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(keyCode==VK_RETURN){
      if(composition){
        const LANGID target=pending_language;
-       if(finish(ec)==S_OK&&target&&cybtype::auto_layout())switch_after=target;
+       // Repair an unfinished owned final word before returning the Enter
+       // event to a positively identified standard multiline control.
+       // Do not eat Enter or add a Space, read existing text, or switch the
+       // profile merely because of this new boundary.
+       if(!mod(VK_SHIFT)&&ordinary_multiline_focus()&&!owned.empty()&&owned.back()!=L' '){
+         auto corrected=cybtype::correct_commit(owned,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
+         if(corrected.text!=owned){
+           bool changed=false;const bool layout=corrected.layout_changed;
+           change(ctx,ec,range.Get(),std::move(corrected.text),changed);
+           if(changed){word_stage(WordStage::Correction);cybtype::journal_record(layout?cybtype::JournalKind::Layout:cybtype::JournalKind::Correction);}
+         }
+       }
+       if(composition&&finish(ec)==S_OK&&target&&cybtype::auto_layout())switch_after=target;
      }
      return S_FALSE;
    }

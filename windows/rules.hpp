@@ -18,6 +18,7 @@ class Dictionary {
  const void* handle()const{return handle_;}
 };
 Correction correct_boundary(std::wstring_view owned, Mode mode=Mode::Smart,const Dictionary* dictionary=nullptr);
+Correction correct_commit(std::wstring_view owned, Mode mode=Mode::Smart,const Dictionary* dictionary=nullptr);
 std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary=nullptr);
 bool plain_word(std::wstring_view word);
 }

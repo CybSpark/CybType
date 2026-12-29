@@ -31,6 +31,29 @@
       return false;
     }catch{return true;}
   }
+  // Explicit single-line opt-in. Unlike textarea, generic one-line fields
+  // are common in authentication forms. Only explicit text/search types with
+  // ordinary selectors and no autofill/combobox semantics are supported.
+  const singleSensitive=/(?:user.?name|login|account|e.?mail|phone|mobile|address|iban|ssn|passport|birth|логин|почт|телефон|адрес|паспорт|снилс|инн|дата.?рожд)/iu;
+  function singleline(el){
+    if(!(el instanceof HTMLInputElement)||!['text','search'].includes(el.getAttribute('type')?.toLowerCase())||
+       !['text','search'].includes(el.type))return false;
+    const mode=(el.getAttribute('inputmode')||'').trim().toLowerCase();
+    const auto=(el.getAttribute('autocomplete')||'').trim().toLowerCase();
+    const role=(el.getAttribute('role')||'').trim().toLowerCase();
+    if(!['','text','search'].includes(mode)||!['','off'].includes(auto)||
+       !['','textbox','searchbox'].includes(role)||el.hasAttribute('list')||
+       !['','none'].includes((el.getAttribute('aria-autocomplete')||'').toLowerCase()))return false;
+    // A one-line text field in a form may be a login even if its own
+    // descriptors are generic. Search forms need a positive search role.
+    if(el.form&&(el.type!=='search'||el.form.getAttribute('role')!=='search'))return false;
+    for(let a=el;a&&a!==document.body;a=a.parentElement){
+      for(const attr of ['id','name','aria-label','placeholder','autocomplete'])
+        if(singleSensitive.test(a.getAttribute(attr)||''))return false;
+    }
+    return true;
+  }
+  const valueField=el=>el instanceof HTMLTextAreaElement||singleline(el);
   let session=null;
   function plain(el){
     return el instanceof HTMLElement&&el.getAttribute('contenteditable')==='plaintext-only'&&el.isContentEditable&&
@@ -59,7 +82,7 @@
       quillBlock(el,block)&&(!block.firstChild||block.firstChild instanceof HTMLBRElement)?block:null;
   }
   function eligible(el) {
-    if(!(el instanceof HTMLTextAreaElement)&&!plain(el)&&!quillHost(el))return false;
+    if(!valueField(el)&&!plain(el)&&!quillHost(el))return false;
     if(el.ownerDocument!==document||
        !el.isConnected||el.disabled||el.readOnly||el.inert||
        el.closest('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],[aria-readonly="true"],[data-sensitive]')||
@@ -78,7 +101,7 @@
     return true;
   }
   function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(quillHost(s.el)&&quillBlock(s.el,s.block)));}
-  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;}
+  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
     if(notify){try{chrome.runtime.sendMessage({type:'cybtype-disarmed'}).catch(()=>{});}catch{}}
@@ -88,8 +111,8 @@
   // In Quill, the surface is one initially blank paragraph, not the document.
   function view(s){
     const e=s.el;
-    if(e instanceof HTMLTextAreaElement){
-      return {start:e.selectionStart,end:e.selectionEnd,length:e.textLength,
+    if(valueField(e)){
+      return {start:e.selectionStart,end:e.selectionEnd,length:e.value.length,
         raw:(a,b)=>e.value.slice(a,b),slice:(a,b)=>e.value.slice(a,b)};
     }
     const root=s.block||e;
@@ -117,7 +140,10 @@
     s.writing=true;
     try{
       const v=view(s);
-      if(s.el instanceof HTMLTextAreaElement)s.el.setRangeText(after,start,start+before.length,'end');
+      if(valueField(s.el)){
+        if(s.el.maxLength>=0&&v.length-before.length+after.length>s.el.maxLength)return false;
+        s.el.setRangeText(after,start,start+before.length,'end');
+      }
       else{
         if(!v.node)return false;
         // Quill uses pre-wrap and its Delta retains NBSP as a different character.
@@ -133,7 +159,21 @@
       return exact(s,start,after);
     }catch{return false;}finally{s.writing=false;}
   }
+  function adoptQuillAdvance(s){
+    const a=s.advance;
+    if(!a||performance.now()>a.until||session!==s||document.activeElement!==s.el||
+       document.visibilityState!=='visible'||!eligible(s.el)||!quillHost(s.el)||
+       !quillBlock(s.el,a.previous))return false;
+    const block=quillStart(s.el);
+    if(!block||block===a.previous||block.previousElementSibling!==a.previous)return false;
+    reset(s);s.block=block;s.node=null;
+    return true;
+  }
   function before(s,event){
+    if(s.advance){
+      if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType))return;
+      if(!adoptQuillAdvance(s)){stop();return;}
+    }
     if(!focused(s)){stop();return;}
     if(s.writing)return;
     const v=view(s),c=event.data,pos=v?.start;
@@ -172,6 +212,12 @@
   }
   function input(s,event){
     if(s.writing)return;
+    if(s.advance){
+      if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType)){
+        adoptQuillAdvance(s);return;
+      }
+      stop();return;
+    }
     if(!focused(s)){stop();return;}
     const p=s.pending;s.pending=null;
     if(p?.newline){
@@ -181,7 +227,7 @@
     }
     if(!p||!event.isTrusted||event.isComposing||event.inputType!=='insertText'||event.data!==p.c||
        !exact(s,p.start,p.next)){reset(s);return;}
-    if(!(s.el instanceof HTMLTextAreaElement)&&!s.node)s.node=view(s)?.node;
+    if(!valueField(s.el)&&!s.node)s.node=view(s)?.node;
     s.buffer=p.next;
     if(p.c!==' ')return;
     const corrected=engine.correctTail(p.next,settings);
@@ -201,8 +247,17 @@
     return !!u&&performance.now()<=u.until&&replace(s,u.start,u.after,u.before,u.rawBefore);
   }
   function keydown(s,e){
+    if(s.advance&&!adoptQuillAdvance(s)){stop();return;}
     if(!focused(s)){stop();return;}
     if(!e.isTrusted||e.isComposing){reset(s);return;}
+    if(s.block&&e.key==='Enter'&&!e.repeat&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){
+      const v=view(s),previous=s.block;
+      if(!v||v.start!==v.end||v.end!==v.length){stop();return;}
+      // Quill can handle Enter in its own keyboard binding, before a DOM
+      // beforeinput/input event occurs. No mutation by CybType here; the
+      // following trusted edit must prove the new adjacent blank block.
+      reset(s);s.advance={previous,until:performance.now()+10000};return;
+    }
     if(e.key==='Shift'){
       if(!s.undo||e.repeat||e.ctrlKey||e.altKey||e.metaKey||!['ShiftLeft','ShiftRight'].includes(e.code)||s.shift){
         s.shift=null;s.lastShift=null;return;
@@ -220,6 +275,7 @@
     if(e.key.length!==1||e.ctrlKey||e.metaKey||e.altKey||e.key==='\t')reset(s);
   }
   function keyup(s,e){
+    if(s.advance)return;
     if(!focused(s)){stop();return;}
     if(!e.isTrusted||e.isComposing||e.key!=='Shift')return;
     const now=performance.now(),press=s.shift;s.shift=null;
@@ -235,7 +291,7 @@
     if(!engine||!eligible(el))return 'denied';
     const block=quillHost(el)?quillStart(el):null;
     if(quillHost(el)&&!block)return 'denied';
-    const s={el,block,abort:new AbortController(),writing:false,node:el instanceof HTMLTextAreaElement||block?null:el.firstChild};session=s;reset(s);
+    const s={el,block,abort:new AbortController(),writing:false,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
     const on=(target,type,fn)=>target.addEventListener(type,fn,{signal:s.abort.signal,capture:true});
     on(el,'beforeinput',e=>before(s,e));on(el,'input',e=>input(s,e));
     on(el,'keydown',e=>keydown(s,e));on(el,'keyup',e=>keyup(s,e));

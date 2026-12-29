@@ -16,6 +16,16 @@ spec=importlib.util.spec_from_file_location("extension_build", ROOT/"browser-ext
 builder=importlib.util.module_from_spec(spec);spec.loader.exec_module(builder)
 HTML=b"""<!doctype html><meta charset=utf-8><title>Synthetic CybType preview</title>
 <textarea id=main aria-label="Ordinary prose"></textarea><textarea id=other></textarea>
+<input id=single type=text autocomplete=off aria-label="Ordinary message">
+<form role=search><input id=searchline type=search autocomplete=off aria-label="Search"></form>
+<form><input id=genericLogin type=text></form>
+<input id=autoUser type=text autocomplete=username><input id=digits type=text inputmode=numeric>
+<input id=accountline type=text aria-label="Account number">
+<input id=combo type=text role=combobox><input id=missingType>
+<input id=limited type=text maxlength=7><input id=dynamic type=text>
+<form role=search><input type=password><input id=guardedSearch type=search></form>
+<input id=mailLine type=email><input id=urlLine type=url>
+
 <input id=credential type=password><textarea id=privateNote data-sensitive></textarea>
 <textarea id=readonly readonly></textarea><textarea id=masked style="-webkit-text-security:disc"></textarea>
 <form><input type=password><textarea id=authnote></textarea></form>
@@ -144,6 +154,24 @@ def main():
                     # Blur disarms; even a return to the same field needs another action.
                     page.locator("#other").click();type_text("ghbdtn ");expect_value("#other","ghbdtn ")
                     page.locator("#main").click();page.locator("#main").fill("");type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    # Explicitly selected one-line ordinary fields and search.
+                    prime("#single");type_text("ghbdtn ");expect_value("#single","привет ")
+                    page.keyboard.press("F8");expect_value("#single","ghbdtn ")
+                    off();prime("#searchline");type_text("руддщ ")
+                    expect_value("#searchline","hello ")
+                    page.keyboard.press("ShiftLeft");page.keyboard.press("ShiftLeft")
+                    expect_value("#searchline","руддщ ")
+                    off();prime("#limited");type_text("ghbdtn ");expect_value("#limited","привет ")
+                    off();prime("#dynamic");page.locator("#dynamic").evaluate("(e)=>e.setAttribute('type','password')")
+                    type_text("ghbdtn ");expect_value("#dynamic","ghbdtn ")
+                    page.locator("#dynamic").evaluate("(e)=>{e.type='text';e.value='';e.setAttribute('autocomplete','one-time-code')}")
+                    action("!");type_text("ghbdtn ");expect_value("#dynamic","ghbdtn ")
+                    for selector in ("#genericLogin","#autoUser","#digits","#accountline","#combo","#missingType","#guardedSearch"):
+                        page.locator(selector).click();action("!");type_text("ghbdtn ");expect_value(selector,"ghbdtn ")
+                    for selector in ("#mailLine","#urlLine"):
+                        page.locator(selector).click();action("!");type_text("ghbdtn ")
+                        assert page.locator(selector).input_value().strip()=="ghbdtn"
+                    print("SINGLE-LINE: explicit text/search, undo, length and dynamic type; form, autofill, numeric and credential-like refusals.")
                     # Password, private, login form, readonly, masked and contenteditable rejected.
                     for selector in ("#credential","#privateNote","#authnote","#readonly","#masked","#rich","#privatePlain","#markedPlain","#loginPlain"):
                         page.locator(selector).click();action("!")
@@ -206,6 +234,17 @@ def main():
                         page.keyboard.press("F8")
                         page.wait_for_function("editor.getText()==='Bold Italic\\nghbdtn \\n'")
                         assert page.evaluate("editor.getText()")=="Bold Italic\nghbdtn \n"
+                        off()
+                        # Follow a real Enter into a new adjacent blank paragraph
+                        # without another toolbar action; prior content/format stays intact.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON");type_text("ghbdtn ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\n'")
+                        page.keyboard.press("Enter");type_text("руддщ ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\nhello \\n'")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nпривет \\nруддщ \\n'")
+                        assert badge()=="ON"
                         off()
                         # A populated or styled paragraph must never be armed.
                         page.evaluate("editor.setSelection(2,0,'user')");action("!")

@@ -36,5 +36,16 @@ int main(){
  assert(correct_boundary(L"дбр ",cybtype::Mode::Smart,&personal).text==L"Добрый день ");
  personal.clear();
  assert(correct_boundary(L"ghbdtn ",cybtype::Mode::Smart,&personal).text==L"привет ");
- std::cout<<"31 native rules assertions passed\n";
+ assert(cybtype::correct_commit(L"ghbdtn").text==L"привет");
+ assert(cybtype::correct_commit(L"руддщ").text==L"hello");
+ assert(cybtype::correct_commit(L"здра вствуйте").text==L"здравствуйте");
+ assert(cybtype::correct_commit(L"ghbdtn ").text==L"ghbdtn ");
+ assert(cybtype::correct_commit(L"ghbdtn42").text==L"ghbdtn42");
+ assert(cybtype::correct_commit(L"someone@example.test").text==L"someone@example.test");
+ assert(cybtype::correct_commit(L"GHBDTN").text==L"GHBDTN");
+ assert(cybtype::correct_commit(L"ghbdtn",cybtype::Mode::Off).text==L"ghbdtn");
+ assert(cybtype::correct_commit(std::wstring(80,L'a')).text==std::wstring(80,L'a'));
+ assert(personal.assign(u8"exception|ghbdtn\n",err));
+ assert(cybtype::correct_commit(L"ghbdtn",cybtype::Mode::Smart,&personal).text==L"ghbdtn");
+ std::cout<<"Native boundary and commit assertions passed\n";
 }
