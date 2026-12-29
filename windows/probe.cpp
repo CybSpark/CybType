@@ -166,8 +166,8 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
      if(!enter_test(w)||!active_is(LangRu,ProfileRu))return report(16,"FAIL: generic Space repeat did not switch.");
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
-     if(!enter(w,"ghbdtn hello ")||!equals(normal,L"привет hello ")||!active_is(LangEn,ProfileEn)||
-        !send_key(w,VK_F8)||!equals(normal,L"привет руддщ ")||!active_is(LangRu,ProfileRu))return report(17,"FAIL: generic reverse prefix Space and F8 did not restore exact text and language.");
+     if(!enter(w,"ghbdtn hello ")||!equals(normal,L"Привет hello ")||!active_is(LangEn,ProfileEn)||
+        !send_key(w,VK_F8)||!equals(normal,L"Привет руддщ ")||!active_is(LangRu,ProfileRu))return report(17,"FAIL: generic reverse prefix Space and F8 did not restore exact text and language.");
      if(languages->ChangeCurrentLanguage(LangEn)!=S_OK||!active_is(LangEn,ProfileEn))return report(18,"FAIL: could not reset the synthetic language.");
      out<<"PASS: unlisted executable, prefix Space in both directions, double Shift and F8 restore exact range and language.\n";
      // Separate standard Win32 EDIT, not RichEdit, with an explicit request
@@ -405,7 +405,7 @@ int acceptance(HWND w){
                rc=38;reason="FAIL: corrected final word after unchanged English prefix did not switch.";
              }else{
                SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
-               if(!enter(w,"ghbdtn hello ")||!equals(normal,L"привет hello ")||!active_is(LangRu,ProfileRu)||
+               if(!enter(w,"ghbdtn hello ")||!equals(normal,L"Привет hello ")||!active_is(LangRu,ProfileRu)||
                   !send_key(w,VK_RETURN)||!active_is(LangEn,ProfileEn)){
                  rc=39;reason="FAIL: corrected final word after unchanged Russian prefix did not switch.";
                }else out<<"PASS: actual profile transitions after an unchanged prefix in both directions.\n";
