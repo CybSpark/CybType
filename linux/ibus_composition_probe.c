@@ -244,13 +244,14 @@ static gboolean exact(ClientState *s,const gchar *commit,const gchar *preedit,gu
         !g_strcmp0(s->commits->str,commit)&&!g_strcmp0(s->preedit,preedit);
 }
 static int client_main(void) {
-    int rc=4;IBusBus *bus=ibus_bus_new();IBusInputContext *a=NULL,*b=NULL,*c=NULL;
+    int rc=4;IBusBus *bus=ibus_bus_new();IBusInputContext *a=NULL,*b=NULL,*c=NULL,*d=NULL;
     ClientState one={g_strdup(""),g_string_new(""),0,FALSE};
     ClientState two={g_strdup(""),g_string_new(""),0,FALSE};
     ClientState three={g_strdup(""),g_string_new(""),0,FALSE};
+    ClientState four={g_strdup(""),g_string_new(""),0,FALSE};
     if(!ibus_bus_is_connected(bus)||!ibus_bus_set_global_engine(bus,ENGINE_NAME))goto done;
-    a=new_context(bus,&one);b=new_context(bus,&two);c=new_context(bus,&three);
-    if(!a||!b||!c||!focus(a))goto done;
+    a=new_context(bus,&one);b=new_context(bus,&two);c=new_context(bus,&three);d=new_context(bus,&four);
+    if(!a||!b||!c||!d||!focus(a))goto done;
     scope(a,IBUS_INPUT_PURPOSE_FREE_FORM,IBUS_INPUT_HINT_SPELLCHECK);
     clear_client(&one);
     // Initial caret is not proven empty: no correction before a host-owned space.
@@ -297,16 +298,54 @@ static int client_main(void) {
        !exact(&one,"","ghbdt",0)||!letters(a,"n",TRUE)||
        !key(a,IBUS_KEY_space,TRUE)||!exact(&one,"привет ","",1))goto done;
     stage("FOCUS_REARM_AND_PREEDIT_BACKSPACE");
-    if(ibus_input_context_needs_surrounding_text(a))goto done;
+    rc=12;clear_client(&one);
+    if(!letters(a,"ghbdtn",TRUE)||!exact(&one,"","ghbdtn",0))goto done;
+    // A purpose change in the same context does NOT prove that its former
+    // raw preedit is still authorized. Clear it, never commit it into a
+    // newly private field. This exposes a raw-preedit loss edge case that
+    // must be addressed before any distributable production input service.
+    scope(a,IBUS_INPUT_PURPOSE_PASSWORD,IBUS_INPUT_HINT_PRIVATE);
+    if(!exact(&one,"","",0)||!letters(a,"ghbdtn",FALSE)||
+       !key(a,IBUS_KEY_space,FALSE)||!exact(&one,"","",0))goto done;
+    stage("DYNAMIC_PROTECTED_SCOPE_NO_COMMIT_PREEDIT_CANCELLED");
+    rc=13;
+    scope(a,IBUS_INPUT_PURPOSE_FREE_FORM,IBUS_INPUT_HINT_SPELLCHECK);
+    if(!letters(a,"ghbdtn",FALSE)||!key(a,IBUS_KEY_space,FALSE)||
+       !letters(a,"ghbdtn",TRUE)||!key(a,IBUS_KEY_space,TRUE)||
+       !exact(&one,"привет ","",1))goto done;
+    stage("DYNAMIC_SCOPE_FRESH_BOUNDARY_REARM");
+    rc=14;clear_client(&one);
+    if(!letters(a,"g",TRUE)||!letters(a,"р",FALSE)||
+       !letters(a,"ghbdtn",FALSE)||!key(a,IBUS_KEY_space,FALSE)||
+       !exact(&one,"g","",1))goto done;
+    stage("MIXED_SCRIPT_RAW_PREFIX_NO_SUFFIX_REPAIR");
+    rc=15;clear_client(&one);
+    const gchar *longword="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    if(!letters(a,longword,TRUE)||!exact(&one,"",longword,0)||
+       !letters(a,"a",FALSE)||!letters(a,"ghbdtn",FALSE)||
+       !key(a,IBUS_KEY_space,FALSE)||!exact(&one,longword,"",1))goto done;
+    stage("WORD_LIMIT_RAW_PREFIX_AND_LITERAL_SUFFIX");
+    rc=16;
+    ibus_input_context_focus_out(a);pump(20);
+    // New input context without set_content_type: do not inherit ordinary
+    // metadata from a previous client, even after a literal space.
+    if(!focus(d))goto done;
+    clear_client(&four);
+    if(!letters(d,"ghbdtn",FALSE)||!key(d,IBUS_KEY_space,FALSE)||
+       !letters(d,"ghbdtn",FALSE)||!key(d,IBUS_KEY_space,FALSE)||
+       !exact(&four,"","",0))goto done;
+    stage("NEW_UNMARKED_CONTEXT_NO_STALE_AUTHORIZATION");
+    if(ibus_input_context_needs_surrounding_text(d))goto done;
     stage("CLIENT_NO_SURROUNDING_TEXT_REQUEST");
     rc=0;
 done:
+    if(d){ibus_input_context_focus_out(d);g_object_unref(d);}
     if(a){ibus_input_context_focus_out(a);g_object_unref(a);}
     if(b)g_object_unref(b);
     if(c)g_object_unref(c);
     g_object_unref(bus);
-    g_free(one.preedit);g_free(two.preedit);g_free(three.preedit);
-    g_string_free(one.commits,TRUE);g_string_free(two.commits,TRUE);g_string_free(three.commits,TRUE);
+    g_free(one.preedit);g_free(two.preedit);g_free(three.preedit);g_free(four.preedit);
+    g_string_free(one.commits,TRUE);g_string_free(two.commits,TRUE);g_string_free(three.commits,TRUE);g_string_free(four.commits,TRUE);
     if(rc)fprintf(stderr,"SYNTHETIC_CLIENT_FAILED_STAGE_%d\n",rc);
     return rc;
 }

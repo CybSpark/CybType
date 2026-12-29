@@ -1,25 +1,87 @@
-# CybType: platform integration and privacy acceptance criteria
+# CybType: desktop platform integration and privacy acceptance
 
-## One engine, separate input services
+## Current preview and purpose
 
-The v0.1 prototype is a standalone editor and trainer. Native system-wide integration is not implemented or tested yet. The safe route is a user-selected input method, not passive keyboard logging, screenshot reading, clipboard interception, or injecting keystrokes into unknown windows.
+CybType is a desktop-first typing assistant. Android and iOS are outside
+the current project scope. The same bounded language rules are implemented
+in the dependency-free Rust core and the standalone JavaScript editor;
+the browser extension uses the JavaScript engine. The [compatibility
+matrix](windows/COMPATIBILITY.md) and build-specific CI are the source of
+truth for supported routes, not a general claim of system-wide input.
 
-| Platform | Proposed native adapter | Verification required |
-| --- | --- | --- |
-| Windows 10/11 | Text Services Framework (TSF) text service, registered by explicit installer; [Microsoft TSF docs](https://learn.microsoft.com/en-us/windows/win32/tsf/text-services-framework) | x64 and x86 app contexts, work profile, Word, Notepad, browser inputs, TSF InputScope and read-only/password controls, composition and undo, uninstall |
-| macOS | InputMethodKit user-enabled source; [Apple InputMethodKit](https://developer.apple.com/documentation/inputmethodkit) | Intel and Apple Silicon, permissions and secure entry, Terminal, editors and browsers, selected layout |
-| Linux | IBus engine / Fcitx5 alternative; [IBusEngine API](https://ibus.github.io/docs/ibus-1.5/IBusEngine.html) | GNOME/KDE under X11 and Wayland where the compositor/app supports IME; no evasion of Wayland restrictions |
-| Android | User-selected InputMethodService; [Android IME](https://developer.android.com/develop/ui/views/touch-and-input/creating-input-method) | native input types, password/PIN/private and no-personalized-learning flags, no network permission, hardware keyboard variants |
-| iOS/iPadOS | User-enabled keyboard extension without full network access; [Apple keyboard interface](https://developer.apple.com/documentation/uikit/configuring-a-custom-keyboard-interface) | secure fields and phone pads remain with system keyboard; apps may block custom keyboards; respect restrictions |
+| Route | Current scope |
+| --- | --- |
+| Ordinary Russian/English keyboards | Standalone HTML editor and independent, explicitly activated Chromium extension. These do not modify OS keyboard lists. |
+| Windows 10/11 native preview | User-selected TSF service; x64 and x86 components in one x64 Windows installer. Classic Notepad and synthetic ordinary RichEdit tested; separate restricted Word candidate with older x86 evidence; recent Word and ChatGPT Desktop unverified. |
+| Linux native input | Actual private IBus protocol fixture with both Rust layout repairs and scope/focus safeguards; no native correction package and no real desktop client acceptance. Fcitx5 is an alternative framework, not an installed dependency. |
+| macOS native input | Possible user-enabled InputMethodKit source; no implementation or live acceptance yet. |
 
-The shared engine currently has a JavaScript API: `correctTail(text, settings)`, `correctText(text, settings)`, `convertLayout(text, "ru"|"en")` and `suggest(prefix, settings)`. Native runtime may embed a tiny JS runtime or port the pure rules; fixture compatibility must be enforced before release. Rich grammar can eventually be an optional local model or dictionary module; low-memory mode remains bounded and does not require Java/cloud AI. Select open-source lexicons only after checking use and redistribution licenses.
+### Why ordinary system keyboard profiles matter
 
-## Privacy and reliability acceptance tests
+Windows distinguishes a keyboard-layout profile from a text-input processor
+profile, including the processor CLSID and profile GUID. The supported TSF
+activation API selects one such profile; it is not a mechanism to inject
+CybType processing into an unrelated stock layout. See
+[Microsoft ActivateProfile](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile)
+and [TF_INPUTPROCESSORPROFILE](https://learn.microsoft.com/en-us/windows/win32/api/msctf/ns-msctf-tf_inputprocessorprofile).
 
-1. Explicit installation, visible on/off state and immediate pause. No background key logger, boot persistence without the user's choice, raw keystroke journal, server transmission or inspection of unrelated apps.
-2. Process only the active authorized composition/text-store context. Protected password/PIN/payment/unknown fields are pass-through; fail closed when scope cannot be verified. No personal learning or journal in sensitive/no-learning contexts.
-3. Per-app denylist and per-word exceptions. Disable code editors/terminals by default until app compatibility is proven; protect URLs, emails, numbers, paths, identifiers and unusual mixed scripts. Never manipulate user text to remove a privacy or OS restriction.
-4. Only correct high-confidence completed words and bounded context. A native undo stores one ephemeral edit transaction, validates the same focused text context, and never overwrites newer typed characters.
-5. Native language selection changes only through supported OS APIs. Physical and virtual key behavior are separate. Double Shift is configurable/disableable and must not interfere with accessibility shortcuts.
-6. Measure CPU/RAM on weak hardware. Provide off/lite/smart modes, no forced service or network. Local settings readable and removable; optional session journal records bounded metadata-only correction events, never typed text or before/after strings.
-7. Test on real supported OS versions and synthetic documents. Clearly disclose unverified combinations rather than claim universal reliability.
+The native preview deliberately leaves ordinary RU/EN profiles untouched.
+Hosted installer acceptance verifies stock literal typing before installation,
+after activation, after upgrade with both old DLLs locked, and after removal.
+Two additional CybType profiles are still required for native correction.
+In the ordinary-layout path, use the independent browser extension, standalone
+editor, or a separately authorized app-local adapter. The Office AutoCorrect
+trial is only an isolated experiment; it does not change the real Office
+dictionary or establish system-wide behavior.
+
+## Desktop-native research gate
+
+Linux and macOS have their own input-service contracts and are not Windows
+TSF clones. The research route is a user-selected input source rather than
+a global keyboard observer or synthetic key injector.
+
+- **Linux:** IBus exposes per-context purpose/hints and focus events via D-Bus.
+  A purpose is a hint, potentially default/unknown; it must never alone grant
+  edit permission. [IBusEngine](https://ibus.github.io/docs/ibus-1.5/IBusEngine.html)
+  and [IBusInputContext](https://ibus.github.io/docs/ibus-1.5/IBusInputContext.html).
+  Fcitx5 supports different input paths depending on compositor/client;
+  [Fcitx Wayland documentation](https://www.fcitx-im.org/wiki/Using_Fcitx_5_on_Wayland).
+  No compositor bypass or global X11 hook.
+- **macOS:** InputMethodKit manages input sessions and client interaction.
+  [Apple InputMethodKit](https://developer.apple.com/documentation/InputMethodKit)
+  and [IMKInputController](https://developer.apple.com/documentation/inputmethodkit/imkinputcontroller).
+  Future work must prove secure entry, focus and selection boundaries with a
+  signed/notarized user-enabled source as appropriate. Do not equate any
+  accessibility or event-tap permission with permission to rewrite text.
+
+The first Linux milestone is a private synthetic IBus metadata-only probe:
+`linux/` does not install an engine on a user's desktop. A separate [synthetic composition fixture](https://github.com/CybSpark/CybType/actions/runs/52624189835) verified actual IBus preedit and Rust correction in its own private context, including both layout directions and old-context raw focus-loss commit. It is not a distributable IME. Real toolkit tests and proof of input ownership,
+commit/cancel behavior, secure scopes, focus transitions and user opt-in must
+precede any actual native correction implementation. A custom source may
+still add a source to the system selector; ordinary-layout-only operation
+must be tested separately rather than assumed.
+
+## Reliability and privacy acceptance
+
+1. Explicit installation, visible on/off state and immediate pause. No
+   background keyboard logger, boot persistence without choice, raw
+   keystroke journal, clipboard interception, server transmission or
+   inspection of unrelated apps.
+2. Process only a fresh owned composition in a positively identified ordinary
+   field. Passwords, PIN, payment, unknown and private fields pass through.
+   Do not treat scope metadata as an operating-system isolation boundary.
+3. Per-app denylist and per-word exceptions. Technical editors, terminals,
+   URLs, paths, mixed scripts, numbers and identifiers remain literal.
+4. Only correct high-confidence completed words and bounded context. Undo
+   must recheck the same context and exact owned range; never overwrite newer
+   text. Where that proof is unavailable, do not implement post-commit undo;
+   keep the host application's native undo.
+5. Native profile switching only via supported platform APIs and explicit
+   activation. No hidden defaults or silent additions. Modifier-gesture
+   handling must not interfere with ordinary shortcuts.
+6. Verify CPU/RAM on weak hardware. Smart/Lite/Off; no forced background
+   service or network. Local settings are removable. Optional journal is
+   bounded session metadata, not typed text.
+7. Test on real supported OS/toolkit/compositor/app versions and synthetic
+   documents. Keep a versioned compatibility matrix, exact CI artifacts,
+   reproducible checksums and honest unsupported cases.

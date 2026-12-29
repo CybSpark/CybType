@@ -54,10 +54,13 @@ for _ in {1..100}; do
   sleep 0.1
 done
 grep -qx ENGINE_READY ibus-composition-results/engine-stages.txt
-timeout 30s "$root/probe" client | tee ibus-composition-results/client-stages.txt
+timeout 60s "$root/probe" client | tee ibus-composition-results/client-stages.txt
 for stage in INITIAL_UNKNOWN_PASSTHROUGH FRESH_EN_RU_EXACT_COMMIT FRESH_RU_EN_EXACT_COMMIT \
   RAW_PREFIX_AND_PATH_SUFFIX_PRESERVED FOCUS_TRANSFER_RAW_OLD_CONTEXT_ONLY PASSWORD_PRIVATE_PASSTHROUGH \
-  UNVERIFIED_PASSTHROUGH FOCUS_REARM_AND_PREEDIT_BACKSPACE CLIENT_NO_SURROUNDING_TEXT_REQUEST; do
+  UNVERIFIED_PASSTHROUGH FOCUS_REARM_AND_PREEDIT_BACKSPACE \
+  DYNAMIC_PROTECTED_SCOPE_NO_COMMIT_PREEDIT_CANCELLED DYNAMIC_SCOPE_FRESH_BOUNDARY_REARM \
+  MIXED_SCRIPT_RAW_PREFIX_NO_SUFFIX_REPAIR WORD_LIMIT_RAW_PREFIX_AND_LITERAL_SUFFIX \
+  NEW_UNMARKED_CONTEXT_NO_STALE_AUTHORIZATION CLIENT_NO_SURROUNDING_TEXT_REQUEST; do
   grep -qx "$stage" ibus-composition-results/client-stages.txt
 done
 # Only fixed synthetic result categories are uploaded.

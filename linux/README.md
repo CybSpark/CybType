@@ -35,4 +35,10 @@ keeps a bounded owned word, uses the daemon's raw preedit focus-loss mode,
 and refuses unverified/private fields and stale focus. The fixture checks
 literal fallback and old-client focus isolation. It is not installable and
 does not authorize editing based on scope metadata in a real app; the
-actual acceptance result must be verified before claiming any milestone.
+actual [hosted acceptance](https://github.com/CybSpark/CybType/actions/runs/52624189835) passed both layout directions, initial unknown literal input, raw path prefix, protected/unverified pass-through, old-client raw preedit on focus loss, rearm and preedit Backspace, no surrounding-text request. The additional dynamic-scope and word-limit lifecycle cases are a separate candidate.
+
+**Production blocker:** if an active preedit's scope becomes private, the
+fixture cancels it rather than writing to a newly protected field. That
+can lose an uncommitted raw word; a real adapter must prove a host-owned
+commit/cancel lifecycle or offer a safe non-consuming path before enabling
+correction outside the disposable fixture. No general IBus correction claim.
