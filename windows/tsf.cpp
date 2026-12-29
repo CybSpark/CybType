@@ -289,8 +289,8 @@ bool undo_key(WPARAM key){
 bool eligible_key(WPARAM key){
  if(undo_key(key))return true;
  if(mod(VK_CONTROL)||mod(VK_MENU)||mod(VK_LWIN)||mod(VK_RWIN)||(key==VK_TAB&&mod(VK_SHIFT)))return false;
- return (key>='A'&&key<='Z')||((key=='1'||key=='7')&&mod(VK_SHIFT))||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
-        key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD;
+ return (key>='A'&&key<='Z')||((key>='0'&&key<='9')&&mod(VK_SHIFT))||key==VK_SPACE||key==VK_BACK||key==VK_RETURN||key==VK_TAB||key==VK_OEM_1||key==VK_OEM_2||key==VK_OEM_3||
+        key==VK_OEM_4||key==VK_OEM_5||key==VK_OEM_6||key==VK_OEM_7||key==VK_OEM_COMMA||key==VK_OEM_PERIOD||key==VK_OEM_MINUS||key==VK_OEM_PLUS;
 }
 wchar_t translated_character(WPARAM key,LPARAM data){
  if(key==VK_SPACE)return L' ';
@@ -303,6 +303,13 @@ wchar_t key_letter(WPARAM key,LPARAM data){
  return c==L' '||cybtype::plain_word(std::wstring(1,c))?c:0;
 }
 bool terminal_punctuation(wchar_t c){return c==L'.'||c==L'!'||c==L'?';}
+// Exactly one physical ASCII punctuation character, never a layout
+// conversion, clipboard operation or lookup of surrounding document text.
+bool literal_punctuation(wchar_t c){
+ return c!=0&&std::wstring_view(L".!?,;:/@-_'\"\\[]{}()+*=&#$%<>|~`").find(c)!=std::wstring_view::npos;
+}
+bool prose_separator(wchar_t c){return terminal_punctuation(c)||c==L','||c==L';'||c==L':';}
+
 
 // Only a known layout repair of the final word may request a language
 // transition. An unchanged ordinary prefix (at most one word) is allowed.
@@ -329,11 +336,12 @@ struct CommittedUndo {
 struct SentenceAnchor {
  enum class Phase {None,Punctuation,Space};
  Phase phase=Phase::None;
+ bool capital=false;
  HWND focus=nullptr;
  ULONGLONG until=0;
  bool armed()const{return phase!=Phase::None;}
  bool live()const{return armed()&&focus==GetFocus()&&GetTickCount64()<=until;}
- void reset(){phase=Phase::None;focus=nullptr;until=0;}
+ void reset(){phase=Phase::None;capital=false;focus=nullptr;until=0;}
 };
 struct ProfileTransfer {
  CommittedUndo value;
@@ -1146,13 +1154,13 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    // Preserve the actual observed character within the exact owned range;
    // never synthesize or search neighboring document text.
    const wchar_t punct=ch==0?translated_character(keyCode,data):0;
-   if(composition&&range&&rich_edit_focus()&&terminal_punctuation(punct)&&owned.size()<MaxOwned){
+   if(composition&&range&&rich_edit_focus()&&literal_punctuation(punct)&&owned.size()<MaxOwned){
      const auto split=owned.find_last_of(L' ');
      const auto last=split==std::wstring::npos?std::wstring_view(owned):std::wstring_view(owned).substr(split+1);
      const bool prose=last.size()>=3&&cybtype::sentence_prose_word(last,dictionary);
      sentence.reset();undo_before.clear();sealed=false;
      const auto hr=change(ctx,ec,range.Get(),owned+punct,eaten);
-     if(eaten&&composition&&prose){sentence.phase=SentenceAnchor::Phase::Punctuation;sentence.focus=GetFocus();sentence.until=GetTickCount64()+10000;tick(SentenceArm);}
+     if(eaten&&composition){sentence.phase=SentenceAnchor::Phase::Punctuation;sentence.capital=terminal_punctuation(punct)&&prose;sentence.focus=GetFocus();sentence.until=GetTickCount64()+10000;tick(SentenceArm);}
      return hr;
    }
    if(sentence.armed()&&!sentence.live())sentence.reset();
@@ -1162,7 +1170,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      // a domain/abbreviation continuation. The typed Space is already proved;
      // never capitalize on punctuation alone.
      if(initial_sentence&&owned.size()>1&&owned.find(L' ')==std::wstring::npos&&
-        terminal_punctuation(owned.back())&&!cybtype::lite_mode()){
+        prose_separator(owned.back())&&!cybtype::lite_mode()){
        const auto word=owned.substr(0,owned.size()-1);
        const auto corrected=cybtype::correct_initial_boundary(word+L' ',cybtype::Mode::Smart,dictionary);
        if(!corrected.layout_changed&&corrected.text.size()>1&&corrected.text.back()==L' '&&
@@ -1180,9 +1188,10 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(composition&&sentence.phase==SentenceAnchor::Phase::Space&&cybtype::plain_word(std::wstring(1,ch))){
      // check_owned and ordinary scope were proved at the top of this
      // callback. Commit only those observed delimiters and start a fresh run.
+     const bool capital=sentence.capital;
      if(finish(ec)!=S_OK)return S_FALSE;
      if(get_caret(ctx,ec,caret)!=S_OK||!scope_allowed(ctx,ec,caret.Get(),exclusions,proof))return S_FALSE;
-     tick(SentenceStartVerified);return start(ctx,ec,caret.Get(),ch,eaten,true);
+     if(capital)tick(SentenceStartVerified);return start(ctx,ec,caret.Get(),ch,eaten,capital);
    }
    sentence.reset();
    if(ch==0){if(composition)finish(ec);return S_FALSE;}
@@ -1304,7 +1313,14 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    const bool canUndoCommitted=undo_key(w)&&committed.ready()&&ctx==committed.ctx.Get();
    if((w==VK_BACK||w==VK_SPACE||w==VK_RETURN||undo_key(w))&&(!composition||!same_context(ctx))&&!canUndoCommitted)return S_OK;
    if(undo_key(w)&&undo_before.empty()&&!canUndoCommitted)return S_OK;
-   if(!composition&&terminal_punctuation(translated_character(w,l)))return S_OK;
+   // Decline a punctuation callback unless this exact ordinary RichEdit
+   // composition can preserve it. Host handles unsupported characters
+   // and all other surfaces; a later changed caret invalidates our range.
+   if(w!=VK_SPACE&&w!=VK_BACK&&w!=VK_RETURN&&w!=VK_TAB&&!undo_key(w)){
+     const wchar_t c=translated_character(w,l);
+     if(!cybtype::plain_word(std::wstring(1,c))&&
+        (!literal_punctuation(c)||!composition||!same_context(ctx)||!rich_edit_focus()||owned.size()>=MaxOwned))return S_OK;
+   }
    // Read only focus metadata and a collapsed range; no text retrieval.
    *eaten=read_scope_allowed(ctx)?TRUE:FALSE;if(!*eaten){pending_language=0;committed.reset();sentence.reset();hide_suggestion();}return S_OK;
  }

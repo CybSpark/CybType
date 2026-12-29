@@ -169,7 +169,23 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"hello")||!send_key(w,VK_OEM_PERIOD)||!enter(w," next ")||
     !equals(normal,L"Hello. Next "))
    return report(42,"FAIL: consecutive one-word sentences failed.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello")||!send_key(w,VK_OEM_COMMA)||!equals(normal,L"hello,")||
+    !enter(w," next ")||!equals(normal,L"Hello, next "))
+   return report(43,"FAIL: physical comma was lost or next word capitalized.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello world")||!send_shift_letter(w,VK_OEM_1)||!enter(w," next ")||
+    !equals(normal,L"Hello world: next "))
+   return report(44,"FAIL: physical colon was lost or next word capitalized.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello")||!send_shift_letter(w,'2')||!enter(w,"ghbdtn ")||
+    !equals(normal,L"hello@ghbdtn "))
+   return report(45,"FAIL: literal @ or adjoining email-like token was changed.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"path")||!send_key(w,VK_OEM_2)||!enter(w,"ghbdtn ")||
+    !equals(normal,L"path/ghbdtn "))
+   return report(46,"FAIL: literal slash or adjoining path-like token was changed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
