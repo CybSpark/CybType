@@ -178,6 +178,43 @@ int main() {
  assert(!chain.complete_zero_letter(403)); // wrong intent
  chain.baseline(500);assert(chain.letter(501));
  assert(!chain.begin_zero_retry(501,true)); // too short
+ // Live v12 Word: a neutral first word was not corrected, then the
+ // first letter of the next word observed zero native movement. The old
+ // empty-boundary path rejected this sample and subsequent letters made
+ // a partial token, correctly refused by the lexical-left-boundary gate.
+ chain.baseline(100);assert(chain.letter(101)&&chain.letter(102)&&chain.space(103)==2);
+ assert(!chain.begin_zero_retry(103,false)); // no independent TSF proof yet
+ assert(!chain.verify_observed_space(102)&&!chain.verify_observed_space(104));
+ assert(chain.verify_observed_space(103)&&!chain.verify_observed_space(103));
+ assert(chain.begin_zero_retry(103,false));
+ assert(!chain.verify_observed_space(103)); // cannot change an active retry
+ assert(chain.complete_zero_letter(104)&&chain.count()==1);
+ for(long n=105;n<=109;++n)assert(chain.letter(n));
+ assert(chain.space(110)==6); // complete next word, not partial suffix
+ assert(!chain.begin_zero_retry(110,false)); // requires its own independent proof
+ // Unknown, stale, generic, cancelled, too-short, or wrong-generation
+ // work must never manufacture a verified boundary from an empty position.
+ chain.baseline(200);assert(!chain.verify_observed_space(200));
+ assert(chain.letter(201)&&chain.space(202)==0);
+ assert(!chain.verify_observed_space(202)&&!chain.begin_zero_retry(202,false));
+ chain.baseline(200);assert(chain.letter(201)&&chain.letter(202)&&chain.space(203)==2);
+ assert(chain.verify_observed_space(203));chain.reset();
+ assert(!chain.verify_observed_space(203)&&!chain.begin_zero_retry(203,false));
+ for(long delta:{-1L,0L,2L,3L}){
+   chain.baseline(200);assert(chain.letter(201)&&chain.letter(202)&&chain.space(203)==2);
+   assert(chain.verify_observed_space(203)&&chain.begin_zero_retry(203,false));
+   assert(!chain.complete_zero_letter(203+delta)&&chain.count()==0);
+   assert(!chain.verify_observed_space(203)&&!chain.begin_zero_retry(203,false));
+ }
+ chain.baseline(200);assert(chain.letter(201)&&chain.letter(202)&&chain.space(203)==2);
+ assert(chain.verify_observed_space(203)&&chain.letter(204));
+ assert(!chain.verify_observed_space(203)&&chain.count()==1);
+ // The same proof supports delayed Space observation, but never a second
+ // Space that was not itself delivered and independently verified.
+ chain.baseline(200);assert(chain.letter(201)&&chain.letter(202));
+ assert(chain.begin_zero_retry(202,true)&&chain.complete_zero_space(203)==2);
+ assert(chain.verify_observed_space(203)&&!chain.begin_zero_retry(203,true));
+ assert(chain.begin_zero_retry(203,false)&&chain.complete_zero_letter(204));
  // Enter may have been observed before Word commits its paragraph break.
  // Even a positive asynchronous preflight must not consume this one-shot
  // requirement; the next physical letter requires a fresh pre-key proof.

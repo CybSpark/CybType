@@ -622,6 +622,12 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
      if(word_generation!=seq||GetTickCount64()>deadline||!word_events.active()||!proof.matches(GetFocus(),GetForegroundWindow(),context.Get())){
        word_stage(WordStage::WordAsyncStale);return S_FALSE;
      }
+     // The complete token and both lexical boundaries were independently
+     // observed under this fresh read lock. Preserve only the empty native
+     // position as a one-shot retry seed even if the dictionary needs no
+     // correction. This cannot admit text, bypass the native write proof,
+     // or recover a missed key. Old input generations cannot verify a seed.
+     if(word_chain_doc.Get()==expectedDoc.Get())word_chain.verify_observed_space(expectedPos);
      auto* dictionary=personal.refresh();
      if(!dictionary){word_stage(WordStage::WordAsyncRuleDenied);return S_FALSE;}
      const auto corrected=cybtype::correct_boundary(before,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);

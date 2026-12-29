@@ -541,3 +541,62 @@ Chromium because the cloud runtime lacks its browser executable. Both the
 native Chrome/Edge pass-through workflow and the extension workflow now
 run automatically for relevant preview branch changes. No change to extension
 permissions, network collection or installed software on the user's PC.
+
+## Real Word x86 acceptance — combined preview, 2026-12-29
+
+Exact runtime: `131e775e7a195708e1ef5565b6d90d809aca033d`, Windows
+installer 52314017907-1-1 (SHA256 EXE
+`c9791a941a0c3862f4e74981c907ef010f7f074fbf40b43a090693062378ac45`).
+The previously installed preview was updated once without a Windows reboot.
+Microsoft Word 16.0.5569.1000 x86 on Windows 10, opted-in experimental Word
+mode, physical key input, separate synthetic `01-ordinary.docx` and
+`03-field.docx` only. Diagnostic flags confirm the native CybType profile
+and correction rather than ordinary keyboard layout output.
+
+- First complete wrong-layout word after 350 ms from Enter and 140 ms
+  between key presses: 3/3 English-to-Russian and 3/3 Russian-to-English.
+  The initial paragraph refresh flag and actual correction were observed.
+- First word after the long layout/idle sequence corrected in both
+  directions once the active CybType profile was confirmed. A preliminary
+  ordinary-profile/unconfirmed `Руддщ` was excluded from correction counts.
+- Rapid consecutive input after an ordinary `Test`/`Тест`: 9/10 in each
+  direction, a second Russian-to-English trial again 9/10. The first
+  intended correction after the neutral initial word remained unchanged;
+  the rest corrected. Ctrl+Z restored the final wrong-layout `цщкдв`.
+- Isolated `Test ghbdtn` reproduced the miss both with immediate typing
+  and a one-second pause. The diagnostic confirmed `WordAsyncPriorDenied`
+  and `WordChainLetterRejected`; the preceding lexical boundary was
+  rejected, not a missing prior-range API. `Привет test привет` corrected
+  both surrounding candidates with 140 ms spacing. The exact native
+  position sequence is not directly logged, so the cause is a hypothesis.
+- The synthetic document containing PAGE was refused as a whole; 3/3
+  wrong-layout words remained unchanged with actual input-service events
+  and documented NativeOM rejection. Visible field/sentinel preserved.
+  Both original files matched their hashes after closing without saving.
+  Helper, Word preview and diagnostics were turned off again. No real
+  documents were opened or read; no reboot or browser installation.
+
+The short-Enter issue passed on this exact build. General Word support is
+still experimental: the neutral-word transition failed, and x64 Word,
+other Office versions, and complete protected-format coverage are unverified.
+
+## Follow-up candidate: independently verified neutral Space
+
+The numeric chain has a demonstrable gap: after an exact native Space
+observation the chain has zero letters. Before this change it could only
+retry a delayed first letter if it came from an idle metadata seed, not a
+verified ordinary-word boundary. A zero sample therefore dropped that
+first letter; subsequent contiguous letters could yield a partial suffix
+that the lexical guard correctly refused. This models the real failure,
+but does not establish that Word actually returned that zero in that trial.
+
+The candidate adds a single bounded retry seed exclusively after the
+same-generation async scope/read independently verifies the full token,
+ASCII trailing Space and left separator (before dictionary classification).
+A generic or unverified position, invalidated/moved/new context, second
+Space, stale or mismatched position, and invalid retry deltas remain
+rejected. Exactly +1 is required from the existing nonblocking retry;
+no zero is counted, no additional text is read, and the complete native
+transaction and lexical boundary guard remain unchanged. Unit tests cover
+neutral, delayed, unverified, superseded and rejected paths. Actual Word
+acceptance of this candidate remains pending; no installation is requested.

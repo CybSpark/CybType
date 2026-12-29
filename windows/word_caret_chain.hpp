@@ -23,13 +23,14 @@ class WordColdProbeGate {
 class WordCaretChain {
  long last_=-1, confirmed_space_=-1;
  unsigned count_=0;
+ bool space_observed_=false,space_verified_=false;
  enum class IdleSeed{None,Ready};
  IdleSeed idle_seed_=IdleSeed::None;
  enum class Retry{None,Letter,Space};
  Retry retry_=Retry::None;
  public:
- void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;retry_=Retry::None;}
- void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;idle_seed_=IdleSeed::None;retry_=Retry::None;}
+ void reset()noexcept{last_=-1;confirmed_space_=-1;count_=0;space_observed_=space_verified_=false;idle_seed_=IdleSeed::None;retry_=Retry::None;}
+ void baseline(long pos)noexcept{last_=pos>=0?pos:-1;confirmed_space_=-1;count_=0;space_observed_=space_verified_=false;idle_seed_=IdleSeed::None;retry_=Retry::None;}
  // No character is inferred. The caller must independently verify two
  // matching metadata-only samples before the next physical key.
  bool seed_idle_baseline(long first,long second)noexcept{
@@ -38,12 +39,12 @@ class WordCaretChain {
  }
  // A zero delta may mean Word's position sample was taken before it
  // finished the current key. Re-observe only a known fresh chain (or a
- // verified idle seed), exactly once; a zero never counts as a letter.
+ // verified idle or Space seed), exactly once; a zero never counts as a letter.
  bool begin_zero_retry(long pos,bool boundary)noexcept{
    if(retry_!=Retry::None||last_<0||last_>=2147483647L||pos!=last_)return false;
    if(boundary){if(count_<2)return false;retry_=Retry::Space;}
    else {
-     if(count_>=40||(count_==0&&idle_seed_!=IdleSeed::Ready))return false;
+     if(count_>=40||(count_==0&&idle_seed_!=IdleSeed::Ready&&!space_verified_))return false;
      retry_=Retry::Letter;
    }
    return true;
@@ -67,6 +68,7 @@ class WordCaretChain {
  bool letter(long pos)noexcept{
    if(retry_!=Retry::None){reset();return false;}
    idle_seed_=IdleSeed::None;
+   space_observed_=space_verified_=false;
    // Native Word's per-key metadata can still be one position late after
    // the independently confirmed Space. Choose only between the two
    // previously proved baselines on the very next letter. All later
@@ -80,7 +82,17 @@ class WordCaretChain {
  unsigned space(long pos)noexcept{
    if(retry_!=Retry::None){reset();return 0;}
    const unsigned result=count_>=2&&last_>=0&&last_<2147483647L&&pos==last_+1?count_:0;
-   baseline(pos);return result;
+   baseline(pos);space_observed_=result!=0;return result;
+ }
+ // Called only by the fresh asynchronous TSF read after independently
+ // proving an exact complete token, ASCII Space and lexical left boundary.
+ // A neutral word needs no edit, but its confirmed empty baseline permits
+ // one deferred +1 observation of the next physical letter. No zero is
+ // counted, no earlier token is recovered, and a generic baseline is not proof.
+ bool verify_observed_space(long pos)noexcept{
+   if(!space_observed_||space_verified_||retry_!=Retry::None||count_!=0||
+      last_<0||last_!=pos||last_>=2147483647L)return false;
+   space_verified_=true;return true;
  }
  // Called only after an independently verified, successful native Word
  // transaction for the same fresh Space. A stale baseline or a partially
