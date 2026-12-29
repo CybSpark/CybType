@@ -1,0 +1,36 @@
+name: LibreOffice Writer private app-local research
+on:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'linux/writer_autocorrect_probe.py'
+      - '.github/workflows/writer-autocorrect-probe.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  writer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Install official distribution Writer and UNO on the disposable runner
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libreoffice-writer python3-uno xvfb xauth dbus-x11
+          libreoffice --version
+      - name: Exercise only separate synthetic blank Writer documents
+        run: |
+          set -o pipefail
+          xvfb-run -a dbus-run-session -- timeout 100s /usr/bin/python3 linux/writer_autocorrect_probe.py | tee writer-probe-stages.txt
+          grep -qx BASELINE_LITERAL writer-probe-stages.txt
+          grep -qx TRIAL_EXACT_APP_LOCAL_CORRECTION writer-probe-stages.txt
+          grep -qx WRITER_PRIVATE_PROFILE_FIXTURE_COMPLETE writer-probe-stages.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: CybType-Synthetic-Writer-Probe
+          path: writer-probe-stages.txt
+          if-no-files-found: warn
