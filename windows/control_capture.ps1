@@ -15,6 +15,7 @@ public static class CybTypePanelCapture {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd,System.Text.StringBuilder text,int count);
 
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wp,IntPtr lp,uint flags,uint timeout,out UIntPtr result);
+ [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd,uint msg,UIntPtr wp,IntPtr lp);
  [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback,IntPtr data);
  private delegate bool EnumWindowsProc(IntPtr hwnd,IntPtr data);
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder name,int count);
@@ -150,6 +151,54 @@ try{
  Start-Sleep -Milliseconds 100
  if(Test-Path -LiteralPath $personal){throw 'Cancel created a personal dictionary file.'}
  Write-Output 'PASS: actual native guided word, exception and shortcut draft; invalid input unchanged; cancel made no file.'
+ # Simulate another local editor changing the file while the draft is open.
+ # The only file touched is a newly created synthetic fixture in hosted CI.
+ Send-OwnCommand $hwnd 108
+ $conflictWindow=[IntPtr]::Zero
+ for($i=0;$i -lt 50;$i++){
+   $conflictWindow=[CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'CybTypeDictionary')
+   if($conflictWindow -ne [IntPtr]::Zero){break}
+   Start-Sleep -Milliseconds 100
+ }
+ if($conflictWindow -eq [IntPtr]::Zero){throw 'Owned conflict fixture window unavailable.'}
+ $key=Own-Control $conflictWindow 208;$editor=Own-Control $conflictWindow 211
+ Set-OwnedEdit $key 'fixturelocal';Send-OwnCommand $conflictWindow 210
+ $draft=Read-OwnedEdit $editor
+ if($draft -notmatch '(?m)^слово \| fixturelocal\r?$'){throw 'Conflict fixture draft not prepared.'}
+ if(Test-Path -LiteralPath $personal){throw 'Unexpected file before simulated concurrent edit.'}
+ New-Item -ItemType Directory -Force (Split-Path $personal) | Out-Null
+ $fixtureHash=$null
+ try{
+   # CreateNew refuses any file that appeared between the check and open.
+   $fixture=[IO.File]::Open($personal,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+   try{$bytes=[System.Text.UTF8Encoding]::new($false).GetBytes("# External synthetic edit only`r`n");$fixture.Write($bytes,0,$bytes.Length)}finally{$fixture.Dispose()}
+   $fixtureHash=(Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash
+   if(![CybTypePanelCapture]::PostMessage($conflictWindow,0x111,[UIntPtr]201,[IntPtr]::Zero)){throw 'Could not post Save to owned conflict fixture.'}
+   $dialog=[IntPtr]::Zero
+   for($i=0;$i -lt 50;$i++){
+      $dialog=[CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'#32770')
+      if($dialog -ne [IntPtr]::Zero){break}
+      Start-Sleep -Milliseconds 100
+   }
+   if($dialog -eq [IntPtr]::Zero){throw 'Expected conflict warning did not appear.'}
+   if((Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $fixtureHash){throw 'External synthetic dictionary was overwritten.'}
+   $ok=Own-Control $dialog 1;$answer=[UIntPtr]::Zero
+   if([CybTypePanelCapture]::SendMessageTimeout($ok,0xF5,[UIntPtr]::Zero,[IntPtr]::Zero,2,1000,[ref]$answer) -eq [IntPtr]::Zero){throw 'Could not dismiss exact conflict warning.'}
+   for($i=0;$i -lt 30;$i++){
+      if([CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'#32770') -eq [IntPtr]::Zero){break}
+      Start-Sleep -Milliseconds 100
+   }
+   if([CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'#32770') -ne [IntPtr]::Zero){throw 'Conflict warning did not close.'}
+   if((Read-OwnedEdit $editor) -ne $draft){throw 'Rejected save discarded the visible draft.'}
+   Send-OwnCommand $conflictWindow 202
+   if((Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -ne $fixtureHash){throw 'Conflict file changed on close.'}
+   Write-Output 'PASS: changed external synthetic dictionary refused; exact disk bytes and visible draft preserved.'
+ }finally{
+   if($fixtureHash -and (Test-Path -LiteralPath $personal) -and (Get-FileHash -LiteralPath $personal -Algorithm SHA256).Hash -eq $fixtureHash){
+       Remove-Item -LiteralPath $personal
+   }
+ }
+
 
 }finally{
  if(!$p.HasExited){
