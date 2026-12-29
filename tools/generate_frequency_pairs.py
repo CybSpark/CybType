@@ -212,30 +212,18 @@ def render(pairs,transpositions,repeats,splits,missing,insertions):
     split_text = "".join(f"{left}\t{right}\t{word}\n" for left,right,word in splits)
     missing_text = "".join(f"{raw}\t{word}\n" for raw,word in missing)
     insertion_text = "".join(f"{raw}\t{word}\n" for raw,word in insertions)
+    split_js_text="".join(f"{left} {right}\t{word}\n" for left,right,word in splits)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
  * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, exact accidental splits, missing and extra internal letters, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
-  const pairs=[
-"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in pairs)+"""
-  ];
-  const typos=[
-"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in transpositions)+"""
-  ];
-  const repeats=[
-"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in repeats)+"""
-  ];
-  const splits=[
-"""+",\n".join("    "+json.dumps([left+" "+right,word],ensure_ascii=False,separators=(",",":")) for left,right,word in splits)+"""
-  ];
-  const missing=[
-"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw,word in missing)+"""
-  ];
-  // Keep the new derived table compact until a Smart typo lookup needs it.
-  const insertions=""" + json.dumps(insertion_text,ensure_ascii=False,separators=(",",":")) + """;
-
+  // Compact UTF-8 TSV strings, decoded into indexes only when Smart needs them.
+"""
+    for name,value in (("pairs",text),("typos",typo_text),("repeats",repeat_text),("splits",split_js_text),("missing",missing_text),("insertions",insertion_text)):
+        js += "  const "+name+"="+json.dumps(value,ensure_ascii=False,separators=(",",":"))+";\n"
+    js += """
   if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats,splits,missing,insertions};
   root.CybTypeFrequencyPairs=pairs;
   root.CybTypeFrequencyTypos=typos;

@@ -41,6 +41,30 @@ bool focused(HWND top,HWND edit,DWORD pid){
  GUITHREADINFO info{};info.cbSize=sizeof(info);
  return GetGUIThreadInfo(tid,&info)&&info.hwndFocus==edit;
 }
+// Hosted classic Notepad can expose a transitory TSF composition before its
+// final text reaches WM_GETTEXT. Poll only the exact existing acceptance
+// variants, for a bounded period, without repeating any key or changing focus.
+bool wait_token(HWND top,HWND edit,DWORD pid,const wchar_t* expected,bool allow_newline){
+ const std::wstring plain(expected),crlf=plain+L"\r\n",lf=plain+L"\n";
+ const ULONGLONG deadline=GetTickCount64()+1500;
+ unsigned consecutive=0;
+ do{
+   if(!focused(top,edit,pid))return false;
+   const bool exact=text_equals(edit,plain.c_str())||
+      (allow_newline&&(text_equals(edit,crlf.c_str())||text_equals(edit,lf.c_str())));
+   if(exact){if(++consecutive==2)return true;}else consecutive=0;
+   Sleep(40);
+ }while(GetTickCount64()<deadline);
+ return false;
+}
+const char* synthetic_token_state(HWND top,HWND edit,DWORD pid){
+ if(!focused(top,edit,pid))return "focus-lost";
+ if(text_equals(edit,L""))return "empty";
+ if(text_equals(edit,L"ghbdtn ")||text_equals(edit,L"ghbdtn \r\n")||text_equals(edit,L"ghbdtn \n"))return "raw";
+ if(text_equals(edit,L"привет ")||text_equals(edit,L"привет \r\n")||text_equals(edit,L"привет \n"))return "corrected";
+ if(text_equals(edit,L"Привет ")||text_equals(edit,L"Привет \r\n")||text_equals(edit,L"Привет \n"))return "capitalized";
+ return "other";
+}
 bool send(HWND top,HWND edit,DWORD pid,WORD vk){
  if(!focused(top,edit,pid))return false;
  INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=vk;in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
@@ -101,20 +125,20 @@ int wmain(){
  for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
    if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
  if(text_equals(controls.edit,L"привет ")){
-   if(!send(s.window,controls.edit,s.pid,VK_F8)||!text_equals(controls.edit,L"ghbdtn "))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
+   if(!send(s.window,controls.edit,s.pid,VK_F8)||!wait_token(s.window,controls.edit,s.pid,L"ghbdtn ",false))return report(3,"FAIL: synthetic Notepad undo did not restore original.");
  }else{
    // Legacy transitory TSF stores may display composing text before
    // WM_GETTEXT receives it; verify baseline commit and undo separately.
    const char* state=text_equals(controls.edit,L"")?"empty":text_equals(controls.edit,L"ghbdtn ")?"raw":"other";
    out<<"Text state before composition commit: "<<state<<"\n";
    if(!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: focus not retained for composition commit.");
-   if(!(text_equals(controls.edit,L"привет ")||text_equals(controls.edit,L"привет \r\n")||text_equals(controls.edit,L"привет \n")))return report(2,"FAIL: synthetic Notepad did not commit corrected text.");
+   if(!wait_token(s.window,controls.edit,s.pid,L"привет ",true)){out<<"Post-commit synthetic state: "<<synthetic_token_state(s.window,controls.edit,s.pid)<<"\n";return report(2,"FAIL: synthetic Notepad did not commit corrected text.");}
    DWORD_PTR ignored=0;
    if(!focused(s.window,controls.edit,s.pid)||!SendMessageTimeoutW(controls.edit,WM_SETTEXT,0,reinterpret_cast<LPARAM>(L""),SMTO_ABORTIFHUNG,500,&ignored)||!text_equals(controls.edit,L""))return report(77,"SKIP: could not reset the dedicated synthetic file for undo test.");
    for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
      if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic Notepad lost focus.");
    if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver undo then commit to the dedicated editor.");
-   if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n")))return report(3,"FAIL: synthetic Notepad did not commit the restored original after F8.");
+   if(!wait_token(s.window,controls.edit,s.pid,L"ghbdtn ",true)){out<<"Post-undo synthetic state: "<<synthetic_token_state(s.window,controls.edit,s.pid)<<"\n";return report(3,"FAIL: synthetic Notepad did not commit the restored original after F8.");}
  }
  out<<"PASS: isolated classic Notepad corrected and undid synthetic layout through TSF composition.\n";
  // The legacy transitory context cannot guarantee fresh scope after Space.
@@ -130,7 +154,7 @@ int wmain(){
  for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic editor lost focus.");
  if(active_language()!=LangEn)return report(5,"FAIL: classic Notepad switched at Space without fresh scope.");
  if(!send(s.window,controls.edit,s.pid,VK_F8)||!send(s.window,controls.edit,s.pid,VK_RETURN))return report(77,"SKIP: could not deliver F8/Enter in synthetic editor.");
- if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n"))||active_language()!=LangEn)return report(6,"FAIL: classic composition undo or pre-Enter layout failed.");
+ if(!wait_token(s.window,controls.edit,s.pid,L"ghbdtn ",true)||active_language()!=LangEn)return report(6,"FAIL: classic composition undo or pre-Enter layout failed.");
  out<<"PASS: real classic Notepad Enter-only safety; no Space profile switch, TSF composition and F8 before Enter verified.\n";
  // A second independent synthetic composition verifies the actual double
  // Shift hotkey, not just the portable timing state machine.
@@ -144,7 +168,7 @@ int wmain(){
    if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic editor lost focus before double Shift.");
  if(!shift_tap(s.window,controls.edit,s.pid)||!shift_tap(s.window,controls.edit,s.pid)||!send(s.window,controls.edit,s.pid,VK_RETURN))
    return report(77,"SKIP: could not deliver two Shift taps and commit.");
- if(!(text_equals(controls.edit,L"ghbdtn ")||text_equals(controls.edit,L"ghbdtn \r\n")||text_equals(controls.edit,L"ghbdtn \n"))||active_language()!=LangEn)
+ if(!wait_token(s.window,controls.edit,s.pid,L"ghbdtn ",true)||active_language()!=LangEn)
    return report(7,"FAIL: double Shift did not restore the synthetic token before Enter.");
  out<<"PASS: actual double Shift undid the synthetic correction.\n";
  // Revocation must leave ordinary input untouched. Neither keyboard layout
@@ -153,7 +177,7 @@ int wmain(){
  if(!cybtype::set_enabled(permit,false))return report(8,"FAIL: could not pause synthetic session.");
  for(WORD v:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N'),WORD(VK_SPACE)})
    if(!send(s.window,controls.edit,s.pid,v))return report(77,"SKIP: synthetic editor lost focus during pause.");
- if(!text_equals(controls.edit,L"ghbdtn ")||active_language()!=LangEn)
+ if(!wait_token(s.window,controls.edit,s.pid,L"ghbdtn ",false)||active_language()!=LangEn)
    return report(9,"FAIL: paused helper altered synthetic Notepad input or layout.");
  return report(0,"PASS: classic Notepad correction, F8, double Shift and pause verified, no unsafe Space switch.");
 

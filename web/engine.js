@@ -6,14 +6,26 @@
   root.CybTypeEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (frequencyData) {
   'use strict';
-  // The separately licensed arrays are already bundled locally. Allocate
-  // lookup indexes only when a Smart rule actually asks for one. A cold
-  // Lite/Off session never builds the large Maps or target Set.
+  // The separately licensed data is bundled as compact TSV, not thousands
+  // of eagerly allocated arrays. Decode only the exact index a Smart rule
+  // needs. Each line is consumed once without allocating a line-list array.
+  // An older cached array remains readable; missing data fails closed.
+  function* pairRows(data){
+    if(Array.isArray(data)){yield* data;return;}
+    if(typeof data!=='string')return;
+    let start=0;
+    while(start<data.length){
+      let end=data.indexOf('\n',start);if(end<0)end=data.length;
+      const tab=data.indexOf('\t',start);
+      if(tab>start&&tab<end-1)yield [data.slice(start,tab),data.slice(tab+1,end)];
+      start=end+1;
+    }
+  }
+  function* combinedRows(...tables){for(const table of tables)yield* pairRows(table);}
   let frequencyPairs,frequencyTypos,frequencySplits,frequencyTargets;
-  const layoutIndex=()=>frequencyPairs??(frequencyPairs=new Map(frequencyData.layout||[]));
-  const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[]),
-    ...(typeof frequencyData.insertions==='string'&&frequencyData.insertions ? frequencyData.insertions.trimEnd().split('\n').map(line=>line.split('\t')) : [])]));
-  const splitIndex=()=>frequencySplits??(frequencySplits=new Map(frequencyData.splits||[]));
+  const layoutIndex=()=>frequencyPairs??(frequencyPairs=new Map(pairRows(frequencyData.layout)));
+  const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map(combinedRows(frequencyData.typos,frequencyData.repeats,frequencyData.missing,frequencyData.insertions)));
+  const splitIndex=()=>frequencySplits??(frequencySplits=new Map(pairRows(frequencyData.splits)));
   const targetIndex=()=>frequencyTargets??(frequencyTargets=new Set(layoutIndex().values()));
   const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";

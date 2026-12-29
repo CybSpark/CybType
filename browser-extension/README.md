@@ -143,7 +143,7 @@ identifying confidential text in an unlabeled ordinary field.
 
 The engine builds large licensed-data lookup indexes lazily, only on the
 first Smart rule that needs them. A cold Lite or Off session avoids those
-allocations. The packaged arrays still load locally and previously built
+allocations. At 0.2.7 the packaged arrays still loaded locally; previously built
 Smart indexes can remain in memory; this is not a claim of zero memory.
 Repeated toolbar toggles reuse the same isolated extension world rather
 than rebuilding the engine. A new navigation starts from a fresh world.
@@ -180,3 +180,14 @@ an extra key that is adjacent to both intended surrounding keys. For
 example, `accdess` becomes `access`. Ambiguous deletions, valid corpus
 words, existing rules and mixed/technical input are excluded. Lite remains
 unchanged; no unrestricted fuzzy deletion search or new browser permissions.
+
+
+### 0.2.11 compact, lazy frequency data
+
+All six independent data tables now load as compact local TSV strings,
+instead of allocating thousands of nested JavaScript arrays on startup.
+The individual Smart index decodes its own rows only when needed. Lite
+and Off do not parse those strings; a previously used Smart index can
+remain in memory. The actual TSV source files and rule decisions are
+unchanged. This is a startup/memory optimization, not a claim about
+end-to-end keyboard latency in every app.
