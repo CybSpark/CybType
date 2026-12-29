@@ -383,9 +383,20 @@ pub fn correct_initial_boundary(input:&str,mode:Mode,personal:&Personal)->Correc
     if mode!=Mode::Smart || corrected.layout_changed { return corrected; }
     let Some(raw)=input.strip_suffix(' ') else { return corrected };
     let Some(word)=corrected.text.strip_suffix(' ') else { return corrected };
-    if !plain_word(raw)||!plain_word(word)||personal.locked(&fold(raw))
-        || personal.locked(&fold(word))||personal.shortcut(&fold(raw)).is_some() {
-        return corrected;
+    if !plain_word(word)||personal.locked(&fold(word)) {return corrected;}
+    if plain_word(raw) {
+        if personal.locked(&fold(raw))||personal.shortcut(&fold(raw)).is_some(){return corrected;}
+    } else {
+        // The caller already proved the fresh sentence start; allow only an
+        // exact new two-piece split repair to become one initial word. The
+        // ordinary split path and all other multi-token grammar/shortcuts
+        // retain their previous case policy. Never inspect a prior range.
+        let Some((left,right))=raw.split_once(' ') else{return corrected;};
+        if !plain_word(left)||!plain_word(right)||technical_prefix(left){return corrected;}
+        let (a,b,target)=(fold_view(left),fold_view(right),fold_view(word));
+        if personal.locked(&a)||personal.locked(&b)||personal.shortcut(&a).is_some()||
+           personal.shortcut(&b).is_some()||allcaps(left)||allcaps(right)||
+           frequency_split(&a,&b)!=Some(target.as_ref()){return corrected;}
     }
     if !sentence_prose_word(word,personal) { return corrected; }
     let upper=capitalize(word);
@@ -890,6 +901,8 @@ mod tests {
             added+=1;
             assert!(!smart.layout_changed);
             assert_eq!(correct_boundary(&format!("{left} "),Mode::Smart,&p).text,format!("{left} "));
+            assert_eq!(correct_initial_boundary(&input,Mode::Smart,&p).text,format!("{} ",capitalize(word)));
+            assert_eq!(correct_initial_boundary(&input,Mode::Lite,&p).text,input);
             assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,input);
             for exception in [left,right,word]{
                 let mut p=Personal::default();assert!(p.add_exception(exception));

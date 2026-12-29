@@ -205,8 +205,13 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  if(!enter(w,"computerr ")||!equals(normal,L"Computer ")||!send_key(w,VK_F8)||!equals(normal,L"computerr "))
    return report(53,"FAIL: unique Smart repeated letter or exact undo failed.");
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
- if(!enter(w,"unde rstand ")||!equals(normal,L"Understand ")||!send_key(w,VK_F8)||!equals(normal,L"unde rstand "))
-   return report(54,"FAIL: exact Smart split join or exact undo failed.");
+ if(!enter(w,"unde rstand "))return report(54,"FAIL: synthetic split input not delivered.");
+ if(!equals(normal,L"Understand ")){
+   if(equals(normal,L"understand "))return report(54,"FAIL: split joined but fresh initial capital missing.");
+   if(equals(normal,L"unde rstand "))return report(54,"FAIL: split remained literal.");
+   return report(54,"FAIL: unexpected synthetic split result.");
+ }
+ if(!send_key(w,VK_F8)||!equals(normal,L"unde rstand "))return report(54,"FAIL: exact split undo failed.");
  out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap, repeated letter and split join.\n";
 
 
