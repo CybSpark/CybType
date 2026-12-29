@@ -15,7 +15,22 @@ public static class CybTypePanelCapture {
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd,System.Text.StringBuilder text,int count);
 
  [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeout(IntPtr hwnd,uint msg,UIntPtr wp,IntPtr lp,uint flags,uint timeout,out UIntPtr result);
- [DllImport("user32.dll",CharSet=CharSet.Unicode)] public static extern IntPtr FindWindow(string cls,string title);
+ [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc callback,IntPtr data);
+ private delegate bool EnumWindowsProc(IntPtr hwnd,IntPtr data);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)] private static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder name,int count);
+ public static IntPtr FindOwnedWindow(uint processId,string cls) {
+   IntPtr found=IntPtr.Zero;int matches=0;
+   EnumWindows((window,data)=>{
+     uint owner;
+     if(GetWindowThreadProcessId(window,out owner)==0||owner!=processId||!IsWindowVisible(window))return true;
+     var name=new System.Text.StringBuilder(128);
+     if(GetClassName(window,name,name.Capacity)>0&&String.Equals(name.ToString(),cls,StringComparison.Ordinal)){
+       found=window;matches++;
+     }
+     return true;
+   },IntPtr.Zero);
+   return matches==1?found:IntPtr.Zero;
+ }
  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW")] public static extern IntPtr SetText(IntPtr hwnd,uint msg,UIntPtr wp,string lp,uint flags,uint timeout,out UIntPtr result);
  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageTimeoutW")] public static extern IntPtr ReadText(IntPtr hwnd,uint msg,UIntPtr wp,[Out] System.Text.StringBuilder lp,uint flags,uint timeout,out UIntPtr result);
 
@@ -98,8 +113,8 @@ try{
  Send-OwnCommand $hwnd 501
  Send-OwnCommand $hwnd 108
  $dictionary=[IntPtr]::Zero
- for($i=0;$i -lt 30;$i++){
-   $candidate=[CybTypePanelCapture]::FindWindow('CybTypeDictionary',$null);$owner=[uint32]0
+ for($i=0;$i -lt 50;$i++){
+   $candidate=[CybTypePanelCapture]::FindOwnedWindow([uint32]$p.Id,'CybTypeDictionary');$owner=[uint32]0
    if($candidate -ne [IntPtr]::Zero -and [CybTypePanelCapture]::GetWindowThreadProcessId($candidate,[ref]$owner) -ne 0 -and $owner -eq $p.Id){
      $dictionary=$candidate;break
    }
