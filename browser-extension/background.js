@@ -27,8 +27,25 @@ async function action(tab) {
       const stored=await chrome.storage.local.get('preferences');
       config=CybTypePreferences.normalize(stored.preferences)??config;
     }catch{/* new activation denied; existing toggle may stop */}
-    if(restricted&&config.mode!=='off')
-      await chrome.scripting.executeScript({target,files:['frequency-data.js','engine.js','settings.js','content.js']});
+    if(restricted&&config.mode!=='off'){
+      // Reusing the isolated content world avoids parsing the bundled arrays
+      // again on every toolbar toggle. Navigation creates a fresh world.
+      const existing=await chrome.scripting.executeScript({target,
+        func:()=>({present:typeof globalThis.CybTypeBrowserPreview?.toggle==='function',
+          version:globalThis.CybTypeBrowserPreview?.version??null})});
+      if(existing.length!==1)throw Error('isolated world not unique');
+      const current=existing[0].result;
+      if(current?.present&&current.version!==chrome.runtime.getManifest().version){
+        // A tab surviving an extension update may still own an older session.
+        // Stop it, refuse reactivation until the user reloads the tab, and
+        // never stack a second input observer over a stale one.
+        await chrome.scripting.executeScript({target,func:()=>globalThis.CybTypeBrowserPreview?.toggle(
+          {mode:'off',exceptions:[],words:[],shortcuts:[]})});
+        await badge(tabId,'denied');return;
+      }
+      if(!current?.present)
+        await chrome.scripting.executeScript({target,files:['frequency-data.js','engine.js','settings.js','content.js']});
+    }
 
     const results=await chrome.scripting.executeScript({target,
       func:preferences=>globalThis.CybTypeBrowserPreview?.toggle(preferences),args:[config]});

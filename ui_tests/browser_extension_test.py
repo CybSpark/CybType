@@ -598,6 +598,33 @@ def main():
                         print("TRIX 2.1.21: PASS_THROUGH_ONLY; document model and original formatting preserved.")
                     else:
                         print("TRIX: SKIPPED (provide pinned CYBTYPE_TRIX_DIST)")
+                    # Host-owned fixture only: demonstrate that a toggle reuses
+                    # the exact engine in the isolated world and that a stale
+                    # content API is stopped rather than re-injected over.
+                    page.goto(url);prime()
+                    assert worker.evaluate("""async ()=>{
+                      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+                      const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
+                        func:()=>{globalThis.__cybTypeTestEngine=globalThis.CybTypeEngine;return true;}});
+                      return r.result;
+                    }""")
+                    off();prime();type_text("ghbdtn ");expect_value("#main","Привет ")
+                    assert worker.evaluate("""async ()=>{
+                      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+                      const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
+                       func:()=>globalThis.__cybTypeTestEngine===globalThis.CybTypeEngine});
+                      return r.result;
+                    }""")
+                    assert worker.evaluate("""async ()=>{
+                      const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+                      const [r]=await chrome.scripting.executeScript({target:{tabId:tab.id,frameIds:[0]},
+                        func:()=>{const old=globalThis.CybTypeBrowserPreview;
+                          globalThis.CybTypeBrowserPreview=Object.freeze({version:'synthetic-stale',toggle:old.toggle});return true;}});
+                      return r.result;
+                    }""")
+                    action("!");type_text("ghbdtn ");expect_value("#main","Привет ghbdtn ")
+                    page.reload();prime();type_text("ghbdtn ");expect_value("#main","Привет ");off()
+                    print("ISOLATED WORLD: same engine on repeat toggle; stale API stopped, fresh reload activates normally.")
                     assert not errors,errors
                     assert all(req.startswith(url) for req in requests),requests
                     print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, plaintext-only editor including undo, protected/marked-up fields, navigation and no external page requests.")

@@ -425,6 +425,6 @@
     on(window,'pagehide',()=>stop());
     return 'on';
   }
-  globalThis.CybTypeBrowserPreview=Object.freeze({toggle});
+  globalThis.CybTypeBrowserPreview=Object.freeze({version:chrome.runtime.getManifest().version,toggle});
   return 'ready';
 })();

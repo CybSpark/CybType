@@ -1,0 +1,32 @@
+name: Browser cold-index performance
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'web/engine.js'
+      - 'web/frequency-data.js'
+      - 'tools/benchmark_web_index.js'
+      - 'tests/lazy-index.test.js'
+      - '.github/workflows/web-index-performance.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: previous
+          ref: 8625d6e62767366b38f14e84dbe795d90520ecf7
+      - name: Verify cold Lite allocation behavior and report identical synthetic workloads
+        run: |
+          node --version
+          node --test candidate/tests/lazy-index.test.js
+          node candidate/tools/benchmark_web_index.js previous

@@ -16833,10 +16833,14 @@ kbd {
   root.CybTypeEngine = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this, function (frequencyData) {
   'use strict';
-  const frequencyPairs=new Map(frequencyData.layout||[]);
-  const frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[])]);
-  const frequencySplits=new Map(frequencyData.splits||[]);
-  const frequencyTargets=new Set(frequencyPairs.values());
+  // The separately licensed arrays are already bundled locally. Allocate
+  // lookup indexes only when a Smart rule actually asks for one. A cold
+  // Lite/Off session never builds the large Maps or target Set.
+  let frequencyPairs,frequencyTypos,frequencySplits,frequencyTargets;
+  const layoutIndex=()=>frequencyPairs??(frequencyPairs=new Map(frequencyData.layout||[]));
+  const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map([...(frequencyData.typos||[]),...(frequencyData.repeats||[]),...(frequencyData.missing||[])]));
+  const splitIndex=()=>frequencySplits??(frequencySplits=new Map(frequencyData.splits||[]));
+  const targetIndex=()=>frequencyTargets??(frequencyTargets=new Set(layoutIndex().values()));
   const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
   const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
@@ -16894,7 +16898,7 @@ kbd {
   const technicalPrefix=word=>technicalTokens.has(word);
   function proseWord(word,settings) {
     const c=config(settings),w=l(word);
-    return wordRE.test(word)&&!!alphabet(word)&&(known(word,c)||(c.mode==='smart'&&frequencyTargets.has(w)))&&!locked(word,c)&&!codeStarts.has(w)&&!technicalPrefix(word)&&!c.shortcuts.has(w);
+    return wordRE.test(word)&&!!alphabet(word)&&(known(word,c)||(c.mode==='smart'&&targetIndex().has(w)))&&!locked(word,c)&&!codeStarts.has(w)&&!technicalPrefix(word)&&!c.shortcuts.has(w);
   }
   function allUpper(w) { return w.length>1 && w===w.toUpperCase(); }
   function makeChange(edits, start, end, before, after, rule) {
@@ -16970,7 +16974,7 @@ kbd {
       const adj=prev && prev.word && !inCode(prev) && !locked(prev.word,c) && !prev.post && !t.pre && /^ +$/.test(text.slice(prev.end,t.start));
       if(adj && !c.shortcuts.has(w) && !c.shortcuts.has(l(prev.word))) {
         const p=l(prev.word);
-        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && (known(p+w,c)||(c.mode==='smart'&&text.slice(prev.end,t.start)===' '&&frequencySplits.get(p+' '+w)===p+w)) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
+        if(c.on('join') && p.length>=2 && w.length>=2 && !known(p,c)&&!known(w,c) && (known(p+w,c)||(c.mode==='smart'&&text.slice(prev.end,t.start)===' '&&splitIndex().get(p+' '+w)===p+w)) && !c.exceptions.has(p+w) && alphabet(p)===alphabet(w) && !allUpper(t.word)&&!allUpper(prev.word)) {
           const joined=sameCase(prev.word,p+w);
           // Earlier token may already have a pending edit during explicit full-text mode.
           for(let j=edits.length-1;j>=0;j--) if(edits[j].start>=prev.ws&&edits[j].end<=prev.we) edits.splice(j,1);
@@ -17017,16 +17021,16 @@ kbd {
         }
         // Separate licensed exact frequency pairs, Smart only, never override
         // a known source, a direct curated typo, or a previous layout result.
-        if(c.mode==='smart'&&next===t.word&&!own(typos,w)&&frequencyPairs.has(w)){
-          const candidate=frequencyPairs.get(w);
+        if(c.mode==='smart'&&next===t.word&&!own(typos,w)&&layoutIndex().has(w)){
+          const candidate=layoutIndex().get(w);
           if(alphabet(candidate)===target&&!own(typos,candidate)&&!c.exceptions.has(candidate))
             update(sameCase(next,candidate),'layout');
         }
       }
       if(c.on('typo')&&!allUpper(next)&&!known(next,c)&&own(typos,l(next))) update(sameCase(next,typos[l(next)]),'typo');
       else if(c.mode==='smart'&&c.on('typo')&&next===t.word&&!allUpper(next)&&!known(next,c)&&
-        !frequencyTargets.has(l(next))&&!layoutVeto.has(l(next))&&!own(typos,l(next))&&frequencyTypos.has(l(next))){
-        const repaired=frequencyTypos.get(l(next));
+        !targetIndex().has(l(next))&&!layoutVeto.has(l(next))&&!own(typos,l(next))&&typoIndex().has(l(next))){
+        const repaired=typoIndex().get(l(next));
         if(alphabet(repaired)===alphabet(next)&&!c.exceptions.has(repaired))
           update(sameCase(next,repaired),'typo');
       }
@@ -17041,7 +17045,7 @@ kbd {
       if(c.on('names')&&!allUpper(next)&&names.has(l(next))) update(upperFirst(l(next)),'names');
       if(c.on('capitals') && !allUpper(next)) {
         if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
-        if(sentenceStart(i,t)&&(known(next,c)||(c.mode==='smart'&&frequencyTargets.has(l(next))))) update(upperFirst(next),'capitals');
+        if(sentenceStart(i,t)&&(known(next,c)||(c.mode==='smart'&&targetIndex().has(l(next))))) update(upperFirst(next),'capitals');
       }
       if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
         makeChange(edits,prev.we,prev.we,'',',','punctuation');

@@ -138,3 +138,14 @@ The extension restricts preference access before injecting into a field;
 failure cannot create new input listeners. Existing explicit Stop remains
 available. These are conservative descriptor guards, not a guarantee of
 identifying confidential text in an unlabeled ordinary field.
+
+### 0.2.7 low-resource startup
+
+The engine builds large licensed-data lookup indexes lazily, only on the
+first Smart rule that needs them. A cold Lite or Off session avoids those
+allocations. The packaged arrays still load locally and previously built
+Smart indexes can remain in memory; this is not a claim of zero memory.
+Repeated toolbar toggles reuse the same isolated extension world rather
+than rebuilding the engine. A new navigation starts from a fresh world.
+A stale isolated world from an extension update is stopped and requires a
+tab reload before reactivation; observers are never stacked.
