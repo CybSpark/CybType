@@ -212,10 +212,15 @@ fn frequency_layout(word:&str)->Option<&'static str>{
     let pairs=frequency_pairs();
     pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
 }
-fn frequency_transposition(word:&str)->Option<&'static str>{
+fn frequency_typo(word:&str)->Option<&'static str>{
     static DATA:std::sync::OnceLock<Vec<FrequencyPair>>=std::sync::OnceLock::new();
-    let pairs=DATA.get_or_init(||include_str!("../../data/frequency-transpositions.tsv").lines()
-        .filter_map(|line|line.split_once('\t')).collect());
+    let pairs=DATA.get_or_init(||{
+        let mut pairs:Vec<_>=include_str!("../../data/frequency-transpositions.tsv").lines()
+            .chain(include_str!("../../data/frequency-repeats.tsv").lines())
+            .filter_map(|line|line.split_once('\t')).collect();
+        pairs.sort_unstable_by_key(|(raw,_)|*raw);
+        pairs
+    });
     pairs.binary_search_by(|(raw,_)|raw.cmp(&word)).ok().map(|i|pairs[i].1)
 }
 fn frequency_target(word:&str)->bool{
@@ -309,9 +314,9 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     if let Some(t) = find(TYPO,&w) {
         if !personal.locked(&w) && !personal.has_exception(t) { next = case_like(&next,t); }
     } else if mode==Mode::Smart&&!layout&&!source_veto&&!is_known(&w,personal) {
-        // Only a unique adjacent-swap candidate prevalidated against the
+        // Only a unique adjacent-swap or repeated-letter candidate prevalidated against the
         // full independent same-language corpus and our curated dictionary.
-        if let Some(t)=frequency_transposition(&w){
+        if let Some(t)=frequency_typo(&w){
             if !frequency_target(&w)&&contains(KNOWN,t)&&!personal.has_exception(t)&&!personal.locked(&w)
                 && t.chars().next().map(alphabet)==w.chars().next().map(alphabet) {
                 next=case_like(&next,t);
@@ -809,7 +814,7 @@ mod tests {
         let mut added=0;
         for line in include_str!("../../data/frequency-transpositions.tsv").lines(){
             let (raw,word)=line.split_once('\t').unwrap();
-            assert_eq!(frequency_transposition(raw),Some(word));
+            assert_eq!(frequency_typo(raw),Some(word));
             assert!(contains(KNOWN,word));
             let letters:Vec<_>=raw.chars().collect();
             assert!((0..letters.len()-1).any(|i|{let mut swapped=letters.clone();swapped.swap(i,i+1);swapped.into_iter().collect::<String>()==word}));
@@ -831,6 +836,36 @@ mod tests {
             }
         }
         assert!(added>=2500,"new conservative swaps {added}");
+    }
+    #[test]
+    fn unique_repeated_letters_preserve_lite_and_word_policy(){
+        let mut added=0;
+        for line in include_str!("../../data/frequency-repeats.tsv").lines(){
+            let (raw,word)=line.split_once('\t').unwrap();
+            assert_eq!(frequency_typo(raw),Some(word));
+            let letters:Vec<char>=raw.chars().collect();
+            assert!((0..letters.len()-1).any(|i|letters[i]==letters[i+1]&&{
+                let mut candidate=letters.clone();candidate.remove(i);candidate.iter().collect::<String>()==word
+            }));
+            let input=format!("{raw} ");let expected=format!("{word} ");
+            let p=Personal::default();
+            let lite=correct_boundary(&input,Mode::Lite,&p);let smart=correct_boundary(&input,Mode::Smart,&p);
+            if lite.text!=input||smart.text!=expected{continue;}
+            added+=1;
+            assert!(!smart.layout_changed);
+            assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,input);
+            for exception in [raw,word]{
+                let mut p=Personal::default();assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            let mut custom=Personal::default();assert!(custom.add_word(raw));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&custom).text,input);
+            assert_eq!(correct_boundary(&format!("git {input}"),Mode::Smart,&p).text,format!("git {input}"));
+            for protected in [format!("{raw}99 "),format!("{raw}@example.invalid "),format!("{} ",raw.to_uppercase())]{
+                assert_eq!(correct_boundary(&protected,Mode::Smart,&p).text,protected);
+            }
+        }
+        assert!(added>=3000,"new conservative repeats {added}");
     }
     #[test]
     fn separate_frequency_data_exact_pairs_and_smart_only_new_coverage(){

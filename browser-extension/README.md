@@ -95,3 +95,10 @@ the complete same-language FrequencyWords list. An input present in that list
 is not eligible, and multiple possible adjacent-swap repairs are rejected.
 For example, `pepole` becomes `people`. Lite and personal exceptions are
 unchanged; no unrestricted fuzzy or contextual model is included.
+
+### 0.2.2 accidental repeated letters
+
+Smart typo mode adds exact source-checked repeated-letter candidates such as
+`computerr` → `computer` and `проверрка` → `проверка`. All one-letter
+deletions must lead to only one known source word; source words, existing
+rules, exceptions and Lite stay protected. No unrestricted fuzzy matching.

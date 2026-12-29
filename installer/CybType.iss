@@ -60,6 +60,7 @@ Source: "..\data\README.md"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "..\data\CC-BY-SA-4.0.txt"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "..\data\frequency-layout.tsv"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "..\data\frequency-transpositions.tsv"; DestDir: "{app}\data"; Flags: ignoreversion
+Source: "..\data\frequency-repeats.tsv"; DestDir: "{app}\data"; Flags: ignoreversion
 Source: "INSTALL-NOTICE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "rust-notices\*"; DestDir: "{app}\rust-notices"; Flags: ignoreversion recursesubdirs createallsubdirs
 

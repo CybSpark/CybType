@@ -201,7 +201,10 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
  if(!enter(w,"pepole ")||!equals(normal,L"People ")||!send_key(w,VK_F8)||!equals(normal,L"pepole "))
    return report(52,"FAIL: unique Smart adjacent swap or exact undo failed.");
- out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout and adjacent swap.\n";
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"computerr ")||!equals(normal,L"Computer ")||!send_key(w,VK_F8)||!equals(normal,L"computerr "))
+   return report(53,"FAIL: unique Smart repeated letter or exact undo failed.");
+ out<<"PASS: observed .!?+Space sentences, one-word start, F8, existing/domain/navigation refusals; literal comma, colon, @ and slash preserved; explicit technical line passive; combined layout and typo with undo; independent Smart frequency layout, adjacent swap and repeated letter.\n";
 
 
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);

@@ -1,6 +1,6 @@
 # Licensed frequency-derived lexical data
 
-`frequency-layout.tsv`, `frequency-transpositions.tsv` and the generated `../web/frequency-data.js` contain
+`frequency-layout.tsv`, `frequency-transpositions.tsv`, `frequency-repeats.tsv` and the generated `../web/frequency-data.js` contain
 an independently prepared adaptation of **FrequencyWords 2018** by
 **Hermit Dave**, under **Creative Commons Attribution-ShareAlike 4.0
 International (CC BY-SA 4.0)**. The source project licenses its code under MIT
@@ -39,6 +39,14 @@ swap may produce a word from the full source list. These are exact lookup
 candidates, not unrestricted edit-distance correction. Only Smart typo
 correction uses this table, after existing layout and curated typo rules;
 personal exceptions and known source words take precedence.
+
+A separate 3,113-pair table covers accidental repeated adjacent letters of
+curated known words (at least six characters) in the high-frequency source.
+The raw form is absent from the complete same-language source and curated
+words; every one-letter deletion is checked against the complete source
+and exactly one target must remain. Existing layout, adjacent-swap and
+curated typo entries are excluded. Smart only, with the existing exception
+and source guards; Word remains equal-length-only.
 
 The source wordlists can contain mistakes and informal
 language: the corpus exclusion reduces collisions but cannot guarantee

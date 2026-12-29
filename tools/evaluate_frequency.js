@@ -25,6 +25,18 @@ for(const [raw,target] of swaps){
  else if(after!==before)otherSwaps++;
  else unrepairedSwaps++;
 }
+const repeats=fs.readFileSync(path.join(__dirname,'../data/frequency-repeats.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+let addedRepeats=0,existingRepeats=0,otherRepeats=0,unrepairedRepeats=0;
+for(const [raw,target] of repeats){
+ const input=raw+' ',expected=target+' ';
+ const before=baseline.correctTail(input,typoSettings).text,after=next.correctTail(input,typoSettings).text;
+ if(before===input&&after===expected)addedRepeats++;
+ else if(before===expected&&after===expected)existingRepeats++;
+ else if(after!==before)otherRepeats++;
+ else unrepairedRepeats++;
+}
+const combinedSettings={rules:{...settings.rules,layout:true,typo:true}};
+let combinedChanged=0,combinedNewSpoiled=0,combinedOtherChanged=0;
 let typoBaselineChanged=0,typoCandidateChanged=0,typoNewSpoiled=0,typoOtherChanged=0;
 let checked=0,baselineChanged=0,candidateChanged=0,newSpoiled=0,recovered=0,otherChanged=0;
 for(const lang of ['ru','en']){
@@ -33,6 +45,10 @@ for(const lang of ['ru','en']){
   if(!/^(?:[A-Za-z]+|[А-Яа-яЁё]+)$/.test(word))continue;
   const input=word+' ',before=baseline.correctTail(input,settings).text,after=next.correctTail(input,settings).text;
   checked++;
+  const combinedBefore=baseline.correctTail(input,combinedSettings).text,combinedAfter=next.correctTail(input,combinedSettings).text;
+  if(combinedAfter!==input)combinedChanged++;
+  if(combinedBefore===input&&combinedAfter!==input)combinedNewSpoiled++;
+  if(combinedBefore!==input&&combinedAfter!==input&&combinedBefore!==combinedAfter)combinedOtherChanged++;
   const typoBefore=baseline.correctTail(input,typoSettings).text,typoAfter=next.correctTail(input,typoSettings).text;
   if(typoBefore!==input)typoBaselineChanged++;
   if(typoAfter!==input)typoCandidateChanged++;
@@ -50,6 +66,9 @@ const report={derivedPairs:pairs.length,addedExactConversions:added,existingExac
   newlyChangedCleanWords:newSpoiled,restoredSourceWords:recovered,otherSourceChanges:otherChanged,
   derivedAdjacentSwaps:swaps.length,addedExactSwaps:addedSwaps,existingExactSwaps:existingSwaps,
   otherSwapChanges:otherSwaps,unrepairedSwaps,baselineTypoChanges:typoBaselineChanged,
-  candidateTypoChanges:typoCandidateChanged,newlyChangedCleanWordsByTypos:typoNewSpoiled,otherTypoSourceChanges:typoOtherChanged};
+  candidateTypoChanges:typoCandidateChanged,newlyChangedCleanWordsByTypos:typoNewSpoiled,otherTypoSourceChanges:typoOtherChanged,
+  derivedRepeatedLetters:repeats.length,addedExactRepeats:addedRepeats,existingExactRepeats:existingRepeats,
+  otherRepeatChanges:otherRepeats,unrepairedRepeats,combinedLayoutTypoChanges:combinedChanged,
+  combinedNewSpoiled,combinedOtherChanged};
 console.log(JSON.stringify(report,null,2));
-if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0)process.exit(1);
+if(added<4500||other!==0||checked<95000||newSpoiled!==0||otherChanged!==0||recovered<3||addedSwaps<2500||otherSwaps!==0||unrepairedSwaps!==0||typoNewSpoiled!==0||typoOtherChanged!==0||addedRepeats<3000||otherRepeats!==0||unrepairedRepeats!==0||combinedNewSpoiled!==0||combinedOtherChanged!==0)process.exit(1);

@@ -74,12 +74,39 @@ def generate_transpositions(directory):
                 pairs[raw]=target
     return sorted(pairs.items())
 
-def render(pairs,transpositions):
+def generate_repeats(directory,layout,transpositions):
+    # Independently derive exact accidental repeated-letter candidates.
+    # A target is a curated known word present among frequent source forms.
+    # A new raw form must be absent in both the full source list and curated
+    # vocabulary. Every possible one-letter deletion is checked against the
+    # complete same-language source; only one distinct target may remain.
+    lexicon=(ROOT/"rust-core/src/lexicon.rs").read_text(encoding="utf-8")
+    known=set(re.findall(r'"([^"]+)"',lexicon.split("pub const KNOWN:")[1].split("];")[0]))
+    direct=set(re.findall(r'\("([^"]+)",',lexicon.split("pub const TYPO:")[1].split("];")[0]))
+    occupied=set(dict(layout))|set(dict(transpositions))|direct
+    pairs={}
+    for lang in ("en","ru"):
+        words=load_words(directory,lang)
+        full={word.lower() for word in words}
+        eligible=[w for w in words if PATTERNS[lang].fullmatch(w) and len(w)>=6][:LIMIT]
+        for target in eligible:
+            if target not in known:continue
+            for index in range(len(target)):
+                raw=target[:index]+target[index]+target[index:]
+                if raw in occupied or raw in full or raw in known:continue
+                reverses={raw[:j]+raw[j+1:] for j in range(len(raw))}&full
+                if reverses!={target}:continue
+                if raw in pairs and pairs[raw]!=target:raise ValueError("Ambiguous repeated-letter candidate")
+                pairs[raw]=target
+    return sorted(pairs.items())
+
+def render(pairs,transpositions,repeats):
     text = "".join(f"{raw}\t{word}\n" for raw, word in pairs)
     typo_text = "".join(f"{raw}\t{word}\n" for raw, word in transpositions)
+    repeat_text = "".join(f"{raw}\t{word}\n" for raw, word in repeats)
     js = """/* Data only: derived from Hermit Dave's FrequencyWords 2018, CC BY-SA 4.0.
  * Source: https://github.com/hermitdave/FrequencyWords/tree/525f9b560de45753a5ea01069454e72e9aa541c6/content/2018
- * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps, corpus collision exclusion.
+ * Adaptation: bounded frequent words, inverse layouts, unique adjacent swaps and repeated letters, corpus collision exclusion.
  * License https://creativecommons.org/licenses/by-sa/4.0/ ; see data/README.md.
  * Only the derived data is under CC BY-SA; independent CybType code is MIT. */
 (function(root){
@@ -89,12 +116,16 @@ def render(pairs,transpositions):
   const typos=[
 """+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in transpositions)+"""
   ];
-  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos};
+  const repeats=[
+"""+",\n".join("    "+json.dumps([raw,word],ensure_ascii=False,separators=(",",":")) for raw, word in repeats)+"""
+  ];
+  if(typeof module==='object'&&module.exports)module.exports={layout:pairs,typos,repeats};
   root.CybTypeFrequencyPairs=pairs;
   root.CybTypeFrequencyTypos=typos;
+  root.CybTypeFrequencyRepeats=repeats;
 })(typeof globalThis!=='undefined'?globalThis:this);
 """
-    return text, typo_text, js
+    return text, typo_text, repeat_text, js
 
 def main():
     parser = argparse.ArgumentParser()
@@ -103,13 +134,14 @@ def main():
     args = parser.parse_args()
     pairs = generate(args.source)
     transpositions = generate_transpositions(args.source)
-    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions)):
+    repeats = generate_repeats(args.source,pairs,transpositions)
+    for path, content in zip((ROOT/"data/frequency-layout.tsv", ROOT/"data/frequency-transpositions.tsv", ROOT/"data/frequency-repeats.tsv", ROOT/"web/frequency-data.js"), render(pairs,transpositions,repeats)):
         if args.check:
             if path.read_text(encoding="utf-8") != content:
                 raise SystemExit(f"Generated data mismatch: {path.name}")
         else:
             path.write_text(content, encoding="utf-8")
-    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; source English/Russian each checked against 50,000 entries")
+    print(f"{len(pairs)} derived exact layout pairs; {len(transpositions)} unique adjacent swaps; {len(repeats)} unique repeated-letter repairs; source English/Russian each checked against 50,000 entries")
 
 if __name__ == "__main__":
     main()
