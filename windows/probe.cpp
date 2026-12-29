@@ -130,6 +130,17 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  SetFocus(normal);set_scope(second,IS_DEFAULT);DestroyWindow(second);pump(250);
  out<<"PASS: two explicit ordinary RichEdit contexts, first token after focus switch and isolated F8; previous unfinished text unchanged.\n";
  SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"hello ")||!equals(normal,L"Hello ")||!send_key(w,VK_F8)||!equals(normal,L"hello "))
+   return report(32,"FAIL: empty ordinary field initial capital or exact undo failed.");
+ SetWindowTextW(normal,L"prefix ");SetFocus(normal);SendMessageW(normal,EM_SETSEL,7,7);pump(250);
+ if(!enter(w,"hello ")||!equals(normal,L"prefix hello "))
+   return report(33,"FAIL: normal word in nonempty field was unexpectedly capitalized.");
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+ if(!enter(w,"const ")||!equals(normal,L"const "))
+   return report(34,"FAIL: source-code-like opening was changed.");
+ out<<"PASS: empty ordinary RichEdit first-word capital, exact F8 and conservative nonempty/code refusals.\n";
+
+ SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
 
  // Exercise Space after an ordinary prefix in a separate executable.
  // Fresh scope and the exact owned range remain mandatory.
@@ -149,9 +160,9 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
      if(!layout||!instant||!cybtype::set_enabled(layout,true)||!cybtype::set_enabled(instant,true))return report(13,"FAIL: generic Space toggles unavailable.");
      auto active_is=[&](LANGID code,const GUID& profile){LANGID current=0;TF_INPUTPROCESSORPROFILE a{};return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==code&&SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&a))&&a.clsid==CLSID_CybType&&a.guidProfile==profile;};
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
-     if(!enter(w,"hello ghbdtn ")||!equals(normal,L"hello привет ")||!active_is(LangRu,ProfileRu))return report(14,"FAIL: generic Space after prefix did not switch EN to RU.");
-     if(!send_shift(w)||!equals(normal,L"hello привет ")||!active_is(LangRu,ProfileRu)||
-        !send_shift(w)||!equals(normal,L"hello ghbdtn ")||!active_is(LangEn,ProfileEn))return report(15,"FAIL: double Shift after generic Space did not restore exact text and language.");
+     if(!enter(w,"hello ghbdtn ")||!equals(normal,L"Hello привет ")||!active_is(LangRu,ProfileRu))return report(14,"FAIL: generic Space after prefix did not switch EN to RU.");
+     if(!send_shift(w)||!equals(normal,L"Hello привет ")||!active_is(LangRu,ProfileRu)||
+        !send_shift(w)||!equals(normal,L"Hello ghbdtn ")||!active_is(LangEn,ProfileEn))return report(15,"FAIL: double Shift after generic Space did not restore exact text and language.");
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
      if(!enter_test(w)||!active_is(LangRu,ProfileRu))return report(16,"FAIL: generic Space repeat did not switch.");
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
@@ -389,7 +400,7 @@ int acceptance(HWND w){
              // A normal first word remains in the same owned composition.
              // Only the final repaired word determines the desired language.
              SetWindowTextW(normal,L"");SetFocus(normal);pump(200);
-             if(!enter(w,"hello ghbdtn ")||!equals(normal,L"hello привет ")||!active_is(LangEn,ProfileEn)||
+             if(!enter(w,"hello ghbdtn ")||!equals(normal,L"Hello привет ")||!active_is(LangEn,ProfileEn)||
                 !send_key(w,VK_RETURN)||!active_is(LangRu,ProfileRu)){
                rc=38;reason="FAIL: corrected final word after unchanged English prefix did not switch.";
              }else{

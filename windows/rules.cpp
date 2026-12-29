@@ -12,6 +12,10 @@ extern "C" std::int32_t cybtype_correct_word_utf16(
     const std::uint16_t* input, std::uint32_t input_len,
     std::uint16_t* output, std::uint32_t output_capacity,
     std::uint32_t mode, std::uint32_t* flags,const void* personal);
+extern "C" std::int32_t cybtype_correct_initial_utf16(
+    const std::uint16_t* input, std::uint32_t input_len,
+    std::uint16_t* output, std::uint32_t output_capacity,
+    std::uint32_t mode, std::uint32_t* flags,const void* personal);
 extern "C" std::int32_t cybtype_suggest_utf16(
     const std::uint16_t* input,std::uint32_t input_len,
     std::uint16_t* output,std::uint32_t output_capacity,const void* personal);
@@ -62,20 +66,21 @@ bool plain_word(std::wstring_view word){
  for(auto c:word)if(alphabet(c)!=a)return false;
  return true;
 }
-static Correction correct_impl(std::wstring_view owned,Mode mode,const Dictionary* dictionary,bool word_only){
+static Correction correct_impl(std::wstring_view owned,Mode mode,const Dictionary* dictionary,unsigned policy){
  Correction unchanged{std::wstring(owned),false};
  if(owned.size()>MaxOwned||mode==Mode::Off)return unchanged;
  Buffer input{},output{};if(!encode(owned,input))return unchanged;
  std::uint32_t flags=0;
- const auto repair=word_only?cybtype_correct_word_utf16:cybtype_correct_personal_utf16;
+ const auto repair=policy==2?cybtype_correct_initial_utf16:policy==1?cybtype_correct_word_utf16:cybtype_correct_personal_utf16;
  const auto n=repair(input.data(),static_cast<std::uint32_t>(owned.size()),
                                   output.data(),static_cast<std::uint32_t>(output.size()),
                                   static_cast<std::uint32_t>(mode),&flags,dictionary?dictionary->handle():nullptr);
  if(n<0||static_cast<std::size_t>(n)>output.size()||(flags&~3u))return unchanged;
  return {decode(output,n),(flags&1u)!=0};
 }
-Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,false);}
-Correction correct_word_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,true);}
+Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,0);}
+Correction correct_word_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,1);}
+Correction correct_initial_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,2);}
 std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary){
  Buffer input{},output{};if(!encode(prefix,input))return {};
  const auto n=cybtype_suggest_utf16(input.data(),static_cast<std::uint32_t>(prefix.size()),output.data(),

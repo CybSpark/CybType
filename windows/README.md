@@ -120,3 +120,7 @@ verified installer.
 
 ## Registration and installer hardening
 Direct registration refuses existing CLSID registrations and TSF profile conflicts. Manual unregister requires the actual registered module path. The unified installer rejects unexpected directory links and verifies administrator-controlled owner/ACL on Program Files and an existing CybSpark parent. A disposable CI weak-ACL and conflicting-CLSID fixture tests refusal; never install on a production workstation.
+
+### Initial capitals (Smart mode preview)
+
+One fresh known same-alphabet word can be capitalized after Space if the ordinary text store was proven empty before starting its composition (same-focus Unicode RichEdit length zero or non-transitory TSF position-only proof). Unknown, personal, shortcut, code-like, nonempty, and private text does not receive this rule. Layout conversion retains its case contract; no original surrounding document text is read. General sentence boundaries in native stores and the separate Word path are not changed. ChatGPT Desktop remains unverified.

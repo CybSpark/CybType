@@ -266,6 +266,30 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
+/// The caller must positively establish an empty ordinary text store before
+/// the first character is typed. Only a known, same-alphabet prose word is
+/// capitalized; no arbitrary previous text is read, and layout transitions
+/// retain their original case contract.
+pub fn correct_initial_boundary(input:&str,mode:Mode,personal:&Personal)->Correction {
+    let corrected=correct_boundary(input,mode,personal);
+    if mode!=Mode::Smart || corrected.layout_changed { return corrected; }
+    let Some(raw)=input.strip_suffix(' ') else { return corrected };
+    let Some(word)=corrected.text.strip_suffix(' ') else { return corrected };
+    if !plain_word(raw)||!plain_word(word)||personal.locked(&fold(raw))
+        || personal.locked(&fold(word))||personal.shortcuts.iter().any(|(key,_)|key==&fold(raw)) {
+        return corrected;
+    }
+    let f=fold(word);
+    // A standalone prefix may still become a source-code statement.
+    if !is_known(&f,personal)||matches!(f.as_str(),"const"|"let"|"var"|"function"|"class"|
+        "import"|"export"|"def"|"from"|"return"|"select"|"insert"|"update"|"delete"|
+        "public"|"private"|"static"|"print"|"type"|"use") {
+        return corrected;
+    }
+    let upper=capitalize(word);
+    if personal.exceptions.contains(&fold(&upper)){return corrected;}
+    result(format!("{upper} "),false,input)
+}
 /// Word's native editing path has a stricter, equal-length single-token
 /// contract. It admits dictionary layout, spelling, ё, and capitalization
 /// repairs, but never expands shortcuts or rewrites neighboring text.
@@ -320,11 +344,11 @@ pub unsafe extern "C" fn cybtype_correct_utf16(
     flags: *mut u32,
 ) -> i32 {
     // SAFETY: this wrapper passes the caller's validated ABI buffers through.
-    unsafe { correct_ffi(input,input_len,output,output_capacity,mode,flags,&Personal::default(),false) }
+    unsafe { correct_ffi(input,input_len,output,output_capacity,mode,flags,&Personal::default(),0) }
 }
 unsafe fn correct_ffi(
     input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
-    flags:*mut u32,personal:&Personal,word_only:bool,
+    flags:*mut u32,personal:&Personal,policy:u8,
 )->i32 {
     if input.is_null() || output.is_null() || flags.is_null()
         || input_len as usize > MAX_OWNED_UTF16
@@ -340,7 +364,7 @@ unsafe fn correct_ffi(
         // SAFETY: caller provides readable aligned input per ABI contract.
         let source = unsafe { std::slice::from_raw_parts(input,input_len as usize) };
         let text = String::from_utf16(source).ok()?;
-        let corrected = if word_only { correct_word_boundary(&text,mode,personal) } else { correct_boundary(&text,mode,personal) };
+        let corrected = match policy { 1=>correct_word_boundary(&text,mode,personal),2=>correct_initial_boundary(&text,mode,personal),_=>correct_boundary(&text,mode,personal) };
         let changed = corrected.text != text;
         let mut units = [0u16; MAX_OWNED_UTF16];
         let mut n = 0usize;
@@ -404,7 +428,7 @@ pub unsafe extern "C" fn cybtype_correct_personal_utf16(
     let empty=Personal::default();
     // SAFETY: caller guarantees the opaque handle is valid for this call.
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
-    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,false)}
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,0)}
 }
 /// Equal-length, one-word repair for the guarded Word adapter only.
 /// # Safety
@@ -416,7 +440,18 @@ pub unsafe extern "C" fn cybtype_correct_word_utf16(
 )->i32 {
     let empty=Personal::default();
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
-    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,true)}
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,1)}
+}
+/// Same contract as cybtype_correct_personal_utf16; caller also provides
+/// positive empty-document proof before entering this route.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_correct_initial_utf16(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
+    flags:*mut u32,personal:*const Personal,
+)->i32 {
+    let empty=Personal::default();
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,2)}
 }
 /// Returns the first displayable prefix completion, zero if none, -1 on
 /// invalid input. No completion is applied here.
@@ -476,6 +511,23 @@ mod tests {
         assert!(!smart("спосибо ").layout_changed);
         let oversized = format!("{} ","a".repeat(81));
         assert_eq!(smart(&oversized).text,oversized);
+    }
+    #[test]
+    fn initial_capital_policy() {
+        let p=Personal::default();
+        for (raw,want) in [("hello ","Hello "),("привет ","Привет "),
+            ("превет ","Привет "),("ghbdtn ","привет "),("unknownword ","unknownword "),
+            ("const ","const "),("hello world ","hello world "),("HELLO ","HELLO "),
+            ("test@example.com ","test@example.com "),(" hello "," hello ")] {
+            assert_eq!(correct_initial_boundary(raw,Mode::Smart,&p).text,want,"{raw}");
+        }
+        assert_eq!(correct_initial_boundary("hello ",Mode::Lite,&p).text,"hello ");
+        assert_eq!(correct_initial_boundary("hello ",Mode::Off,&p).text,"hello ");
+        let mut p=Personal::default();assert!(p.add_exception("привет"));
+        assert!(p.add_word("hello"));assert!(p.add_shortcut("test","other"));
+        assert_eq!(correct_initial_boundary("превет ",Mode::Smart,&p).text,"превет ");
+        assert_eq!(correct_initial_boundary("hello ",Mode::Smart,&p).text,"hello ");
+        assert_eq!(correct_initial_boundary("test ",Mode::Smart,&p).text,"other ");
     }
     #[test]
     fn word_equal_length_policy() {

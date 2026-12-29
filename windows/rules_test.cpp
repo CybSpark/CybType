@@ -49,5 +49,10 @@ int main(){
  assert(personal.assign(u8"exception|привет\nshortcut|teh|fox\n",err));
  assert(correct_word_boundary(L"превет ",cybtype::Mode::Smart,&personal).text==L"превет ");
  assert(correct_word_boundary(L"teh ",cybtype::Mode::Smart,&personal).text==L"teh ");
- std::cout<<"Native rules and Word equal-length policy passed\n";
+ assert(cybtype::correct_initial_boundary(L"hello ").text==L"Hello ");
+ assert(cybtype::correct_initial_boundary(L"привет ").text==L"Привет ");
+ assert(cybtype::correct_initial_boundary(L"ghbdtn ").text==L"привет ");
+ assert(cybtype::correct_initial_boundary(L"const ").text==L"const ");
+ assert(cybtype::correct_initial_boundary(L"hello ",cybtype::Mode::Lite).text==L"hello ");
+ std::cout<<"Native rules, initial capitals and Word equal-length policy passed\n";
 }

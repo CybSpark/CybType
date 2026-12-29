@@ -246,6 +246,26 @@ HRESULT get_caret(ITfContext* ctx,TfEditCookie ec,ComPtr<ITfRange>& caret){
  if(FAILED(caret->IsEmpty(ec,&empty))||!empty){word_stage(WordStage::CaretDenied);return S_FALSE;}
  return S_OK;
 }
+// Position-only proof. A transitory TSF store may expose only the current
+// fragment, so never infer sentence start there. No GetText on old content.
+bool positively_empty_store(ITfContext* ctx,TfEditCookie ec,ITfRange* caret){
+ TF_STATUS state{};
+ if(!ctx||!caret||FAILED(ctx->GetStatus(&state)))return false;
+ // Exact standard RichEdit focus has a reliable text-length API even when
+ // the TSF view is transitory. The caller has already checked ordinary scope.
+ HWND focus=GetFocus();wchar_t klass[64]{};
+ if(focus&&GetClassNameW(focus,klass,64)&&(_wcsicmp(klass,L"RichEdit50W")==0||_wcsicmp(klass,L"RichEdit20W")==0)){
+   DWORD_PTR length=1;
+   return SendMessageTimeoutW(focus,WM_GETTEXTLENGTH,0,0,SMTO_ABORTIFHUNG,50,&length)&&length==0&&GetFocus()==focus;
+ }
+ if(state.dwStaticFlags&TF_SS_TRANSITORY)return false;
+ ComPtr<ITfRange> begin,end;
+ if(ctx->GetStart(ec,begin.GetAddressOf())!=S_OK||!begin||
+    ctx->GetEnd(ec,end.GetAddressOf())!=S_OK||!end)return false;
+ LONG a=1,b=1;
+ return caret->CompareStart(ec,begin.Get(),TF_ANCHOR_START,&a)==S_OK&&a==0&&
+        caret->CompareStart(ec,end.Get(),TF_ANCHOR_END,&b)==S_OK&&b==0;
+}
 HRESULT move_to_end(ITfContext* ctx,TfEditCookie ec,ITfRange* range){
  ComPtr<ITfRange> end;HRESULT hr=range->Clone(end.GetAddressOf());if(FAILED(hr))return hr;
  hr=end->Collapse(ec,TF_ANCHOR_END);if(FAILED(hr))return hr;
@@ -450,7 +470,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  ComPtr<ITfThreadMgr> manager;
  TfClientId cid=TF_CLIENTID_NULL;
  ComPtr<ITfContext> owned_context;ComPtr<ITfComposition> composition;
- std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false;LANGID pending_language=0;
+ std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false,initial_sentence=false;LANGID pending_language=0;
  CommittedUndo committed;
  cybtype::ShiftTaps shift_taps;
  ComPtr<ITfContext> shift_context;
@@ -976,7 +996,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true;
  }
  // Store only our own current composition and its one undo transaction.
- void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;pending_language=0;}
+ void clear(){reset_shift();hide_suggestion();composition.Reset();owned_context.Reset();owned.clear();undo_before.clear();sealed=false;initial_sentence=false;pending_language=0;}
  HRESULT finish(TfEditCookie ec){
    ComPtr<ITfComposition> c=composition;
    clear();
@@ -999,6 +1019,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return std::wstring_view(b,n)==owned;
  }
  HRESULT start(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,wchar_t ch,bool& eaten){
+   initial_sentence=positively_empty_store(ctx,ec,caret);
    ComPtr<ITfContextComposition> cc;
    if(FAILED(ctx->QueryInterface(IID_PPV_ARGS(cc.GetAddressOf())))){word_stage(WordStage::CompositionDenied);return S_FALSE;}
    ComPtr<ITfComposition> c;
@@ -1110,7 +1131,8 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(!composition)return start(ctx,ec,caret.Get(),ch,eaten);
    auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
-     tick(Boundary);word_stage(WordStage::Boundary);auto corrected=cybtype::correct_boundary(next,cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart,dictionary);
+     tick(Boundary);word_stage(WordStage::Boundary);const auto mode=cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart;
+     auto corrected=initial_sentence?cybtype::correct_initial_boundary(next,mode,dictionary):cybtype::correct_boundary(next,mode,dictionary);
      if(corrected.text!=next){repaired=true;layout=corrected.layout_changed;undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;

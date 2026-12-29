@@ -339,6 +339,7 @@ pub const KNOWN: &[&str] = &[
     "name",
     "network",
     "networks",
+    "next",
     "night",
     "no",
     "node",

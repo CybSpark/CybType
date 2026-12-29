@@ -113,3 +113,5 @@ Actual v0.2.2 browser editor and isolated Windows control-panel captures from CI
 ## Separate browser extension candidate
 
 The optional [browser preview](browser-extension/README.md) is deliberately separate from native TSF. It uses temporary active-tab permission, a single explicitly selected ordinary textarea, supported explicit one-line text/search field, simple plaintext-only editing host, or fresh ordinary paragraph in experimental Quill mode and the existing offline language engine. It does not change the OS input language or claim full Chrome/Edge/Word support. See its acceptance workflow and limitations before testing.
+
+**Initial capitals candidate:** Smart native mode capitalizes a known same-alphabet first word in a positively empty ordinary text store. Browser extension 0.1.3 additionally recognizes a fully observed prose sentence boundary in ordinary multi-line editors. The separate Word path is unchanged, and the ChatGPT desktop app remains unverified.

@@ -8,6 +8,7 @@
     layout:true,typo:true,join:true,duplicates:false,grammar:false,punctuation:false,
     yo:false,names:false,capitals:false,abbreviations:false
   })});
+  const capitalsSettings=Object.freeze({mode:'lite',rules:Object.freeze({...settings.rules,capitals:true})});
   const letter=/^[A-Za-zА-Яа-яЁё]$/u;
   const fragment=/^[A-Za-zА-Яа-яЁё]+(?: [A-Za-zА-Яа-яЁё]+)? ?$/u;
   const sensitive=/(?:password|passcode|passwd|secret|token|otp|pin|cvv|credit.?card|card.?number|verification|security.?code|one[\s_-]*time[\s_-]*code|парол|секрет|пин.?код|номер.?карт|код.?подтверж)/iu;
@@ -101,7 +102,7 @@
     return true;
   }
   function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(quillHost(s.el)&&quillBlock(s.el,s.block)));}
-  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;}
+  function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;s.initial=false;s.punct=null;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
     if(notify){try{chrome.runtime.sendMessage({type:'cybtype-disarmed'}).catch(()=>{});}catch{}}
@@ -179,6 +180,24 @@
     const v=view(s),c=event.data,pos=v?.start;
     s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;
     if(!v||!event.isTrusted||event.isComposing||pos!==v.end||pos!==v.length||pos<0){reset(s);return;}
+    // Recognize a sentence break only from trusted characters appended to
+    // this same bounded, verified prose buffer. The punctuation and its space
+    // are not rewritten. A period without Space (domain/abbreviation) fails
+    // closed; search and single-line controls never get sentence behavior.
+    const prose=!(s.el instanceof HTMLInputElement);
+    if(s.punct){
+      if(prose&&event.isTrusted&&event.inputType==='insertText'&&c===' '&&exact(s,s.punct.start,s.punct.text)){
+        s.pending={sentence:true,start:s.punct.start,next:s.punct.text+' ',c};return;
+      }
+      reset(s);return;
+    }
+    if(prose&&s.lineSafe&&event.inputType==='insertText'&&typeof c==='string'&&/^[.!?]$/.test(c)
+       &&s.start>=0&&s.buffer&&!s.buffer.endsWith(' ')&&s.buffer.length<MAX-1&&exact(s,s.start,s.buffer)){
+      const last=s.buffer.split(' ').pop();
+      if(last.length>=3&&engine.proseWord(last,settings)){
+        s.pending={punct:true,start:s.start,next:s.buffer+c,c};return;
+      }
+    }
     // An unsupported edit (digits, code punctuation, paste, navigation,
     // etc.) makes the line uncertain until its next observed newline.
     if(event.inputType==='insertLineBreak'||event.inputType==='insertParagraph'){
@@ -189,7 +208,7 @@
     }
     if(!s.lineSafe){
       if(pos!==0&&v.slice(pos-1,pos)!=='\n')return;
-      s.lineSafe=true;
+      s.lineSafe=true;s.initial=prose;
     }
     if(s.start<0||pos!==s.start+s.buffer.length||s.buffer.length>=MAX||
        (s.buffer&&v.slice(s.start,pos)!==s.buffer)){
@@ -204,7 +223,7 @@
     if(c===' '&&(!s.buffer||s.buffer.endsWith(' '))){reset(s);return;}
     if(letter.test(c)&&s.buffer.endsWith(' ')&&s.buffer.trimEnd().includes(' ')){
       const cut=s.buffer.indexOf(' ')+1;
-      s.start+=cut;s.buffer=s.buffer.slice(cut);
+      s.start+=cut;s.buffer=s.buffer.slice(cut);s.initial=false;
     }
     const next=s.buffer+c;
     if(next.length>MAX||!fragment.test(next)){reset(s);return;}
@@ -222,18 +241,39 @@
     const p=s.pending;s.pending=null;
     if(p?.newline){
       reset(s);
-      if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType)&&exact(s,p.at,'\n'))s.lineSafe=true;
+      if(event.isTrusted&&!event.isComposing&&['insertLineBreak','insertParagraph'].includes(event.inputType)&&exact(s,p.at,'\n')){s.lineSafe=true;s.initial=true;}
       return;
     }
     if(!p||!event.isTrusted||event.isComposing||event.inputType!=='insertText'||event.data!==p.c||
        !exact(s,p.start,p.next)){reset(s);return;}
+    if(p.punct){s.punct={start:p.start,text:p.next};return;}
+    if(p.sentence){
+      // A one-word sentence has no earlier Space at which to capitalize.
+      // Only after the observed punctuation + Space is the prose boundary
+      // confirmed. Preserve the punctuation byte-for-byte and own exact undo.
+      const m=s.initial?p.next.match(/^([A-Za-zА-Яа-яЁё]+)([.!?] )$/u):null;
+      let u=null;
+      if(m&&engine.proseWord(m[1],settings)){
+        const cap=m[1][0].toUpperCase()+m[1].slice(1)+m[2];
+        const rawBefore=view(s)?.raw(p.start,p.start+p.next.length);
+        if(cap!==p.next&&replace(s,p.start,p.next,cap))
+          u={start:p.start,before:p.next,after:cap,rawBefore,until:performance.now()+UNDO_MS};
+      }
+      reset(s);s.lineSafe=true;s.initial=true;s.undo=u;return;
+    }
     if(!valueField(s.el)&&!s.node)s.node=view(s)?.node;
     s.buffer=p.next;
     if(p.c!==' ')return;
-    const corrected=engine.correctTail(p.next,settings);
+    // Do not treat a shifted two-word buffer as the start of a sentence.
+    // Avoid capitalizing ambiguous code keywords on the first Space.
+    const ordinary=engine.correctTail(p.next,settings);
+    const candidate=ordinary.text.trim().split(' ')[0];
+    const allowCaps=s.initial&&!(s.el instanceof HTMLInputElement)&&
+      engine.proseWord(candidate,settings);
+    const corrected=allowCaps?engine.correctTail(p.next,capitalsSettings):ordinary;
     if(corrected.text===p.next)return;
     if(!fragment.test(corrected.text)||corrected.text.length>MAX||
-       !corrected.changes.length||!corrected.changes.every(x=>['layout','typo','join'].includes(x.rule))){
+       !corrected.changes.length||!corrected.changes.every(x=>['layout','typo','join','capitals'].includes(x.rule))){
       reset(s);return;
     }
     const rawBefore=view(s)?.raw(p.start,p.start+p.next.length);
