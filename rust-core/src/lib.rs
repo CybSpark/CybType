@@ -185,12 +185,24 @@ fn convert(s: &str, source: u8) -> Option<String> {
     }
     Some(out)
 }
+// High-confidence two-word punctuation only. In particular "как",
+// "потому что", free-standing introductory words, and valid compounds are
+// not guessed from a single neighbour. The caller proves both words owned.
+fn additional_comma(a:&str,b:&str)->bool {
+    (matches!(b,"где"|"когда"|"почему"|"зачем"|"кто")&&matches!(a,"знаю"|"узнал"|"узнала"|"забыл"|"забыла"|"помню"|"понял"|"поняла"|"понимаю"|"спросил"|"спросила"|"спросили"|"уточнил"|"уточнила"|"уточнили"|"уточни"|"уточните"|"выяснил"|"выяснила"|"выяснили"|"выясни"|"выясните"|"сказал"|"сказала"|"сказали"|"скажи"|"скажите"|"подскажи"|"подскажите"|"расскажи"|"расскажите"|"объяснил"|"объяснила"|"объясните"|"проверил"|"проверила"|"проверь"|"проверьте"))
+        || (b=="что"&&matches!(a,"спросила"|"спросили"|"уточнил"|"уточнила"|"уточнили"|"уточни"|"уточните"|"выяснил"|"выяснила"|"выяснили"|"выясни"|"выясните"|"сказали"|"скажи"|"скажите"|"сообщите"|"расскажи"|"расскажите"|"объяснила"|"объясните"|"проверила"|"проверь"|"проверьте"))
+        || (matches!(b,"если"|"когда")&&matches!(a,"позвоню"|"напишу"|"отвечу"|"сообщу"|"вернусь"|"проверю"|"спрошу"|"уточню"))
+        || (a=="пожалуйста"&&matches!(b,"скажите"|"подскажите"|"уточните"|"проверьте"|"отправьте"|"передайте"|"пришлите"|"напишите"|"ответьте"|"помогите"|"посмотрите"|"объясните"))
+        || (matches!(a,"привет"|"здравствуйте")&&matches!(b,"коллеги"|"друзья"|"ребята"))
+        || (matches!(a,"да"|"нет")&&matches!(b,"спасибо"|"конечно"))
+}
 fn comma(a: &str,b: &str) -> bool {
     let before_chto = ["знаю","думаю","думал","сказал","сказала","спросил","сообщила","сообщил","понял","понимаю","вижу","слышу","надеюсь","уверен","уверена","помню","решил","решила","заметил","проверил","объяснил"];
     let before_no = ["хотел","хотела","хочу","пытался","попытался","думал","думала","пробовал","старался","пыталась"];
     let before_if = ["спросил","спросила","приду","позвоню","помогу"];
     let relative = ["дом","человек","файл","документ","программа","город","люди","слово","окно"];
-    (b == "что" && before_chto.contains(&a))
+    additional_comma(a,b)
+        || (b == "что" && before_chto.contains(&a))
         || (b == "но" && before_no.contains(&a))
         || (b == "если" && before_if.contains(&a))
         || (matches!(b, "который"|"которая"|"которые"|"которое") && relative.contains(&a))
@@ -1009,6 +1021,35 @@ mod tests {
             for protected in [format!("{} ",raw.to_uppercase()),format!("{raw}99 "),format!("{raw}@example.invalid ")]{
                 assert_eq!(smart(&protected).text,protected);
             }
+        }
+    }
+    #[test]
+    fn extra_contextual_commas_are_bounded_and_respect_personal_rules(){
+        let p=Personal::default();
+        for line in include_str!("../../tests/punctuation-new.tsv").lines(){
+            let (left,right)=line.split_once('\t').unwrap();
+            let input=format!("{left} {right} ");let expected=format!("{left}, {right} ");
+            assert!(additional_comma(left,right));
+            assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,expected,"{input}");
+            assert_eq!(correct_boundary(&input,Mode::Lite,&p).text,input);
+            assert_eq!(correct_boundary(&input,Mode::Off,&p).text,input);
+            assert_eq!(correct_word_boundary(&input,Mode::Smart,&p).text,input);
+            for exception in [left,right]{
+                let mut p=Personal::default();assert!(p.add_exception(exception));
+                assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,input);
+            }
+            assert_eq!(correct_boundary(&format!("git {input}"),Mode::Smart,&p).text,format!("git {input}"));
+            let already=format!("{left}, {right} ");
+            assert_eq!(correct_boundary(&already,Mode::Smart,&p).text,already);
+        }
+        assert_eq!(correct_boundary("cghjcbk ",Mode::Smart,&p).text,"спросил ");
+        let mixed=correct_boundary("спросил ult ",Mode::Smart,&p);
+        assert_eq!(mixed.text,"спросил, где ");
+        assert!(mixed.layout_changed);
+        for input in ["потому что ","так как ","привет всем ","да здравствует ","спасибо большое ",
+            "нет времени ","может быть ","конечно же ","знаю как ","пожалуйста ","hello world ",
+            "скажи что-нибудь ","проверьте где99 "]{
+            assert_eq!(correct_boundary(input,Mode::Smart,&p).text,input,"{input}");
         }
     }
     #[test]

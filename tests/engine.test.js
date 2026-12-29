@@ -302,3 +302,23 @@ test('unique missing internal letters are Smart-only exact repairs',()=>{
  }
  assert(added>=1750,added);
 });
+
+test('250 additional exact comma contexts stay bounded and reversible',()=>{
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'punctuation-new.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ assert.equal(rows.length,250);
+ const settings={rules:{capitals:false,names:false}};
+ for(const [left,right] of rows){
+   const input=left+' '+right+' ',expected=left+', '+right+' ';
+   const smart=correctTail(input,settings);
+   assert.equal(smart.text,expected,input);
+   assert.deepEqual(smart.changes,[{before:'',after:',',rule:'punctuation'}]);
+   assert.equal(correctTail(input,{...settings,mode:'lite'}).text,input);
+   assert.equal(correctTail(input,{rules:{...settings.rules,punctuation:false}}).text,input);
+   for(const exception of [left,right])assert.equal(correctTail(input,{...settings,exceptions:[exception]}).text,input);
+   assert.equal(correctTail('git '+input,settings).text,'git '+input);
+   assert.equal(correctTail(expected,settings).text,expected);
+ }
+ for(const input of ['потому что ','так как ','привет всем ','да здравствует ','спасибо большое ',
+   'нет времени ','может быть ','конечно же ','знаю как ','пожалуйста ','hello world ',
+   'скажи что-нибудь ','проверьте где99 '])assert.equal(correctTail(input,settings).text,input,input);
+});

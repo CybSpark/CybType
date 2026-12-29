@@ -118,3 +118,11 @@ Smart adds exact, independently corpus-checked omissions, e.g.
 one-letter deletion from the complete corpus must identify one target.
 First/last letter omissions, known source words, existing rules and
 split fragments are excluded. Word's native equal-length policy is unchanged.
+
+### 0.2.5 bounded contextual commas
+
+Smart adds 250 authored exact two-word comma contexts, such as
+`спросила где`, `пожалуйста проверьте` and `здравствуйте коллеги`. It
+does not infer arbitrary grammar or insert a comma in `потому что`,
+`так как`, `знаю как`, or a technical line. Existing owned-range,
+per-rule, personal exception and exact undo guards still apply.
