@@ -36,14 +36,26 @@ def main():
             with urllib.request.urlopen(base + path, timeout=5) as response:
                 assert response.status == 200
                 assert "connect-src 'none'" in response.headers["Content-Security-Policy"]
+                assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
+                assert response.headers["X-Frame-Options"] == "DENY"
                 assert marker in response.read().decode("utf-8")
+        for host in ("invalid.example", f"localhost:{port+1}", "localhost:invalid"):
+            try:
+                urllib.request.urlopen(urllib.request.Request(base, headers={"Host":host}), timeout=5)
+            except HTTPError as exc:
+                assert exc.code == 403
+            else:
+                raise AssertionError("Unexpected permission for a mismatched Host")
         try:
-            urllib.request.urlopen(urllib.request.Request(base, headers={"Host": "invalid.example"}), timeout=5)
+            urllib.request.urlopen(urllib.request.Request(base, method="POST"), timeout=5)
         except HTTPError as exc:
-            assert exc.code == 403
+            assert exc.code == 501
         else:
-            raise AssertionError("Unexpected permission for a non-loopback Host")
-        print("CybType frozen launcher served all assets and rejected non-loopback Host.", flush=True)
+            raise AssertionError("Unexpected write endpoint")
+        duplicate=subprocess.run([executable,"--port",str(port),"--no-browser"],capture_output=True,timeout=45)
+        assert duplicate.returncode==2 and b"No browser opened" in duplicate.stderr
+        assert b"http://" not in duplicate.stdout
+        print("CybType frozen launcher served assets, rejected mismatched Host and write requests, isolated cross-origin embedding and refused an occupied port.", flush=True)
     finally:
         # PyInstaller one-file bootloaders can spawn a child; reap the whole
         # process tree rather than waiting on a pipe inherited by the child.
