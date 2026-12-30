@@ -281,3 +281,47 @@ prove exact coexistence, reversible registration on disposable CI only,
 and no key or text observation by the test service. No deployment until
 positive evidence. A manual explicit-selection correction mode could
 offer a bounded fallback, but is not the requested automatic feature.
+
+
+### Auxiliary TSF result: no confirmed coexistence
+
+Microsoft documents [local-process profile registration](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-registerprofile),
+[local-process unregistration](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-unregisterprofile)
+and custom category registration. The research fixture uses only those
+limited scopes. No hidden-profile flag, keyboard/speech/handwriting category,
+session-wide activation, keystroke or text sink, or user-PC deployment.
+The inert COM class only counts its own Activate/Deactivate calls inside
+the specifically named disposable probe process, and requires CI guards.
+
+[Run 52708434339](https://github.com/CybSpark/CybType/actions/runs/52708434339)
+source `687dcbc1d4a2154a73a34bcda2da13aefc860765`: custom category and
+local profile registration succeeded, but the required exact non-keyboard
+category did not appear on the returned profile, so the test refused
+activation. Cleanup succeeded and stock RU/EN were unchanged.
+
+[Run 52708669360](https://github.com/CybSpark/CybType/actions/runs/52708669360)
+source `edf11fac97ec05d50bf763c774226cab9c80e5e5`: one controlled retry
+using the documented service/profile-then-category order, fresh COM objects
+and [FindClosestCategory](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcategorymgr-findclosestcategory).
+Both category membership and category-of-TIP membership were returned
+correctly. Exact local profiles were returned with correct CLSID,
+profile GUIDs, language IDs and type, but both returned category
+`{00000000-0000-0000-0000-000000000000}` instead of the required
+custom category. No activation attempted, no keyboard input or text
+observed. Explicit local-profile/category and unique COM-key cleanup
+succeeded; before/after exactly `0409:00000409`, `0419:00000419`.
+A successful CI research run means this negative result was collected
+and cleaned up, not that the candidate works. There is no confirmed
+automatic correction service coexisting with ordinary layouts from this
+experiment. No further retries by masking it as another TIP type or
+weakening the proof.
+
+Practical boundaries: the existing native keyboard TSF path supports
+automatic correction for verified TSF editors, but it does not meet the
+requirement to retain only the native RU/EN profiles. A common explicit
+user-triggered correction action using selected/provided text could retain
+the ordinary layouts, but would not deliver fully automatic correction.
+Both are different product tradeoffs; neither is universal, and the
+research-only synthetic inputs must not be deployed as a production
+keyboard backend. Keep the existing branches and installations unchanged
+until the product tradeoff is selected.
