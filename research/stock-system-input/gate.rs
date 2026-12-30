@@ -45,6 +45,7 @@ impl Evidence {
 struct Ticket {
     serial: u64,
     session: u64,
+    epoch: u64,
     focus: Focus,
     issued_ms: u64,
 }
@@ -99,16 +100,30 @@ impl Gate {
     fn request(&mut self, now: u64) -> Option<Ticket> {
         self.reset();
         if !self.enabled { return None; }
-        let ticket = Ticket { serial: self.serial, session: self.session, focus: self.focus?, issued_ms: now };
+        let ticket = Ticket { serial: self.serial, session: self.session, epoch: self.revision, focus: self.focus?, issued_ms: now };
         self.requested = Some(ticket);
         Some(ticket)
+    }
+    // Unlike request(), a same-field refresh does not revoke a still-fresh
+    // earlier proof merely because metadata is being sampled. It does not
+    // change the proof's timestamp or its context epoch. A negative result,
+    // a focus/layout/session change, invalidation, or expiry still refuses.
+    fn refresh(&mut self, now:u64)->Option<Ticket> {
+        if !self.enabled{return None}
+        let focus=self.focus?;
+        let Some(serial)=self.serial.checked_add(1) else {
+            self.enabled=false;self.reset();return None
+        };
+        self.serial=serial;
+        let t=Ticket{serial,session:self.session,epoch:self.revision,focus,issued_ms:now};
+        self.requested=Some(t);Some(t)
     }
     fn publish(&mut self, ticket: Ticket, sample: Evidence, now: u64) -> bool {
         // Old asynchronous results must not clear or overwrite a newer one.
         if self.requested != Some(ticket) { return false; }
         self.requested = None;
         self.proof = None;
-        if !self.enabled || self.session != ticket.session || self.focus != Some(ticket.focus) ||
+        if !self.enabled || self.session != ticket.session || self.revision != ticket.epoch || self.focus != Some(ticket.focus) ||
             now.checked_sub(ticket.issued_ms).is_none_or(|age| age > MAX_REQUEST_MS) ||
             !sample.admits() { return false; }
         self.proof = Some(Proof { ticket, verified_ms: now });
@@ -117,7 +132,7 @@ impl Gate {
     fn permit(&self, current: Focus, now: u64) -> bool {
         self.enabled && self.focus == Some(current) &&
             self.proof.is_some_and(|p| p.ticket.focus == current && p.ticket.session == self.session &&
-                p.ticket.serial == self.serial &&
+                p.ticket.epoch == self.revision &&
                 now.checked_sub(p.verified_ms).is_some_and(|age| age <= MAX_PROOF_MS))
     }
     fn propose(&self, current: Focus, start: u32, end: u32, now: u64) -> Option<Commit> {
@@ -197,6 +212,25 @@ mod tests {
         g.set_enabled(true);g.observe_focus(None);assert!(g.request(11).is_none());
         g.observe_focus(Some(Focus{element:0,..focus()}));assert!(g.request(12).is_none());
     }
+    #[test] fn refresh_never_extends_old_proof_and_a_new_result_invalidates_old_plan() {
+        let mut g=open();let f=focus();
+        let initial=g.propose(f,0,6,111).unwrap();
+        let pending=g.refresh(120).unwrap();
+        assert!(g.permit(f,260));assert!(!g.permit(f,261));
+        assert!(g.publish(pending,good(),200));
+        assert!(g.permit(f,350));assert!(!g.permit(f,351));
+        assert!(!g.commit_allowed(initial,f,201,true));
+    }
+    #[test] fn pending_refresh_is_cancelled_by_negative_evidence_or_focus_drift() {
+        let mut g=open();let f=focus();
+        let t=g.refresh(120).unwrap();
+        let mut bad=good();bad.private=Fact::Unknown;
+        assert!(!g.publish(t,bad,121));assert!(!g.permit(f,121));
+        let next=g.refresh(122).unwrap();
+        g.observe_focus(Some(Focus{element:99,..f}));
+        g.observe_focus(Some(f));
+        assert!(!g.publish(next,good(),123));assert!(!g.permit(f,123));
+    }
     #[test] fn counters_cannot_wrap_to_renew_old_proofs() {
         let mut g=open();g.serial=u64::MAX;g.invalidate();assert!(!g.enabled);assert!(g.request(200).is_none());
         g.set_enabled(true);assert!(!g.enabled);
@@ -241,6 +275,13 @@ mod wire {
     #[no_mangle] pub extern "C" fn lab_gate_begin(p:*mut WireGate,f:WireFocus,now:u64)->u64 {
         with_gate(p,0,|g|{g.plan=None;g.gate.observe_focus(Some(f.into()));
             g.gate.request(now).map_or(0,|t|t.serial)})
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_refresh(p:*mut WireGate,f:WireFocus,now:u64)->u64 {
+        with_gate(p,0,|g|{g.plan=None;g.gate.observe_focus(Some(f.into()));
+            g.gate.refresh(now).map_or(0,|t|t.serial)})
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_ready(p:*mut WireGate,f:WireFocus,now:u64)->u8 {
+        with_gate(p,0,|g|g.gate.permit(f.into(),now) as u8)
     }
     // Two-bit facts: 0 unknown, 1 yes, 2 no; invalid encodings fail closed.
     // The adapter must supply all facts, not just a generic permission flag.

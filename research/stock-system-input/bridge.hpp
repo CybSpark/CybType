@@ -12,6 +12,8 @@ extern "C" {
  void lab_gate_enable(void*,std::uint8_t);
  void lab_gate_invalidate(void*);
  std::uint64_t lab_gate_begin(void*,WireFocus,std::uint64_t);
+ std::uint64_t lab_gate_refresh(void*,WireFocus,std::uint64_t);
+ std::uint8_t lab_gate_ready(void*,WireFocus,std::uint64_t);
  std::uint8_t lab_gate_publish(void*,std::uint64_t,std::uint16_t,std::uint64_t);
  std::uint8_t lab_gate_plan(void*,WireFocus,std::uint32_t,std::uint32_t,std::uint64_t);
  std::uint8_t lab_gate_commit(void*,WireFocus,std::uint32_t,std::uint32_t,std::uint64_t,std::uint8_t);

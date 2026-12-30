@@ -21,11 +21,11 @@ void* gate=nullptr;
 std::unique_ptr<cyb_lab_uia::Sampler> sampler;
 std::optional<cyb_lab_uia::Sample> held;
 std::uint64_t generation=0,pending_serial=0,pending_issued=0;
-std::uint64_t pending_version=0;
-unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0;
+std::uint64_t pending_version=0,preflight_serial=0,preflight_issued=0,boundary_ms=0,fast_ms=0;
+unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_repairs=0,preflight_requests=0;
 HWND armed=nullptr;
 std::wstring expected;
-bool enabled=false,waiting=false,hold_result=false;
+bool enabled=false,waiting=false,settled=false,hold_result=false;
 DWORD fixture_delay=0;
 bool owns(HWND field){
  DWORD p=0;
@@ -46,7 +46,7 @@ WireFocus identity(HWND f){
 void disarm(){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
- armed=nullptr;expected.clear();waiting=false;pending_serial=0;pending_issued=0;
+ armed=nullptr;expected.clear();waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
  disarm();enabled=on;lab_gate_enable(gate,on?1:0);
@@ -68,29 +68,21 @@ bool caret_at_end(HWND field,size_t n){
  DWORD a=0,b=0;SendMessageW(field,EM_GETSEL,reinterpret_cast<WPARAM>(&a),reinterpret_cast<LPARAM>(&b));
  return a==n&&b==n;
 }
-// A posted boundary settles before the worker request; no keys are held.
-void begin(std::uint64_t version){
- if(version!=generation||!waiting||!enabled||!normal(armed)){disarm();return;}
- pending_issued=GetTickCount64();
- pending_serial=lab_gate_begin(gate,identity(armed),pending_issued);
- if(!pending_serial||!sampler->submit({armed,generation,armed==edit||armed==rich},pending_issued,fixture_delay)){
-   ++rejected;disarm();return;
+// Optional metadata preflight while ordinary tagged fixture letters are
+// still arriving. This is a field proof, not a document/word capture.
+bool preflight(){
+ if(waiting||!armed||!enabled||!normal(armed)||!sampler->idle())return false;
+ preflight_issued=GetTickCount64();
+ preflight_serial=lab_gate_refresh(gate,identity(armed),preflight_issued);
+ if(!preflight_serial||!sampler->submit({armed,generation,armed==edit||armed==rich},preflight_issued)){
+   disarm();return false;
  }
- ++requests;
+ ++preflight_requests;return true;
 }
-void finish(const cyb_lab_uia::Sample& proof){
- if(!waiting||!pending_serial||proof.ticket.epoch!=generation||proof.ticket.field!=armed||
-    proof.started!=pending_issued||!enabled||!normal(armed)){
-   ++invalidated_results;return; // do not touch a newer transaction
- }
+void apply_ready(bool fast){
+ if(!waiting||!settled||!enabled||!normal(armed)){disarm();return;}
  const HWND field=armed;const auto before=expected;
- const bool positive=proof.result==cyb_lab_uia::Verdict::Allowed&&proof.ticket.fixture_ordinary;
- const auto serial=pending_serial;
- // Rust is the admission authority. Even a denied/unknown proof is
- // published as unknown evidence, not converted to a permission bit.
- if(!lab_gate_publish(gate,serial,positive?proven_facts:0,proof.finished)){
-   ++rejected;disarm();return;
- }
+ const auto started=boundary_ms;
  const auto n=static_cast<std::uint32_t>(before.size());
  if(!lab_gate_plan(gate,identity(field),0,n,GetTickCount64())||
     !normal(field)||!exact(field,before)||!caret_at_end(field,n)){
@@ -120,7 +112,42 @@ void finish(const cyb_lab_uia::Sample& proof){
  }
  disarm();
  if(!normal(field)||!exact(field,before))return;
- if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size())++repairs;
+ if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size()){
+   ++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}
+ }
+}
+// A posted boundary settles before checking the range. If a valid proof
+// already exists, no new UIA round trip is needed. Expiry is still enforced
+// by Rust, and a pending refresh never prolongs a previous proof.
+void begin(std::uint64_t version){
+ if(version!=generation||!waiting||!enabled||!normal(armed)){disarm();return;}
+ settled=true;
+ if(lab_gate_ready(gate,identity(armed),GetTickCount64())){apply_ready(true);return;}
+ if(preflight_serial)return; // existing asynchronous request; no key held
+ pending_issued=GetTickCount64();
+ pending_serial=lab_gate_begin(gate,identity(armed),pending_issued);
+ if(!pending_serial||!sampler->submit({armed,generation,armed==edit||armed==rich},pending_issued,fixture_delay)){
+   ++rejected;disarm();return;
+ }
+ ++requests;
+}
+void finish(const cyb_lab_uia::Sample& proof){
+ if(!armed||proof.ticket.epoch!=generation||proof.ticket.field!=armed||!enabled||!normal(armed)){
+   ++invalidated_results;return; // do not touch newer transaction
+ }
+ const bool positive=proof.result==cyb_lab_uia::Verdict::Allowed&&proof.ticket.fixture_ordinary;
+ if(preflight_serial&&proof.started==preflight_issued){
+   const auto serial=preflight_serial;preflight_serial=0;preflight_issued=0;
+   const bool accepted=lab_gate_publish(gate,serial,positive?proven_facts:0,proof.finished)!=0;
+   if(!accepted){++rejected;if(waiting)disarm();return;}
+   if(waiting&&settled)apply_ready(false);
+   return; // no correction before a tagged boundary
+ }
+ if(!waiting||!pending_serial||proof.started!=pending_issued){++invalidated_results;return;}
+ if(!lab_gate_publish(gate,pending_serial,positive?proven_facts:0,proof.finished)){
+   ++rejected;disarm();return;
+ }
+ apply_ready(false);
 }
 void poll(){
  if(!sampler)return;
@@ -141,7 +168,7 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
    }
    if(waiting){++cancelled;disarm();return CallNextHookEx(hook,code,event,data);}
    if(event==WM_KEYUP&&key->vkCode==VK_SPACE){
-     waiting=true;
+     waiting=true;settled=false;boundary_ms=GetTickCount64();
      if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0))disarm();
    }
  }
@@ -300,6 +327,31 @@ int wmain(){
    }
  }
  if(!rc&&!select_stock(profiles.Get(),0x0409))rc=29;
+ if(!rc){
+   const auto old=requests, old_fast=fast_repairs, old_repairs=repairs;
+   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdt",0)||!preflight()||
+      !key(edit,'N',FixtureTag))rc=30;
+   const auto deadline=GetTickCount64()+600;
+   while(!rc&&preflight_serial&&GetTickCount64()<deadline)pump(5);
+   if(!rc&&(!armed||!lab_gate_ready(gate,identity(edit),GetTickCount64())||!exact(edit,L"ghbdtn")))rc=31;
+   if(!rc&&(!key(edit,VK_SPACE,FixtureTag)||!drain()||!exact(edit,L"привет ")||
+      !caret_at_end(edit,7)||repairs!=old_repairs+1||fast_repairs!=old_fast+1||
+      requests!=old||fast_ms>150))rc=32;
+   if(!rc)std::cout<<"PASS: proof preflight while continuing synthetic typing; boundary replacement in "<<fast_ms<<"ms with no new UIA query.\n";
+ }
+ if(!rc){
+   const auto old=requests, old_fast=fast_repairs;
+   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn",0)||!preflight())rc=33;
+   const auto deadline=GetTickCount64()+600;
+   while(!rc&&preflight_serial&&GetTickCount64()<deadline)pump(5);
+   if(!rc&&!lab_gate_ready(gate,identity(edit),GetTickCount64()))rc=34;
+   pump(170);
+   if(!rc&&(lab_gate_ready(gate,identity(edit),GetTickCount64())||!key(edit,VK_SPACE,FixtureTag)||
+      !drain()||requests!=old+1||fast_repairs!=old_fast||
+      (!exact(edit,L"привет ")&&!exact(edit,L"ghbdtn "))))rc=35;
+   if(!rc)std::cout<<"PASS: expired preflight was refused; a fresh asynchronous boundary query was required.\n";
+ }
+
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
  sampler.reset();lab_gate_free(gate);gate=nullptr;DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();

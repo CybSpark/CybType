@@ -96,3 +96,20 @@ bridge is one of two explicit synthetic tokens, and only the owned short
 fixture is read. Native selection plus replacement is laboratory evidence,
 not a proof of atomic edits in arbitrary apps. No actual user input, no
 installer, no distribution, no extra keyboard layout.
+
+### Verified joint transport
+
+[Hosted Windows run 52697005214](https://github.com/CybSpark/CybType/actions/runs/52697005214)
+on source `1a75d1adaefdc9f5924974620b5893fb6b0903be` passed the actual joint
+tagged fixture: ordinary native Edit/RichEdit on stock RU/EN, asynchronous
+metadata, original Rust admission and correction, no physical input buffering.
+Continuation, focus ABA, pause, ambiguity, protected/readonly, untagged and
+expired proof cases were refused. No production deployment.
+
+The preflight experiment keeps the previous same-field proof only until its
+original 150 ms deadline during a new metadata request; a failed refresh or
+context change revokes it. A tagged boundary with a still-valid proof may
+use the exact Rust-gated edit without another UIA request. With no current
+proof the previous asynchronous path remains; expired evidence must never
+be used. This does not hold physical input or make a claim about arbitrary
+OS/application text surfaces.
