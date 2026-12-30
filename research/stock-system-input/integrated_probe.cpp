@@ -21,7 +21,7 @@ HHOOK hook=nullptr;
 HKL layout=nullptr;
 ITfInputProcessorProfileMgr* stock_profiles=nullptr;
 bool auto_stock=false, hold_switch=false;
-unsigned stock_switches=0, switch_refused=0, switch_cancelled=0;
+unsigned stock_switches=0, switch_refused=0, switch_cancelled=0, observed_after_cancel=0;
 LANGID undo_target=0;
 void* gate=nullptr;
 void* token=nullptr;
@@ -218,7 +218,21 @@ void advance_switch(){
    const auto activated=ActivateKeyboardLayout(target,0);
    std::cerr<<"Stock activation returned="<<(activated!=nullptr)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
    if(!switch_intent||generation!=intent.epoch){
-     layout=GetKeyboardLayout(0);return;
+     // An intervening callback DURING the OS call has already revoked the
+     // intent and all undo/edit state. The completed OS call cannot be
+     // unissued. Observe only its actual native and stock-profile result
+     // on the still-owned fixture; never restart or restore the intent,
+     // read text, or make another change in response to this event.
+     layout=GetKeyboardLayout(0);
+     if(activated==old&&layout==target&&native_ordinary(intent.edit.field)&&
+        stock_language(stock_profiles,lang)){
+       ++stock_switches;++observed_after_cancel;
+       std::cout<<"OBSERVED: issued stock activation completed after revocation; no edit or undo permission restored.\n";
+     }else{
+       ++switch_refused;
+       std::cerr<<"Stock activation revoked before result could be verified.\n";
+     }
+     return;
    }
    if(!activated||activated!=old){refuse_switch("activate-result");return;}
    intent=*switch_intent;
@@ -684,7 +698,7 @@ int wmain(){
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
  sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);stock_profiles=nullptr;profiles.Reset();FreeLibrary(richedit);CoUninitialize();
- if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" switches="<<stock_switches<<" switch_refused="<<switch_refused<<" switch_cancelled="<<switch_cancelled<<" invalidated="<<invalidated_results<<"\n";return rc;}
+ if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" switches="<<stock_switches<<" switch_refused="<<switch_refused<<" switch_cancelled="<<switch_cancelled<<" observed_after_cancel="<<observed_after_cancel<<" invalidated="<<invalidated_results<<"\n";return rc;}
  std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos, backspace, one-shot undo and opt-in stock keyboard transitions verified; no physical input buffered.\n";
  return 0;
 }
