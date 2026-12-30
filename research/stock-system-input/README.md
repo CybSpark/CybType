@@ -113,3 +113,15 @@ use the exact Rust-gated edit without another UIA request. With no current
 proof the previous asynchronous path remains; expired evidence must never
 be used. This does not hold physical input or make a claim about arbitrary
 OS/application text surfaces.
+
+### Verified preflight
+
+[Hosted Windows run 52697901882](https://github.com/CybSpark/CybType/actions/runs/52697901882)
+source `a11edea3b97b488ad330e2aef57247cf8ae103d5`, passed eight Rust tests,
+the stock-layout transport, metadata-only proof and the joint fixture.
+A fresh preflight while tagged synthetic letters continued entered the
+corrected text in **47 ms** after the boundary without a new UIA query.
+An expired preflight was refused and required a fresh asynchronous request;
+protected, ambiguity, focus change/return, continuation, pause and other
+existing negative cases passed. This is measured in one disposable runner,
+not a latency promise for arbitrary applications or a released system helper.
