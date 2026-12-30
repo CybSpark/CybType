@@ -15,6 +15,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
+      - name: Check fail-closed generation and field metadata policy (Rust)
+        shell: pwsh
+        run: |
+          rustc --edition=2021 --test research/stock-system-input/gate.rs -o "$env:RUNNER_TEMP/cyb_gate_test.exe"
+          if($LASTEXITCODE -ne 0){throw 'Rust gate build failed'}
+          & "$env:RUNNER_TEMP/cyb_gate_test.exe"
+          if($LASTEXITCODE -ne 0){throw 'Rust gate tests failed'}
       - name: Configure exactly the two ordinary keyboards in disposable CI
         shell: pwsh
         run: |

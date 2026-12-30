@@ -22,3 +22,22 @@ ordering, partial writes, IME/selection composition, input integrity levels,
 performance and rollback. In particular, a global hook receives an OS
 callback even for sensitive apps; nothing here permits capturing those
 keystrokes. Do not use a generic 'unknown means ordinary' fallback.
+
+
+## Evidence and gate policy
+
+[Exact hosted Windows run 52691795989](https://github.com/CybSpark/CybType/actions/runs/52691795989)
+passed the tagged synthetic stock RU/EN test on 30 December 2026. Source
+`67ba85ca3699e1b2ed0ebc6a510e912eeb100bce`. Two native control types were
+corrected with exact caret position, and masked, untagged, paused, focus and
+document-change cases passed through. This is not a real-user-input backend.
+
+`gate.rs` is the next independent portable Rust policy candidate. It stores
+only ephemeral focus/session/revision/position metadata, never text or keys.
+It requires positive ordinary editable field evidence, explicit negative
+private/excluded/address evidence, exact scope and fresh monotonic proof.
+Out-of-order responses, changed focus, stale generation, pause, clock
+regression and failed exact-range validation deny correction. The exhaustive
+test covers all 2,187 three-valued combinations of seven evidence properties;
+only the fully proven ordinary editable case is admitted. This is pure policy,
+not proof that any arbitrary accessibility provider supplies reliable metadata.
