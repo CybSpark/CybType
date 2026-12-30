@@ -16,6 +16,7 @@ jobs:
         with:
           persist-credentials: false
       - run: windows-hotkey\build.cmd
+        id: build
         shell: cmd
       - name: Verify actual Windows hotkey and synthetic clipboard/rules
         shell: pwsh
@@ -57,6 +58,7 @@ jobs:
           if-no-files-found: error
       - name: Test targeted legacy profile cleanup in disposable runner
         id: profiles
+        if: always() && steps.build.outcome == 'success' && !cancelled()
         shell: pwsh
         continue-on-error: true
         run: |

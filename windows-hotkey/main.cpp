@@ -144,8 +144,16 @@ struct App {
    changing_source=true;SetWindowTextW(original,input.text.c_str());changing_source=false;
    compute();return true;
  }
+ bool source_matches(){
+   const int n=GetWindowTextLengthW(original);
+   if(n<0||static_cast<std::size_t>(n)!=input.text.size()||static_cast<std::size_t>(n)>hotkey::MaxText)return false;
+   std::wstring actual(static_cast<std::size_t>(n)+1,L'\0');
+   const int got=GetWindowTextW(original,actual.data(),n+1);actual.resize(got<0?0:static_cast<std::size_t>(got));
+   const bool same=got==n&&actual==input.text;erase(actual);return same;
+ }
  bool copy_explicit(){
    if(copied||!input.sequence||output.empty()||output==input.text)return false;
+   if(!source_matches()){source_changed();return false;}
    const auto r=write_plain(window,output,input.sequence,output_seq);
    if(r==WriteResult::Changed){clear_text();note(L"Буфер изменился. Новые данные не затронуты. Скопируй фрагмент заново.");return false;}
    if(r!=WriteResult::Ok){note(r==WriteResult::Busy?L"Буфер занят; попробуй ещё раз.":L"Не удалось скопировать результат; проверь буфер.");return false;}
@@ -153,6 +161,7 @@ struct App {
  }
  bool restore_explicit(){
    if(!copied||!output_seq)return false;
+   if(!source_matches()){source_changed();return false;}
    DWORD seq=0;const auto r=write_plain(window,input.text,output_seq,seq);
    if(r==WriteResult::Changed){clear_text();note(L"Буфер уже изменён. Отмена не перезаписывает новые данные.");return false;}
    if(r!=WriteResult::Ok){note(L"Не удалось вернуть исходный текст; попробуй ещё раз.");return false;}
@@ -366,9 +375,23 @@ int wmain(){
  pump(200);
  if(app.chord_events!=before+1||app.input.text!=L"ghbdtn"||app.output!=L"привет"||!actual(L"unchanged sentinel"))return 32;
  if(!app.copy_explicit()||!actual(L"привет"))return 33;
- SetWindowTextW(app.original,L"recieve");pump(50);
+ // An actual user-like edit in the owned fixture, not SetWindowText
+ // (multiline EDIT can suppress EN_CHANGE on a programmatic write).
+ SetFocus(app.original);SendMessageW(app.original,EM_SETSEL,0,-1);
+ if(GetForegroundWindow()!=w||GetFocus()!=app.original)return 34;
+ for(const wchar_t* t=L"recieve";*t;++t){
+   INPUT pair[2]{};pair[0].type=pair[1].type=INPUT_KEYBOARD;
+   pair[0].ki.wScan=pair[1].ki.wScan=*t;
+   pair[0].ki.dwFlags=KEYEVENTF_UNICODE;pair[1].ki.dwFlags=KEYEVENTF_UNICODE|KEYEVENTF_KEYUP;
+   if(SendInput(2,pair,sizeof(INPUT))!=2)return 35;
+ }
+ pump(100);
  if(app.copied||!app.output.empty()||app.restore_explicit()||!actual(L"привет")||
-    !app.correct_typed()||app.output!=L"receive")return 34;
+    !app.correct_typed()||app.output!=L"receive")return 36;
+ // Even a programmatic source change lacking EN_CHANGE must not let an old
+ // preview overwrite the clipboard.
+ SetWindowTextW(app.original,L"other");pump(50);
+ if(app.copy_explicit()||!actual(L"привет"))return 37;
  std::cout<<"PASS: real input in editable panel, hotkey corrected typed text; further edit revoked old undo.\n";
  DestroyWindow(w);return 0;
 }
