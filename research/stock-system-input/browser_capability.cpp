@@ -8,7 +8,6 @@
 #include <array>
 #include <vector>
 #include <cwchar>
-using cyb_lab_uia::boolean;
 using cyb_lab_uia::pump;
 namespace {
 std::optional<long> number(IUIAutomationElement* e,PROPERTYID id){
@@ -107,9 +106,9 @@ bool no(std::optional<bool> b){return b&&!*b;}
 bool admitted(IUIAutomation* uia, const Scope& s,IUIAutomationElement* e){
  const auto kind=number(e,UIA_ControlTypePropertyId);
  return kind&&(*kind==UIA_EditControlTypeId||*kind==UIA_DocumentControlTypeId)&&
-   no(boolean(e,UIA_IsPasswordPropertyId))&&no(boolean(e,UIA_ValueIsReadOnlyPropertyId))&&
-   yes(boolean(e,UIA_HasKeyboardFocusPropertyId))&&yes(boolean(e,UIA_IsEnabledPropertyId))&&
-   yes(boolean(e,UIA_IsKeyboardFocusablePropertyId))&&s.exact(uia,e);
+   no(cyb_lab_uia::boolean(e,UIA_IsPasswordPropertyId))&&no(cyb_lab_uia::boolean(e,UIA_ValueIsReadOnlyPropertyId))&&
+   yes(cyb_lab_uia::boolean(e,UIA_HasKeyboardFocusPropertyId))&&yes(cyb_lab_uia::boolean(e,UIA_IsEnabledPropertyId))&&
+   yes(cyb_lab_uia::boolean(e,UIA_IsKeyboardFocusablePropertyId))&&s.exact(uia,e);
 }
 // Only the known local single-line input has a whole-value write experiment.
 // The source string is supplied by the inert fixture script; never generalize
@@ -128,14 +127,14 @@ int inspect(Scope& s,std::wstring_view kind){
    if(s.focus()&&SUCCEEDED(uia->GetFocusedElement(field.ReleaseAndGetAddressOf()))&&field&&s.owns(uia.Get(),field.Get())){
      auto k=number(field.Get(),UIA_ControlTypePropertyId);
      if(k&&(*k==UIA_EditControlTypeId||*k==UIA_DocumentControlTypeId)&&
-       yes(boolean(field.Get(),UIA_HasKeyboardFocusPropertyId)))break;
+       yes(cyb_lab_uia::boolean(field.Get(),UIA_HasKeyboardFocusPropertyId)))break;
    }
    field.Reset();pump(100);
  }
  if(!field||!s.exact(uia.Get(),field.Get())){std::cout<<"CAP: owned focused provider unavailable; denied\n";return 0;}
  const auto start=GetTickCount64();
- auto pwd=boolean(field.Get(),UIA_IsPasswordPropertyId),ro=boolean(field.Get(),UIA_ValueIsReadOnlyPropertyId);
- auto t=boolean(field.Get(),UIA_IsTextPatternAvailablePropertyId),t2=boolean(field.Get(),UIA_IsTextPattern2AvailablePropertyId),v=boolean(field.Get(),UIA_IsValuePatternAvailablePropertyId);
+ auto pwd=cyb_lab_uia::boolean(field.Get(),UIA_IsPasswordPropertyId),ro=cyb_lab_uia::boolean(field.Get(),UIA_ValueIsReadOnlyPropertyId);
+ auto t=cyb_lab_uia::boolean(field.Get(),UIA_IsTextPatternAvailablePropertyId),t2=cyb_lab_uia::boolean(field.Get(),UIA_IsTextPattern2AvailablePropertyId),v=cyb_lab_uia::boolean(field.Get(),UIA_IsValuePatternAvailablePropertyId);
  std::cout<<"CAP: password="<<bit(pwd)<<" read-only="<<bit(ro)<<" text="<<bit(t)<<" text2="<<bit(t2)<<" value="<<bit(v);
  if(kind==L"password"||kind==L"readonly"){
    std::cout<<" protected-purpose-denied; no text/caret/event request\n";return 0;
