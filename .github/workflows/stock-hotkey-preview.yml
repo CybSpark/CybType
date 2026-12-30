@@ -1,0 +1,65 @@
+name: Windows stock-hotkey preview
+on:
+  push:
+    branches: [preview/stock-hotkey]
+    paths:
+      - 'windows-hotkey/**'
+      - '.github/workflows/stock-hotkey-preview.yml'
+permissions:
+  contents: read
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: windows-hotkey\build.cmd
+        shell: cmd
+      - name: Verify actual Windows hotkey and synthetic clipboard/rules
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          function Check-Stock {
+            $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+            Write-Host "Stock keyboards: $($tips -join ',')"
+            if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+          }
+          Check-Stock
+          $exe=(Resolve-Path windows-hotkey/dist/hotkey_tests.exe).Path
+          $p=Start-Process -FilePath $exe -NoNewWindow -PassThru -RedirectStandardOutput hotkey-tests.txt -RedirectStandardError hotkey-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned fixture timed out'}
+          Get-Content hotkey-tests.txt,hotkey-errors.txt
+          if($p.ExitCode -ne 0){throw "Hotkey fixture failed: $($p.ExitCode)"}
+          foreach($marker in @('PASS: original Rust corrections','PASS: explicit preview did not write','PASS: actual registered Windows hotkey')){
+            if(!(Select-String -Quiet -SimpleMatch $marker hotkey-tests.txt)){throw "Missing acceptance: $marker"}
+          }
+          Check-Stock
+      - name: Create portable package only after tests pass
+        shell: pwsh
+        run: |
+          $dest='CybType-Hotkey-Windows-x64'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          Copy-Item windows-hotkey/dist/CybTypeHotkey.exe,windows-hotkey/README.md,LICENSE $dest
+          $hash=Get-FileHash "$dest/CybTypeHotkey.exe" -Algorithm SHA256
+          "$($hash.Hash.ToLower())  CybTypeHotkey.exe" | Set-Content "$dest/SHA256SUMS.txt" -Encoding ascii
+          "Source: $env:GITHUB_SHA" | Set-Content "$dest/BUILD.txt" -Encoding ascii
+          Compress-Archive -Path "$dest/*" -DestinationPath "$dest.zip"
+          Get-FileHash "$dest.zip" -Algorithm SHA256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-Hotkey-Windows-x64-preview
+          path: CybType-Hotkey-Windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: stock-hotkey-acceptance-report
+          path: |
+            hotkey-tests.txt
+            hotkey-errors.txt
+          if-no-files-found: warn
