@@ -1,7 +1,6 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <shellapi.h>
-#include <UIAutomation.h>
 #include <wrl/client.h>
 #include "auto_session.hpp"
 using Microsoft::WRL::ComPtr;
