@@ -25,12 +25,17 @@ impl Token {
         if !self.valid||!letter(u)||self.len>=CAPACITY-1{self.clear();return false}
         self.units[self.len]=u;self.len+=1;true
     }
+    // Exactly one internal delimiter, from a delivered tagged lab space.
+    fn join(&mut self)->bool {
+        if !self.valid||self.len==0||self.len>=CAPACITY-2||self.units[..self.len].contains(&32){self.clear();return false}
+        self.units[self.len]=32;self.len+=1;true
+    }
     fn backspace(&mut self)->bool {
-        if !self.valid||self.len==0{self.clear();return false}
+        if !self.valid||self.len==0||self.units[self.len-1]==32{self.clear();return false}
         self.len-=1;self.units[self.len]=0;true
     }
     fn finish(&mut self,out:&mut [u16])->usize {
-        if !self.valid||self.len==0||out.len()<=self.len {self.clear();return 0}
+        if !self.valid||self.len==0||self.units[self.len-1]==32||out.len()<=self.len {self.clear();return 0}
         let n=self.len+1;
         out[..self.len].copy_from_slice(&self.units[..self.len]);
         out[self.len]=b' ' as u16;
@@ -53,6 +58,7 @@ mod wire {
     #[no_mangle] pub extern "C" fn lab_token_start(p:*mut Token){with(p,(),|t|t.start());}
     #[no_mangle] pub extern "C" fn lab_token_clear(p:*mut Token){with(p,(),|t|t.clear());}
     #[no_mangle] pub extern "C" fn lab_token_push(p:*mut Token,u:u16)->u8{with(p,0,|t|t.push(u) as u8)}
+    #[no_mangle] pub extern "C" fn lab_token_join(p:*mut Token)->u8{with(p,0,|t|t.join() as u8)}
     #[no_mangle] pub extern "C" fn lab_token_backspace(p:*mut Token)->u8{with(p,0,|t|t.backspace() as u8)}
     #[no_mangle] pub unsafe extern "C" fn lab_token_finish(p:*mut Token,out:*mut u16,cap:u32)->u32{
         if out.is_null()||cap==0||cap>CAPACITY as u32{return 0}
@@ -70,6 +76,17 @@ mod tests{
         let mut out=[0u16;CAPACITY];let n=t.finish(&mut out);
         assert_eq!(String::from_utf16(&out[..n]).unwrap(),"ghbdtn ");
         assert_eq!(t.finish(&mut out),0);assert!(t.units.iter().all(|u|*u==0));
+    }
+    #[test] fn one_internal_delimiter_is_explicit_and_never_extends_to_a_third_word(){
+        let mut t=Token::default();let mut out=[0u16;CAPACITY];
+        t.start();for u in "здра".encode_utf16(){assert!(t.push(u))}
+        assert!(t.join());for u in "вствуйте".encode_utf16(){assert!(t.push(u))}
+        let n=t.finish(&mut out);assert_eq!(String::from_utf16(&out[..n]).unwrap(),"здра вствуйте ");
+        t.start();assert!(!t.join());
+        t.start();assert!(t.push(65));assert!(t.join());assert_eq!(t.finish(&mut out),0);
+        t.start();assert!(t.push(65));assert!(t.join());assert!(t.push(66));assert!(!t.join());
+        assert_eq!(t.finish(&mut out),0);
+        t.start();assert!(t.push(65));assert!(t.join());assert!(!t.backspace());assert_eq!(t.finish(&mut out),0);
     }
     #[test] fn overflow_and_unknown_units_discard_everything(){
         let mut t=Token::default();t.start();

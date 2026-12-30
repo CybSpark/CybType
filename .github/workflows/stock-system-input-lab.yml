@@ -66,10 +66,13 @@ jobs:
           if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
           $exe=(Resolve-Path research/stock-system-input/dist/integrated_probe.exe).Path
           $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput integrated-lab.txt -RedirectStandardError integrated-lab-errors.txt
-          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned integrated lab timed out'}
+          if(!$p.WaitForExit(90000)){$p.Kill();throw 'Owned integrated lab timed out'}
           Get-Content integrated-lab.txt,integrated-lab-errors.txt
           if($p.ExitCode -ne 0){throw "Integrated research fixture failed with code $($p.ExitCode)"}
           if(!(Select-String -Quiet -SimpleMatch 'PASS: actual integrated tagged stock RU/EN' integrated-lab.txt)){throw 'Missing integrated acceptance marker'}
+          foreach($marker in @('PASS: confirmed empty English field','PASS: Russian initial capitalization','PASS: unchanged contextual phrase','PASS: nonempty base explicitly denied','PASS: pause during contextual proof','PASS: variable-length undo refused','PASS: code starter and unknown first word')){
+            if(!(Select-String -Quiet -SimpleMatch $marker integrated-lab.txt)){throw "Missing context acceptance marker: $marker"}
+          }
           $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
           if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles changed unexpectedly'}
           Write-Host 'PASS: exactly the same two stock RU/EN keyboard profiles after all lab transitions.'

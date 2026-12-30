@@ -43,6 +43,9 @@ std::optional<OwnEdit> verifying,last_edit;
 // be consumed by an explicit tagged F8 and a wholly NEW proof.
 struct ManualCandidate {OwnEdit edit;std::uint64_t epoch;ULONGLONG expiry;};
 std::optional<ManualCandidate> manual_candidate;
+enum class FixtureContext : std::uint8_t { Word=0, Initial=1, Phrase=2 };
+FixtureContext context=FixtureContext::Word;
+bool joined=false;
 bool enabled=false,waiting=false,settled=false,hold_result=false,undo_mode=false;
 DWORD fixture_delay=0;
 bool owns(HWND field){
@@ -68,16 +71,22 @@ void disarm(const char* cause="reset"){
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
  if(switch_intent){++switch_cancelled;std::cerr<<"Stock transition cancelled: "<<cause<<" issued="<<switch_intent->issued<<"\n";if(switch_intent->issued)layout=GetKeyboardLayout(0);switch_intent.reset();}
+ context=FixtureContext::Word;joined=false;
  armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();manual_candidate.reset();
  waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
  disarm();enabled=on;lab_gate_enable(gate,on?1:0);
 }
-bool arm(HWND field){
+bool caret_at_end(HWND field,size_t n);
+bool arm(HWND field,FixtureContext mode=FixtureContext::Word){
  disarm();
  if(!enabled||!normal(field))return false;
- armed=field;lab_token_start(token);return true;
+ // Context modes apply only at a proven empty fixture, never an old prefix.
+ // Unknown ordinary metadata still has to pass the normal UIA/Rust proof.
+ if(mode!=FixtureContext::Word&&
+    (GetWindowTextLengthW(field)!=0||!caret_at_end(field,0)))return false;
+ context=mode;armed=field;lab_token_start(token);return true;
 }
 bool exact(HWND field,std::wstring_view value){
  // Only the three owned ordinary/ambiguous empty fixture controls can reach
@@ -107,24 +116,25 @@ void apply_ready(bool fast){
  const HWND field=armed;const auto before=expected;
  const auto started=boundary_ms;
  const auto n=static_cast<std::uint32_t>(before.size());
- if(!lab_gate_plan(gate,identity(field),0,n,GetTickCount64())||
+ if(!n||n>20||!lab_gate_plan(gate,identity(field),0,n,GetTickCount64())||
     !normal(field)||!exact(field,before)||!caret_at_end(field,n)){
    ++rejected;disarm();return;
  }
  std::array<std::uint16_t,20> input{},output{};
  const bool undo_action=undo_mode;
  LANGID target_lang=0;
+ std::uint32_t m=0;
  if(undo_action){
    target_lang=undo_target;
-   if(undo_replacement.size()!=n){++rejected;disarm();return;}
-   for(std::uint32_t i=0;i<n;++i)output[i]=static_cast<std::uint16_t>(undo_replacement[i]);
+   if(undo_replacement.empty()||undo_replacement.size()>output.size()){++rejected;disarm();return;}
+   m=static_cast<std::uint32_t>(undo_replacement.size());
+   for(std::uint32_t i=0;i<m;++i)output[i]=static_cast<std::uint16_t>(undo_replacement[i]);
  }else{
    for(std::uint32_t i=0;i<n;++i)input[i]=static_cast<std::uint16_t>(before[i]);
-   if(lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()),&target_lang)!=n){
-     ++rejected;disarm();return;
-   }
+   m=lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()),static_cast<std::uint8_t>(context),&target_lang);
+   if(!m||m>output.size()){++rejected;disarm();return;}
  }
- const std::wstring after(output.begin(),output.begin()+n);
+ const std::wstring after(output.begin(),output.begin()+m);
  // Only this known fixture may select and replace its exact complete token.
  if(!normal(field)||!exact(field,before)||!caret_at_end(field,n)){
    ++rejected;disarm();return;
@@ -138,7 +148,7 @@ void apply_ready(bool fast){
    ++rejected;disarm();return;
  }
  std::vector<INPUT> batch;
- for(std::uint32_t i=0;i<n;++i){
+ for(std::uint32_t i=0;i<m;++i){
    INPUT v{};v.type=INPUT_KEYBOARD;v.ki.wScan=output[i];v.ki.dwFlags=KEYEVENTF_UNICODE;v.ki.dwExtraInfo=ReplacementTag;
    batch.push_back(v);v.ki.dwFlags|=KEYEVENTF_KEYUP;batch.push_back(v);
  }
@@ -146,7 +156,7 @@ void apply_ready(bool fast){
  if(!normal(field)||!exact(field,before))return;
  // A candidate is NOT an undo record until the actual tagged replacement
  // has arrived and exact content/caret have been independently confirmed.
- verifying=OwnEdit{field,layout,layout,before,after,GetTickCount64()+250,undo_action,auto_stock?target_lang:static_cast<LANGID>(0),n};
+ verifying=OwnEdit{field,layout,layout,before,after,GetTickCount64()+250,undo_action,auto_stock?target_lang:static_cast<LANGID>(0),m};
  if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size()){
    if(!undo_action){++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}}
  }else verifying.reset();
@@ -372,6 +382,12 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
      }else if(key->vkCode!=VK_SPACE)disarm();
    }
    if(armed&&event==WM_KEYUP&&key->vkCode==VK_SPACE){
+     // The opt-in two-piece lab fixture waits for one more word. This is
+     // not a general production phrase detector. Only tagged spaces enter.
+     if(context==FixtureContext::Phrase&&!joined){
+       if(!lab_token_join(token))disarm();else joined=true;
+       return CallNextHookEx(hook,code,event,data);
+     }
      std::array<std::uint16_t,80> value{};
      const auto n=lab_token_finish(token,value.data(),static_cast<std::uint32_t>(value.size()));
      // Only short known synthetic fixtures may reach the exact-text check.
@@ -753,6 +769,78 @@ int wmain(){
  }
  if(!rc&&(!stock_language(profiles.Get(),0x0409)||stock_switches!=5||switch_refused!=0))rc=71;
  if(!rc&&observed_after_cancel&&manual_reproofs)std::cout<<"PASS: explicit F8 requested a new proof for a quarantined synthetic edit after stock activation.\n";
+ // Context is explicit only in this CI-owned empty fixture. The expected
+ // pre-change text is independently derived from the tagged input model.
+ auto context_case=[&](HWND field,FixtureContext mode,std::string_view keys,
+                       std::wstring_view raw,std::wstring_view corrected)->bool{
+   const auto old=repairs,old_undo=undos,old_switches=stock_switches;
+   if(!select(field)||!arm(field,mode)||!type_fixture(field,keys)||!drain()||
+      !exact(field,corrected)||!caret_at_end(field,corrected.size())||
+      repairs!=old+1||stock_switches!=old_switches||!last_edit)return false;
+   if(!key(field,VK_F8,FixtureTag)||!drain()||!exact(field,raw)||
+      !caret_at_end(field,raw.size())||undos!=old_undo+1||last_edit)return false;
+   return key(field,VK_F8,FixtureTag)&&drain()&&exact(field,raw)&&
+      caret_at_end(field,raw.size())&&undos==old_undo+1&&stock_switches==old_switches;
+ };
+ if(!rc){
+   if(!context_case(edit,FixtureContext::Initial,"hello ",L"hello ",L"Hello ")||
+      !context_case(rich,FixtureContext::Phrase,"keybo ard ",L"keybo ard ",L"keyboard "))rc=72;
+   if(!rc)std::cout<<"PASS: confirmed empty English field initial capitalization and split repair; exact F8 length/caret restoration.\n";
+ }
+ if(!rc&&!select_stock(profiles.Get(),0x0419))rc=73;
+ if(!rc){
+   if(!context_case(rich,FixtureContext::Initial,"ghbdtn ",L"привет ",L"Привет ")||
+      !context_case(edit,FixtureContext::Phrase,"plhf dcndeqnt ",L"здра вствуйте ",L"здравствуйте ")||
+      !context_case(rich,FixtureContext::Phrase,"cghjcbk ult ",L"спросил где ",L"спросил, где ")||
+      !context_case(edit,FixtureContext::Phrase,"ghbdtn rjkktub ",L"привет коллеги ",L"привет, коллеги "))rc=74;
+   if(!rc)std::cout<<"PASS: Russian initial capitalization, split repair and two exact comma expansions; F8 restored all original lengths.\n";
+ }
+ if(!rc){
+   const auto old=repairs,old_undo=undos;
+   if(!select(edit)||!arm(edit,FixtureContext::Phrase)||!type_fixture(edit,"gjnjve xnj ")||!drain()||
+      !exact(edit,L"потому что ")||repairs!=old||last_edit)rc=75;
+   if(!rc&&(!select(unknown)||!arm(unknown,FixtureContext::Phrase)||!type_fixture(unknown,"cghjcbk ult ")||
+      !drain()||!exact(unknown,L"спросил где ")||repairs!=old||undos!=old_undo))rc=76;
+   if(!rc&&(!select(masked)||arm(masked,FixtureContext::Initial)||
+      !select(readonly_field)||arm(readonly_field,FixtureContext::Phrase)))rc=77;
+   if(!rc)std::cout<<"PASS: unchanged contextual phrase, unknown UIA metadata, protected and readonly fields remained untouched.\n";
+ }
+ if(!rc){
+   const auto old=repairs;
+   if(!select(edit))rc=78;
+   if(!rc){
+     SetWindowTextW(edit,L"old ");SendMessageW(edit,EM_SETSEL,4,4);
+     if(arm(edit,FixtureContext::Initial)||arm(edit,FixtureContext::Phrase)||
+        !exact(edit,L"old ")||!caret_at_end(edit,4)||repairs!=old)rc=79;
+   }
+   if(!rc)std::cout<<"PASS: nonempty base explicitly denied initial and phrase context; no prior document context acquired.\n";
+ }
+ if(!rc){
+   const auto old=repairs;
+   fixture_delay=140;
+   if(!select(edit)||!arm(edit,FixtureContext::Phrase)||!type_fixture(edit,"cghjcbk ult ",0)||!in_flight())rc=80;
+   if(!rc){set_enabled(false);set_enabled(true);pump(400);
+     if(!drain()||!exact(edit,L"спросил где ")||repairs!=old||last_edit)rc=81;}
+   fixture_delay=0;
+   if(!rc)std::cout<<"PASS: pause during contextual proof prevented variable-length edit.\n";
+ }
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit,FixtureContext::Phrase)||!type_fixture(edit,"cghjcbk ult ")||!drain()||
+      !exact(edit,L"спросил, где ")||!last_edit)rc=82;
+   if(!rc){SendMessageW(edit,EM_SETSEL,0,0);
+     if(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"спросил, где ")||undos!=old||last_edit)rc=83;}
+   if(!rc)std::cout<<"PASS: variable-length undo refused after caret moved.\n";
+ }
+ if(!rc&&!select_stock(profiles.Get(),0x0409))rc=84;
+ if(!rc){
+   const auto old=repairs;
+   for(const auto word:{"const ","unknownword "}) {
+     if(!select(edit)||!arm(edit,FixtureContext::Initial)||!type_fixture(edit,word)||!drain()||repairs!=old||last_edit||
+        !exact(edit,std::wstring(word,word+std::char_traits<char>::length(word)))){rc=85;break;}
+   }
+   if(!rc)std::cout<<"PASS: code starter and unknown first word left literal.\n";
+ }
  auto_stock=false;hold_switch=false;
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
