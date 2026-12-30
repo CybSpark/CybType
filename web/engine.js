@@ -27,6 +27,24 @@
   const typoIndex=()=>frequencyTypos??(frequencyTypos=new Map(combinedRows(frequencyData.typos,frequencyData.repeats,frequencyData.missing,frequencyData.insertions)));
   const splitIndex=()=>frequencySplits??(frequencySplits=new Map(pairRows(frequencyData.splits)));
   const targetIndex=()=>frequencyTargets??(frequencyTargets=new Set(layoutIndex().values()));
+  // Explicit Smart editor suggestions reuse the existing independent lexical
+  // targets. Build the sorted views lazily; Lite never allocates this array.
+  let completionTargets;
+  function extraCompletions(prefix,c,existing) {
+    if(c.mode!=='smart'||prefix.length<3||existing.length>=6)return [];
+    const key=l(prefix),lang=alphabet(prefix),index=completionTargets??(completionTargets=[...targetIndex()].sort());
+    let lo=0,hi=index.length;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(index[mid]<key)lo=mid+1;else hi=mid;}
+    const best=[],limit=6-existing.length,seen=new Set(existing.map(l));
+    for(let i=lo;i<index.length&&index[i].startsWith(key);i++){
+      const word=index[i];
+      if(word===key||word.length>40||alphabet(word)!==lang||c.exceptions.has(word)||seen.has(word))continue;
+      const at=best.findIndex(other=>word.length<other.length||(word.length===other.length&&word<other));
+      if(at<0){if(best.length<limit)best.push(word);}
+      else{best.splice(at,0,word);if(best.length>limit)best.pop();}
+    }
+    return best.map(word=>sameCase(prefix,word));
+  }
   const layoutVeto=new Set(['рук','tot','nen']);
   const enKeys = "`qwertyuiop[]asdfghjkl;'zxcvbnm,./";
   const ruKeys = "ёйцукенгшщзхъфывапролджэячсмитьбю.";
@@ -302,8 +320,8 @@
     if(result.text.length+suffix.length>50000)return literal;
     return {text:result.text+suffix,caret:result.text.length,changes:result.changes};
   }
-  function suggest(prefix,settings) {
-    const c=config(settings); prefix=String(prefix??'');
+  function suggest(prefix,settings) {return suggestConfigured(String(prefix??''),config(settings));}
+  function suggestConfigured(prefix,c) {
     if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||locked(prefix,c))return [];
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
@@ -319,7 +337,10 @@
     if(!prefix||prefix.length<2||prefix.length>40||!wordRE.test(prefix)||!alphabet(prefix))return null;
     const left=text.lastIndexOf('\n',caret-1)+1,right=text.indexOf('\n',caret);
     if(isTechnicalLine(text.slice(left,right<0?text.length:right)))return null;
-    return {prefix,start:caret-prefix.length,caret,words:suggest(prefix,settings)};
+    const c=config(settings);
+    if(locked(prefix,c)||c.shortcuts.has(l(prefix)))return null;
+    const existing=suggestConfigured(prefix,c).slice(0,6);
+    return {prefix,start:caret-prefix.length,caret,words:[...existing,...extraCompletions(prefix,c,existing)]};
   }
   return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });

@@ -29,6 +29,33 @@ for(let i=0;i<2000;i++){
 }
 assert.equal(n,24000);
 console.log('Exact whole-text and selection parity:',n,'full results including ordered edits.');
+// The generic API is also used outside the local editor. Its original
+// suggestions must remain byte-for-byte identical; the new visible choices
+// are restricted to the separate explicit editorSuggestions path.
+const targets=new Set(require('node:fs').readFileSync(path.join(__dirname,'../data/frequency-layout.tsv'),'utf8').trim().split('\n').map(row=>row.split('\t')[1]));
+const prefixes=new Set();
+for(const target of targets)for(let len=3;len<Math.min(7,target.length);len++)prefixes.add(target.slice(0,len));
+const priorCount=n;
+let visibleExtra=0;
+for(const prefix of prefixes){
+  for(const mode of ['smart','lite','off']){
+    const generic=before.suggest(prefix,{mode});
+    compare('suggest',[prefix,{mode}]);
+    const ch=/^[A-Za-z]+$/u.test(prefix)?'a':'я';
+    compare('suggest',[prefix,{mode,words:[prefix+ch],exceptions:[prefix+ch+ch]}]);
+    if(mode==='smart'){
+      const current=after.editorSuggestions(prefix,prefix.length,{mode});
+      if(!current)continue;
+      for(const word of current.words)if(!generic.includes(word)){
+        assert.ok(targets.has(word)&&word.startsWith(prefix));
+        visibleExtra++;
+      }
+    }
+  }
+}
+assert.equal(n-priorCount,prefixes.size*6);
+console.log('Exact generic suggestion parity:',n-priorCount,'outputs;',prefixes.size,'distinct prefixes; additional explicit local choices (not distinct words):',visibleExtra);
+
 const workloads={
   layout:'ghbdtn '.repeat(7000),
   joins:'здра вствуйте '.repeat(3500),

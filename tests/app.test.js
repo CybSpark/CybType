@@ -185,3 +185,45 @@ test("local completion checks the exact whole token, current line and fresh care
  const long="ordinary ".repeat(6000)+"здр";
  assert.equal(app.completionOptions(long,long.length,engine,settings),null);
 });
+test("Smart editor shows bounded independent lexical suggestions only by explicit selection",()=>{
+ const settings=app.sanitizeSettings({});
+ const smart=app.completionOptions("систем",6,engine,settings);
+ const lite=app.completionOptions("систем",6,engine,{...settings,mode:"lite"});
+ assert.deepEqual(lite.words,["система","системная","системный"]);
+ assert.deepEqual(smart.words.slice(0,3),lite.words);
+ assert.ok(smart.words.includes("систему"));
+ assert.ok(smart.words.length<=6);
+ assert.equal(app.applyCompletion("систем",6,smart,"систему",engine,settings).text,"систему ");
+ assert.equal(engine.correctText("систем ",settings).text,"систем ");
+ assert.ok(!app.completionOptions("систем",6,engine,{...settings,exceptions:["систему"]}).words.includes("систему"));
+ assert.equal(app.completionOptions("систем",6,engine,{...settings,shortcuts:{"систем":"системная запись"}}),null);
+ assert.deepEqual(engine.suggest("систем",settings),lite.words);
+ assert.equal(app.completionOptions("git систем",10,engine,settings),null);
+});
+test("manual layout range refuses implicit fragments but respects explicit selection",()=>{
+ assert.deepEqual(app.manualRange("hello ghbdtn  world",14,14),{start:6,end:12});
+ assert.deepEqual(app.manualRange("ghbdtn",6,6),{start:0,end:6});
+ for(const [text,caret] of [["ghbdtn",3],["ghbdtn@example.invalid",6],["test@example.invalid",20],["x/ghbdtn",8],["abc123",6],["ghbвtn",6],["ghbdtn.",7]])assert.equal(app.manualRange(text,caret,caret),null);
+ assert.deepEqual(app.manualRange("ghbdtn",0,3),{start:0,end:3});
+ assert.equal(app.manualRange("ghbdtn",-1,3),null);
+});
+test("every supported lexical completion is either curated or independently licensed, with exact prefix",()=>{
+ const fs=require("node:fs"),path=require("node:path");
+ const targets=new Set(fs.readFileSync(path.join(__dirname,"../data/frequency-layout.tsv"),"utf8").trim().split("\n").map(row=>row.split("\t")[1]));
+ const prefixes=new Set();
+ for(const target of targets)for(let len=3;len<Math.min(7,target.length);len++)prefixes.add(target.slice(0,len));
+ let extra=0;
+ for(const prefix of prefixes){
+  const generic=engine.suggest(prefix,{mode:"smart"}).slice(0,6);
+  const local=engine.editorSuggestions(prefix,prefix.length,{mode:"smart"});
+  if(!local)continue;
+  assert.ok(local.words.length<=6);
+  assert.deepEqual(local.words.slice(0,generic.length),generic);
+  assert.equal(new Set(local.words).size,local.words.length);
+  for(const word of local.words){
+   assert.ok(word!==prefix&&word.startsWith(prefix));
+   if(!generic.includes(word)){assert.ok(targets.has(word));extra++;}
+  }
+ }
+ assert.ok(prefixes.size>2000&&extra>1000);
+});

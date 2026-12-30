@@ -130,12 +130,22 @@ function applyCompletion(text,caret,shown,word,engine,settings){
  return {text:next,caret:current.start+word.length+advance,
    changes:[{before:current.prefix,after:word,rule:"completion"}]};
 }
+function manualRange(text,start,end){
+ if(!Number.isInteger(start)||!Number.isInteger(end)||start<0||end<start||end>text.length||text.length>50000)return null;
+ // An explicit selection is intentional, including punctuation. Without a
+ // selection, accept only an entire same-alphabet word and never a token's
+ // URL/email/path/syntax suffix or an unfinished word under the caret.
+ if(start!==end)return {start,end};
+ const prefix=text.slice(0,start),trimmed=prefix.trimEnd(),match=trimmed.match(/\S+$/u);
+ if(!match||!validWord(match[0])||(trimmed.length===start&&start<text.length&&!/\s/u.test(text[start])))return null;
+ return {start:match.index,end:trimmed.length};
+}
 function journalPair(change){
  // Metadata only: no heuristic can identify every secret in ordinary letters.
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,exportNativeDictionary,parseNativeDictionary,mergeNativeDictionary,makeTransaction,reverseTransaction,applyAtCaret,completionOptions,applyCompletion,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,exportNativeDictionary,parseNativeDictionary,mergeNativeDictionary,makeTransaction,reverseTransaction,applyAtCaret,completionOptions,applyCompletion,manualRange,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -266,10 +276,12 @@ function checkSelection(){
  }catch{feedback("Не удалось проверить выделенный текст.")}
 }
 function manual(target){
- const v=ed.value,old=ed.selectionStart;let start=ed.selectionStart,end=ed.selectionEnd;
- if(start===end){const word=v.slice(0,start).match(/[A-Za-zА-Яа-яЁё]+(?=[\s]*$)/u);if(word){start=word.index;end=start+word[0].length}else{feedback("Выделите фрагмент или введите слово.");return}}
- const from=v.slice(start,end),to=engine.convertLayout(from,target);
- if(from!==to)setCorrected(v,{text:v.slice(0,start)+to+v.slice(end),changes:[{before:from,after:to,rule:"manual"}]},start+to.length,old);else feedback("Раскладка уже совпадает.");ed.focus()
+ if(composing)return;
+ const v=ed.value,old=ed.selectionStart,selected=old!==ed.selectionEnd;
+ const range=manualRange(v,old,ed.selectionEnd);
+ if(!range){feedback("Выделите фрагмент или целое слово перед курсором.");return}
+ const {start,end}=range,from=v.slice(start,end),to=engine.convertLayout(from,target);
+ if(from!==to)setCorrected(v,{text:v.slice(0,start)+to+v.slice(end),changes:[{before:from,after:to,rule:"manual"}]},selected?start+to.length:old+to.length-from.length,old);else feedback("Раскладка уже совпадает.");ed.focus()
 }
 function download(name,content,type){
  const url=URL.createObjectURL(new Blob([content],{type})),a=E("a");a.href=url;a.download=name;doc.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1200)
