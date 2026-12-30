@@ -33,7 +33,7 @@ unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_
 HWND armed=nullptr;
 std::wstring expected,undo_replacement;
 struct OwnEdit {HWND field;HKL keyboard,original_keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;LANGID target;};
-struct SwitchIntent {OwnEdit edit;std::uint64_t epoch;ULONGLONG deadline;};
+struct SwitchIntent {OwnEdit edit;std::uint64_t epoch;ULONGLONG deadline;HKL target_hkl=nullptr;bool issued=false;};
 std::optional<SwitchIntent> switch_intent;
 std::optional<OwnEdit> verifying,last_edit;
 bool enabled=false,waiting=false,settled=false,hold_result=false,undo_mode=false;
@@ -59,7 +59,7 @@ void disarm(){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
- if(switch_intent){++switch_cancelled;switch_intent.reset();}
+ if(switch_intent){++switch_cancelled;if(switch_intent->issued)layout=GetKeyboardLayout(0);switch_intent.reset();}
  armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();
  waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
@@ -186,49 +186,67 @@ bool valid_intent(const SwitchIntent& intent){
    normal(v.field)&&layout==v.keyboard&&exact(v.field,v.after)&&
    caret_at_end(v.field,v.after.size());
 }
-void refuse_switch(){
- ++switch_refused;switch_intent.reset();last_edit.reset();
+void refuse_switch(const char* stage){
+ ++switch_refused;
+ std::cerr<<"Stock transition refused: "<<stage<<"\n";
+ if(switch_intent&&switch_intent->issued)layout=GetKeyboardLayout(0);
+ switch_intent.reset();last_edit.reset();
 }
 // An optional fixture-only transition at the next UI timer tick. It never
-// runs in the keyboard hook, never loads/registers a layout, and switches
-// ONLY the calling fixture thread to an already loaded stock keyboard.
-// The actual TSF active keyboard profile and native HKL must agree.
+// runs in the keyboard hook and never loads/registers a layout. Once the
+// existing keyboard is activated, only poll verification: no second
+// activation or further input is ever sent during this confirmation window.
 void advance_switch(){
- if(!switch_intent||hold_switch)return;
- const auto intent=*switch_intent;
- if(!valid_intent(intent)||!stock_profiles){refuse_switch();return;}
- const auto lang=intent.edit.target;
- const auto current=static_cast<LANGID>(LOWORD(reinterpret_cast<UINT_PTR>(layout)));
- if((lang!=0x0409&&lang!=0x0419)||lang==current||!stock_language(stock_profiles,current)){
-   refuse_switch();return;
+ if(!switch_intent)return;
+ if(hold_switch&&!switch_intent->issued)return;
+ auto intent=*switch_intent;
+ if(!intent.issued){
+   if(!valid_intent(intent)||!stock_profiles){refuse_switch("precondition");return;}
+   const auto lang=intent.edit.target;
+   const auto current=static_cast<LANGID>(LOWORD(reinterpret_cast<UINT_PTR>(layout)));
+   if((lang!=0x0409&&lang!=0x0419)||lang==current||!stock_language(stock_profiles,current)){
+     refuse_switch("current-profile");return;
+   }
+   const HKL target=loaded_stock(stock_profiles,lang);
+   if(!target||target==layout||!valid_intent(intent)){refuse_switch("target-profile");return;}
+   // No KLF_REORDER or process/session-wide flags. This changes only the
+   // current UI thread's existing locale. Mark the call as issued first,
+   // so a reentrant focus or input event invalidates the transaction.
+   const auto old=layout;
+   switch_intent->issued=true;switch_intent->target_hkl=target;
+   switch_intent->deadline=GetTickCount64()+300; // verification only
+   const auto activated=ActivateKeyboardLayout(target,0);
+   if(!switch_intent||generation!=intent.epoch){
+     layout=GetKeyboardLayout(0);return;
+   }
+   if(!activated||activated!=old){refuse_switch("activate-result");return;}
+   intent=*switch_intent;
  }
- const HKL target=loaded_stock(stock_profiles,lang);
- if(!target||target==layout||!valid_intent(intent)){refuse_switch();return;}
- // No KLF_REORDER, no process/session-wide flags. This changes only the
- // current UI thread's existing locale. Do not retry or use a custom TIP.
- const auto old=layout;
- const auto activated=ActivateKeyboardLayout(target,0);
+ // TSF may publish the active profile later than native ActivateKeyboardLayout
+ // returns. This phase only observes the already issued operation; it does
+ // not prolong permission to initiate any new switch or edit.
+ if(generation!=intent.epoch||!enabled||!auto_stock||
+    !native_ordinary(intent.edit.field)){
+   refuse_switch("verification-context");return;
+ }
+ if(GetTickCount64()>intent.deadline){refuse_switch("verification-timeout");return;}
  const auto actual=GetKeyboardLayout(0);
- if(!activated||activated!=old||actual!=target||
-    !stock_language(stock_profiles,lang)||generation!=intent.epoch||
-    !enabled||!auto_stock||!native_ordinary(intent.edit.field)){
-   // If the OS did change its locale, synchronize the fixture snapshot but
-   // invalidate the transaction; no further corrective switch is attempted.
-   layout=actual;refuse_switch();return;
- }
- layout=target;
+ if(actual!=layout&&actual!=intent.target_hkl){refuse_switch("unexpected-keyboard");return;}
+ if(actual!=intent.target_hkl||!stock_language(stock_profiles,intent.edit.target))return;
+ const auto old=layout;layout=actual;
  if(!exact(intent.edit.field,intent.edit.after)||
     !caret_at_end(intent.edit.field,intent.edit.after.size())){
-   refuse_switch();return;
+   refuse_switch("confirmed-range");return;
  }
  if(!intent.edit.undo_action){
    if(!last_edit||last_edit->field!=intent.edit.field||last_edit->keyboard!=old){
-     refuse_switch();return;
+     refuse_switch("own-record");return;
    }
-   last_edit->keyboard=target; // original_keyboard remains the prior locale
+   last_edit->keyboard=actual; // original_keyboard remains the prior locale
  }
  switch_intent.reset();++stock_switches;
 }
+
 void verify_own_edit(){
  if(switch_intent)return;
  if(last_edit&&(!normal(last_edit->field)||last_edit->keyboard!=layout))last_edit.reset();
