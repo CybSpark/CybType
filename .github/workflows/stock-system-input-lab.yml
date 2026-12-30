@@ -53,6 +53,16 @@ jobs:
           Get-Content uia-lab.txt,uia-lab-errors.txt
           if($p.ExitCode -ne 0){throw "UIA metadata fixture failed with code $($p.ExitCode)"}
           if(!(Select-String -Quiet -SimpleMatch 'PASS: actual Windows UI Automation metadata-only' uia-lab.txt)){throw 'Missing UIA acceptance marker'}
+      - name: Joint tagged stock input, UIA and Rust gate fixture
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $exe=(Resolve-Path research/stock-system-input/dist/integrated_probe.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput integrated-lab.txt -RedirectStandardError integrated-lab-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned integrated lab timed out'}
+          Get-Content integrated-lab.txt,integrated-lab-errors.txt
+          if($p.ExitCode -ne 0){throw "Integrated research fixture failed with code $($p.ExitCode)"}
+          if(!(Select-String -Quiet -SimpleMatch 'PASS: actual integrated tagged stock RU/EN' integrated-lab.txt)){throw 'Missing integrated acceptance marker'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -62,4 +72,6 @@ jobs:
             stock-lab-errors.txt
             uia-lab.txt
             uia-lab-errors.txt
+            integrated-lab.txt
+            integrated-lab-errors.txt
           if-no-files-found: warn

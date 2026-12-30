@@ -202,3 +202,71 @@ mod tests {
         g.set_enabled(true);assert!(!g.enabled);
     }
 }
+
+
+// The research crate alone enables this narrow C ABI. An opaque owned
+// handle is confined to the fixture UI thread. No OS calls or text here.
+#[cfg(feature="wire")]
+mod wire {
+    use super::*;
+    #[repr(C)]
+    #[derive(Clone,Copy)]
+    pub struct WireFocus {
+        desktop:u64, process:u32, thread:u32, root:u64, element:u64, layout:u64,
+    }
+    impl From<WireFocus> for Focus {
+        fn from(f:WireFocus)->Focus {
+            Focus{desktop:f.desktop,process:f.process,thread:f.thread,
+                  root:f.root,element:f.element,layout:f.layout}
+        }
+    }
+    pub struct WireGate { gate:Gate, plan:Option<Commit> }
+    fn with_gate<T>(p:*mut WireGate, default:T, f:impl FnOnce(&mut WireGate)->T)->T {
+        // Caller owns one handle from new, passes it only on its UI thread
+        // and never uses it after free. Null is a conservative refusal.
+        match unsafe {p.as_mut()} { Some(g)=>f(g),None=>default }
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_new()->*mut WireGate {
+        Box::into_raw(Box::new(WireGate{gate:Gate::default(),plan:None}))
+    }
+    #[no_mangle] pub unsafe extern "C" fn lab_gate_free(p:*mut WireGate) {
+        if !p.is_null() { drop(unsafe{Box::from_raw(p)}); }
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_enable(p:*mut WireGate, enabled:u8) {
+        with_gate(p,(),|g|{g.plan=None;g.gate.set_enabled(enabled==1);});
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_invalidate(p:*mut WireGate) {
+        with_gate(p,(),|g|{g.plan=None;g.gate.invalidate();});
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_begin(p:*mut WireGate,f:WireFocus,now:u64)->u64 {
+        with_gate(p,0,|g|{g.plan=None;g.gate.observe_focus(Some(f.into()));
+            g.gate.request(now).map_or(0,|t|t.serial)})
+    }
+    // Two-bit facts: 0 unknown, 1 yes, 2 no; invalid encodings fail closed.
+    // The adapter must supply all facts, not just a generic permission flag.
+    fn decode(bits:u16)->Option<Evidence> {
+        if bits>>14!=0{return None}
+        let mut f=[Fact::Unknown;7];
+        for (i,v) in f.iter_mut().enumerate(){
+            *v=match (bits>>(2*i))&3{0=>Fact::Unknown,1=>Fact::Yes,2=>Fact::No,_=>return None};
+        }
+        Some(Evidence{exact_foreground:f[0],current_focus:f[1],ordinary_text:f[2],
+            editable:f[3],private:f[4],address_or_search:f[5],excluded_or_elevated:f[6]})
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_publish(p:*mut WireGate,serial:u64,bits:u16,verified:u64)->u8 {
+        with_gate(p,0,|g|{
+            let Some(t)=g.gate.requested.filter(|x|x.serial==serial) else{return 0};
+            let Some(e)=decode(bits) else{g.gate.invalidate();return 0};
+            g.gate.publish(t,e,verified) as u8
+        })
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_plan(p:*mut WireGate,f:WireFocus,start:u32,end:u32,now:u64)->u8 {
+        with_gate(p,0,|g|{g.plan=g.gate.propose(f.into(),start,end,now);g.plan.is_some() as u8})
+    }
+    #[no_mangle] pub extern "C" fn lab_gate_commit(p:*mut WireGate,f:WireFocus,start:u32,end:u32,now:u64,exact:u8)->u8 {
+        with_gate(p,0,|g|{
+            let Some(plan)=g.plan.take() else{return 0};
+            (plan.start==start&&plan.end==end&&g.gate.commit_allowed(plan,f.into(),now,exact==1)) as u8
+        })
+    }
+}

@@ -79,3 +79,20 @@ the keyboard. The fixture's ordinary-purpose signal is explicitly supplied
 by the test, not inferred from absence of a password flag. The Rust policy
 and metadata fixture are still separate; no production correction path is
 yet connected to the UIA proof.
+
+## Joint fixture candidate
+
+The disposable joint fixture reuses the metadata-only worker and the exact
+Rust Gate policy through a research-only static library; the existing Rust
+correction core accepts only two hard-coded synthetic tokens. A tagged
+boundary posts a window message, requests a bounded UIA proof asynchronously,
+and polls a result on the fixture thread. The hook passes every key through.
+An intervening tagged or untagged event, lost focus, changed generation,
+pause, unknown purpose or old proof cancels rather than holds input. The
+Rust authority consumes a one-shot plan only after the fixture revalidates
+its exact native focus, collapsed caret and owned range; it never receives
+real keystrokes or field text. The only text accepted by the correction
+bridge is one of two explicit synthetic tokens, and only the owned short
+fixture is read. Native selection plus replacement is laboratory evidence,
+not a proof of atomic edits in arbitrary apps. No actual user input, no
+installer, no distribution, no extra keyboard layout.

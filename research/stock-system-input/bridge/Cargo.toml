@@ -1,0 +1,18 @@
+[package]
+name = "cybtype-stock-lab"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[features]
+default = ["wire"]
+wire = []
+
+[dependencies]
+cybtype-core = { path = "../../../rust-core" }
+
+[profile.release]
+panic = "abort"
