@@ -401,3 +401,44 @@ test('18000 bounded synthetic selections preserve both unselected fragments',()=
  }
  assert.equal(cases,18000);
 });
+
+test('only proven sentence/line starts authorize ambiguous greeting commas in explicit context',()=>{
+ const settings={rules:{capitals:false,names:false}};
+ for(const greeting of ['привет','здравствуйте'])for(const word of ['коллеги','друзья','ребята']){
+  const pair=greeting+' '+word+' ',withComma=greeting+', '+word+' ';
+  // Preserve the established standalone bounded lexical API.
+  assert.equal(correctTail(pair,settings).text,withComma);
+  assert.equal(engine.correctContextualTail(pair,settings,true).text,withComma);
+  assert.equal(engine.correctContextualTail(pair,settings,false).text,pair);
+  assert.equal(engine.correctContextualTail(pair,settings).text,pair);
+  assert.equal(engine.correctContextualTail('это '+pair,settings,true).text,'это '+pair);
+  assert.equal(engine.correctContextualTail(pair,{...settings,mode:'lite'},true).text,pair);
+  assert.equal(correctText(pair,settings).text,withComma);
+  const mid='Это '+pair+'из соседнего отдела.';
+  assert.equal(correctText(mid,settings).text,mid);
+  assert.equal(engine.correctSelection(mid,4,4+pair.length,settings).text,mid);
+  assert.equal(engine.correctEditorTail('Это '+pair,4+pair.length,settings).text,'Это '+pair);
+  const after='Добрый день. '+pair;
+  assert.equal(correctText(after,settings).text,'Добрый день. '+withComma);
+  assert.equal(engine.correctEditorTail(after,after.length,settings).text,'Добрый день. '+withComma);
+  const line='Закончили отчёт\n'+pair;
+  assert.equal(correctText(line,settings).text,'Закончили отчёт\n'+withComma);
+  const long='обычный текст '.repeat(45)+pair;
+  assert.equal(engine.correctEditorTail(long,long.length,settings).text,long);
+  const freshLong='обычный текст '.repeat(45)+'\n'+pair;
+  assert.equal(engine.correctEditorTail(freshLong,freshLong.length,settings).text,freshLong.slice(0,-pair.length)+withComma);
+  assert.equal(engine.correctSelection(pair,0,pair.length,settings).text,withComma);
+ }
+ // All other previously accepted exact punctuation contexts remain intact.
+ const rows=require('node:fs').readFileSync(require('node:path').join(__dirname,'punctuation-new.tsv'),'utf8').trim().split('\n').map(l=>l.split('\t'));
+ let vetoes=0;
+ for(const [a,b] of rows){
+  const pair=a+' '+b+' ',fixed=a+', '+b+' ';
+  const greeting=['привет','здравствуйте'].includes(a);
+  assert.equal(engine.correctContextualTail(pair,settings,false).text,greeting?pair:fixed);
+  if(greeting)vetoes++;
+ }
+ assert.equal(vetoes,6);
+ assert.equal(engine.correctContextualTail('спросил ult ',settings,false).text,'спросил, где ');
+ assert.equal(engine.correctContextualTail('hello ghbdtn ',settings,false).text,'hello привет ');
+});

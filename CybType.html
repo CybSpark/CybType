@@ -850,7 +850,7 @@ kbd {
     return technicalPrefix(first) || /^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
           /[{}<>]|=>|===|::|`/.test(line);
   }
-  function correct(input,settings,tail,selection=null,localTailOffset=null) {
+  function correct(input,settings,tail,selection=null,localTailOffset=null,greetingContext=null) {
     const original=String(input??''); const c=config(settings);
     if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
     if(selection&&(tail||!Number.isInteger(selection.start)||!Number.isInteger(selection.end)||
@@ -896,6 +896,18 @@ kbd {
       if(i===0) return offset===0 && /^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
       const prev=tokens[i-1];
       return /[.!?][»”"')]*$/u.test(prev.raw) || /\n\s*\n/.test(text.slice(prev.end,t.start));
+    }
+    // A bare greeting is ambiguous in an ordinary sentence (e.g. «Это
+    // привет коллеги» may mean a greeting from a colleague). The legacy
+    // lexical API has no document context. Only an explicit caller proof or
+    // an observed local sentence/line start authorizes this exact comma.
+    function greetingStart(i,t) {
+      if(greetingContext===null)return true;
+      if(greetingContext===true)return i===0&&offset===0&&/^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
+      if(greetingContext!=='local')return false;
+      if(i===0)return (offset===0||original[offset-1]==='\n')&&/^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
+      const prev=tokens[i-1];
+      return /[.!?][»”"')]*$/u.test(prev.raw)||/\n/.test(text.slice(prev.end,t.start));
     }
     // A phrase correction deliberately covers only the just-typed last word and its neighbour.
     for(let i=tail?tokens.length-1:0;i<tokens.length;i++) {
@@ -986,7 +998,8 @@ kbd {
         if(/^[A-ZА-ЯЁ]{2}[a-zа-яё]+$/u.test(next)&&known(next,c)) update(upperFirst(l(next)),'capitals');
         if(sentenceStart(i,t)&&(known(next,c)||(c.mode==='smart'&&targetIndex().has(l(next))))) update(upperFirst(next),'capitals');
       }
-      if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))) {
+      if(c.mode==='smart'&&c.on('punctuation')&&adj&&!locked(next,c)&&!allUpper(next)&&punctuationAllowed(tokens[i-2],prev,l(next))&&
+         (!(greetingComma.has(l(prev.word))&&vocativeComma.has(l(next)))||greetingStart(i-1,prev))) {
         makeChange(edits,prev.we,prev.we,'',',','punctuation');
       }
     }
@@ -1024,7 +1037,7 @@ kbd {
       if(boundary<0||boundary===window.length-1)return literal;
       offset=prefix.length-window.length+boundary+1;
     }
-    const result=correct(prefix,settings,true,null,offset);
+    const result=correct(prefix,settings,true,null,offset,'local');
     if(result.text.length+suffix.length>50000)return literal;
     return {text:result.text+suffix,caret:result.text.length,changes:result.changes};
   }
@@ -1050,7 +1063,7 @@ kbd {
     const existing=suggestConfigured(prefix,c).slice(0,6);
     return {prefix,start:caret-prefix.length,caret,words:[...existing,...extraCompletions(prefix,c,existing)]};
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctContextualTail:(text,settings,atSentenceStart)=>correct(text,settings,true,null,null,atSentenceStart===true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false,null,null,'local'),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end},null,'local'),convertLayout,suggest,proseWord,technicalPrefix});
 });
 
 (function (root) {

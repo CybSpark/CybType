@@ -10,6 +10,13 @@ int main(){
  assert(correct_boundary(L"ПРивет ").text==L"Привет ");
  assert(correct_boundary(L"спосибо ").text==L"спасибо ");
  assert(correct_boundary(L"знаю что ").text==L"знаю, что ");
+ assert(correct_boundary(L"привет коллеги ").text==L"привет, коллеги ");
+ assert(cybtype::correct_initial_boundary(L"Привет коллеги ").text==L"Привет, коллеги ");
+ assert(cybtype::correct_noninitial_boundary(L"привет коллеги ").text==L"привет коллеги ");
+ assert(cybtype::correct_noninitial_boundary(L"знаю что ").text==L"знаю, что ");
+ assert(cybtype::correct_noninitial_boundary(L"спросил ult ").text==L"спросил, где ");
+ assert(cybtype::correct_noninitial_boundary(L"спросил ult ").layout_changed);
+
  assert(correct_boundary(L"он приехала ").text==L"он приехал ");
  assert(correct_boundary(L"зеленый ").text==L"зелёный ");
  assert(correct_boundary(L"в в ").text==L"в ");

@@ -1261,7 +1261,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    auto next=owned+ch;undo_before.clear();bool repaired=false,layout=false;
    if(ch==L' '){
      tick(Boundary);word_stage(WordStage::Boundary);const auto mode=cybtype::lite_mode()?cybtype::Mode::Lite:cybtype::Mode::Smart;
-     auto corrected=initial_sentence?cybtype::correct_initial_boundary(next,mode,dictionary):cybtype::correct_boundary(next,mode,dictionary);
+     auto corrected=initial_sentence?cybtype::correct_initial_boundary(next,mode,dictionary):cybtype::correct_noninitial_boundary(next,mode,dictionary);
      if(corrected.text!=next){repaired=true;layout=corrected.layout_changed;undo_before=next;next=std::move(corrected.text);}
      // At most two words stay in our own composition. No prior-document reads.
      auto first=next.find(L' ');sealed=first!=std::wstring::npos&&first!=next.size()-1;

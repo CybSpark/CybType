@@ -16,6 +16,10 @@ extern "C" std::int32_t cybtype_correct_initial_utf16(
     const std::uint16_t* input, std::uint32_t input_len,
     std::uint16_t* output, std::uint32_t output_capacity,
     std::uint32_t mode, std::uint32_t* flags,const void* personal);
+extern "C" std::int32_t cybtype_correct_noninitial_utf16(
+    const std::uint16_t* input, std::uint32_t input_len,
+    std::uint16_t* output, std::uint32_t output_capacity,
+    std::uint32_t mode, std::uint32_t* flags,const void* personal);
 extern "C" std::int32_t cybtype_technical_prefix_utf16(const std::uint16_t* input,std::uint32_t input_len);
 extern "C" std::int32_t cybtype_sentence_prose_utf16(const std::uint16_t* input,std::uint32_t input_len,const void* personal);
 extern "C" std::int32_t cybtype_suggest_utf16(
@@ -73,7 +77,7 @@ static Correction correct_impl(std::wstring_view owned,Mode mode,const Dictionar
  if(owned.size()>MaxOwned||mode==Mode::Off)return unchanged;
  Buffer input{},output{};if(!encode(owned,input))return unchanged;
  std::uint32_t flags=0;
- const auto repair=policy==2?cybtype_correct_initial_utf16:policy==1?cybtype_correct_word_utf16:cybtype_correct_personal_utf16;
+ const auto repair=policy==3?cybtype_correct_noninitial_utf16:policy==2?cybtype_correct_initial_utf16:policy==1?cybtype_correct_word_utf16:cybtype_correct_personal_utf16;
  const auto n=repair(input.data(),static_cast<std::uint32_t>(owned.size()),
                                   output.data(),static_cast<std::uint32_t>(output.size()),
                                   static_cast<std::uint32_t>(mode),&flags,dictionary?dictionary->handle():nullptr);
@@ -83,6 +87,7 @@ static Correction correct_impl(std::wstring_view owned,Mode mode,const Dictionar
 Correction correct_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,0);}
 Correction correct_word_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,1);}
 Correction correct_initial_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,2);}
+Correction correct_noninitial_boundary(std::wstring_view owned,Mode mode,const Dictionary* dictionary){return correct_impl(owned,mode,dictionary,3);}
 bool technical_prefix(std::wstring_view word){
  if(word.empty()||word.size()>40)return false;
  Buffer input{};if(!encode(word,input))return false;

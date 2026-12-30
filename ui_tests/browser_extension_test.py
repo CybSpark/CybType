@@ -430,6 +430,14 @@ def main():
                     off();prime();type_text("я спросила где ")
                     expect_value("#main","Я спросила, где ")
                     page.keyboard.press("F8");expect_value("#main","Я спросила где ")
+                    off();prime();type_text("привет коллеги ")
+                    expect_value("#main","Привет, коллеги ")
+                    page.keyboard.press("F8");expect_value("#main","Привет коллеги ")
+                    off();prime();type_text("это привет коллеги ")
+                    expect_value("#main","Это привет коллеги ")
+                    off();prime();type_text("hello world. привет коллеги ")
+                    expect_value("#main","Hello world. Привет, коллеги ")
+                    print("GREETING CONTEXT: actual bounded Chromium start and shifted mid-line, exact comma Undo.")
                     off();prime();type_text("потому что ");expect_value("#main","Потому что ")
                     off();prime();type_text("я уверен что он приехала ")
                     expect_value("#main","Я уверен, что он приехал ")
@@ -616,6 +624,22 @@ def main():
                         page.keyboard.press("F8")
                         page.wait_for_function("editor.getText()==='Bold Italic\\nЯ знаю что \\n'")
                         off()
+                        # A greeting/vocative comma requires the actual fresh
+                        # paragraph proof, not a shifted two-word model buffer.
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON");type_text("привет коллеги ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nПривет, коллеги \\n'")
+                        page.keyboard.press("F8")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nПривет коллеги \\n'")
+                        off()
+                        page.evaluate("editor.setContents([{insert:'Bold',attributes:{bold:true}},{insert:' Italic',attributes:{italic:true}},{insert:'\\n\\n'}]);editor.setSelection(editor.getLength()-1,0,'user')")
+                        action("ON");type_text("это привет коллеги ")
+                        page.wait_for_function("editor.getText()==='Bold Italic\\nЭто привет коллеги \\n'")
+                        assert page.evaluate("editor.getContents().ops.slice(0,2)")==[
+                            {"attributes":{"bold":True},"insert":"Bold"},
+                            {"attributes":{"italic":True},"insert":" Italic"}]
+                        off()
+                        print("QUILL GREETING CONTEXT: exact fresh and shifted mid-line model text, formatting and native F8.")
                         # A populated or styled paragraph must never be armed.
                         page.evaluate("editor.setSelection(2,0,'user')");action("!")
                         # Fresh second paragraph: split-word repair and exact double-Shift undo.

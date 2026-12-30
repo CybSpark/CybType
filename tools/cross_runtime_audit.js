@@ -63,3 +63,33 @@ for(const [group,counts] of stats)if(counts.differences)console.log(group,JSON.s
 for(const s of sample)console.log('SYNTHETIC_DIFFERENCE',JSON.stringify(s));
 if(literalFailure)throw Error('Shared literal guard regression; production review required.');
 if(mismatch)throw Error('Bounded cross-runtime lexical parity regression.');
+
+// Separate contextual production route audit, preserving the historic
+// bounded corpus digest above. Only the six ambiguous greetings differ.
+const contextual=[];
+const pairs=fs.readFileSync(path.join(root,'tests/punctuation-new.tsv'),'utf8').trimEnd().split('\n');
+for(const row of pairs){
+  const [a,b]=row.split('\t'),raw=a+' '+b+' ';
+  const greeting=['привет','здравствуйте'].includes(a);
+  for(const mode of ['smart','lite','off'])for(const initial of [true,false]){
+    const expected=mode==='smart'&&(!greeting||initial)?a+', '+b+' ':raw;
+    contextual.push({mode,initial,raw,expected});
+  }
+}
+const contextInput=contextual.map(c=>c.mode+(c.initial?'':'-noninitial')+'\t'+c.raw+'\n').join('');
+const contextProc=spawnSync(executable,[],{input:contextInput,encoding:'utf8',maxBuffer:4*1024*1024});
+if(contextProc.error||contextProc.status!==0)throw Error('Contextual Rust probe failed.');
+const contextLines=contextProc.stdout.trimEnd().split('\n');
+if(contextLines.length!==contextual.length)throw Error('Wrong contextual response count.');
+let greetingVetoes=0;
+for(let i=0;i<contextual.length;i++){
+  const c=contextual[i];
+  const rust=Buffer.from(contextLines[i],'hex').toString('utf8');
+  const web=engine.correctContextualTail(c.raw,{mode:c.mode,rules:{capitals:false}},c.initial).text;
+  if(rust!==c.expected||web!==c.expected)throw Error('Contextual proof mismatch '+JSON.stringify(c));
+  if(!c.initial&&c.mode==='smart'&&c.expected===c.raw)greetingVetoes++;
+}
+if(contextual.length!==1500||greetingVetoes!==6)throw Error('Unexpected contextual corpus coverage.');
+console.log('CONTEXTUAL_PUNCTUATION_CASES',contextual.length);
+console.log('CONTEXTUAL_PUNCTUATION_VETOES',greetingVetoes);
+console.log('CONTEXTUAL_PUNCTUATION_DIFFERENCES',0);

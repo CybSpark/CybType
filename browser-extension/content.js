@@ -411,10 +411,11 @@
     // Avoid capitalizing ambiguous code keywords on the first Space.
     const prose=!(s.el instanceof HTMLInputElement);
     const activeSettings=s.activeSettings;
-    const ordinary=engine.correctTail(p.next,activeSettings);
+    const greetingStart=s.initial&&prose;
+    const ordinary=engine.correctContextualTail(p.next,activeSettings,greetingStart);
     const candidate=ordinary.text.trim().split(' ')[0];
     const allowCaps=s.initial&&prose&&engine.proseWord(candidate,activeSettings);
-    const corrected=allowCaps?engine.correctTail(p.next,s.capitalsSettings):ordinary;
+    const corrected=allowCaps?engine.correctContextualTail(p.next,s.capitalsSettings,greetingStart):ordinary;
     if(corrected.text===p.next)return;
     const comma=prose&&commaFragment.test(corrected.text)&&
       corrected.changes.filter(x=>x.rule==='punctuation').length===1;

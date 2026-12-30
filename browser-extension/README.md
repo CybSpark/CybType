@@ -243,3 +243,11 @@ Off mode and technical/protected input, without loading the full Smart
 frequency index. Native Lite separately enables ten already validated
 layout and seventeen exact split rows to match the audited web decisions.
 No new extension permissions or global input access.
+
+
+### 0.2.16 greeting boundary proof
+
+The six exact greeting/vocative comma pairs require a proven fresh sentence
+or ordinary line start in the active, bounded field. A shifted two-word
+mid-line buffer cannot infer that proof. Other exact correction rules and
+permissions remain unchanged; no preceding document text is scanned.

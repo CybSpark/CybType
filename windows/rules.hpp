@@ -22,6 +22,7 @@ Correction correct_word_boundary(std::wstring_view owned, Mode mode=Mode::Smart,
 Correction correct_initial_boundary(std::wstring_view owned, Mode mode=Mode::Smart,const Dictionary* dictionary=nullptr);
 std::wstring suggest(std::wstring_view prefix,const Dictionary* dictionary=nullptr);
 bool plain_word(std::wstring_view word);
+Correction correct_noninitial_boundary(std::wstring_view owned,Mode mode=Mode::Smart,const Dictionary* dictionary=nullptr);
 bool technical_prefix(std::wstring_view word);
 bool sentence_prose_word(std::wstring_view word,const Dictionary* dictionary=nullptr);
 }

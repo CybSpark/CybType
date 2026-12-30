@@ -188,12 +188,15 @@ fn convert(s: &str, source: u8) -> Option<String> {
 // High-confidence two-word punctuation only. In particular "как",
 // "потому что", free-standing introductory words, and valid compounds are
 // not guessed from a single neighbour. The caller proves both words owned.
+fn greeting_comma(a:&str,b:&str)->bool {
+    matches!(a,"привет"|"здравствуйте")&&matches!(b,"коллеги"|"друзья"|"ребята")
+}
 fn additional_comma(a:&str,b:&str)->bool {
     (matches!(b,"где"|"когда"|"почему"|"зачем"|"кто")&&matches!(a,"знаю"|"узнал"|"узнала"|"забыл"|"забыла"|"помню"|"понял"|"поняла"|"понимаю"|"спросил"|"спросила"|"спросили"|"уточнил"|"уточнила"|"уточнили"|"уточни"|"уточните"|"выяснил"|"выяснила"|"выяснили"|"выясни"|"выясните"|"сказал"|"сказала"|"сказали"|"скажи"|"скажите"|"подскажи"|"подскажите"|"расскажи"|"расскажите"|"объяснил"|"объяснила"|"объясните"|"проверил"|"проверила"|"проверь"|"проверьте"))
         || (b=="что"&&matches!(a,"спросила"|"спросили"|"уточнил"|"уточнила"|"уточнили"|"уточни"|"уточните"|"выяснил"|"выяснила"|"выяснили"|"выясни"|"выясните"|"сказали"|"скажи"|"скажите"|"сообщите"|"расскажи"|"расскажите"|"объяснила"|"объясните"|"проверила"|"проверь"|"проверьте"))
         || (matches!(b,"если"|"когда")&&matches!(a,"позвоню"|"напишу"|"отвечу"|"сообщу"|"вернусь"|"проверю"|"спрошу"|"уточню"))
         || (a=="пожалуйста"&&matches!(b,"скажите"|"подскажите"|"уточните"|"проверьте"|"отправьте"|"передайте"|"пришлите"|"напишите"|"ответьте"|"помогите"|"посмотрите"|"объясните"))
-        || (matches!(a,"привет"|"здравствуйте")&&matches!(b,"коллеги"|"друзья"|"ребята"))
+        || greeting_comma(a,b)
         || (matches!(a,"да"|"нет")&&matches!(b,"спасибо"|"конечно"))
 }
 fn comma(a: &str,b: &str) -> bool {
@@ -261,6 +264,15 @@ pub fn technical_prefix(word:&str)->bool {
 /// Unknown words and non-prose tokens are left untouched. Lite mode does not
 /// apply contextual grammar or comma rules. The default has no personal data.
 pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correction {
+    correct_boundary_context(input,mode,personal,true)
+}
+/// The production composition caller has no positive sentence-start proof.
+/// Suppress only the ambiguous greeting/vocative comma, not lexical repairs
+/// or other exact punctuation. The historical bounded lexical API is unchanged.
+pub fn correct_noninitial_boundary(input:&str,mode:Mode,personal:&Personal)->Correction {
+    correct_boundary_context(input,mode,personal,false)
+}
+fn correct_boundary_context(input: &str, mode: Mode, personal: &Personal, greeting_allowed:bool) -> Correction {
     let unchanged = || Correction { text: input.to_owned(), layout_changed: false };
     if mode == Mode::Off || input.encode_utf16().count() > MAX_OWNED_UTF16 {
         return unchanged();
@@ -377,7 +389,7 @@ pub fn correct_boundary(input: &str, mode: Mode, personal: &Personal) -> Correct
         next = capitalize(&f);
     }
     let final_fold = fold_view(&next);
-    let sep = if mode == Mode::Smart && !personal.locked(&p) && !personal.locked(&final_fold) && comma(&p,&final_fold) { ", " } else { " " };
+    let sep = if mode == Mode::Smart && !personal.locked(&p) && !personal.locked(&final_fold) && comma(&p,&final_fold) && (greeting_allowed||!greeting_comma(&p,&final_fold)) { ", " } else { " " };
     let text = if a.is_empty() { format!("{next} ") } else { format!("{a}{sep}{next} ") };
     result(text,layout,input)
 }
@@ -507,7 +519,7 @@ unsafe fn correct_ffi(
         // SAFETY: caller provides readable aligned input per ABI contract.
         let source = unsafe { std::slice::from_raw_parts(input,input_len as usize) };
         let text = String::from_utf16(source).ok()?;
-        let corrected = match policy { 1=>correct_word_boundary(&text,mode,personal),2=>correct_initial_boundary(&text,mode,personal),_=>correct_boundary(&text,mode,personal) };
+        let corrected = match policy { 1=>correct_word_boundary(&text,mode,personal),2=>correct_initial_boundary(&text,mode,personal),3=>correct_noninitial_boundary(&text,mode,personal),_=>correct_boundary(&text,mode,personal) };
         let changed = corrected.text != text;
         let mut units = [0u16; MAX_OWNED_UTF16];
         let mut n = 0usize;
@@ -595,6 +607,20 @@ pub unsafe extern "C" fn cybtype_correct_initial_utf16(
     let empty=Personal::default();
     let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
     unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,2)}
+}
+/// Same bounded FFI contract as cybtype_correct_personal_utf16, but the
+/// caller lacks positive sentence-start proof for an ambiguous greeting.
+/// # Safety
+/// All non-null buffers must be aligned, disjoint, and valid for their declared
+/// extents; the optional personal handle must remain valid for this call.
+#[no_mangle]
+pub unsafe extern "C" fn cybtype_correct_noninitial_utf16(
+    input:*const u16,input_len:u32,output:*mut u16,output_capacity:u32,mode:u32,
+    flags:*mut u32,personal:*const Personal,
+)->i32 {
+    let empty=Personal::default();
+    let p=unsafe{personal.as_ref()}.unwrap_or(&empty);
+    unsafe{correct_ffi(input,input_len,output,output_capacity,mode,flags,p,3)}
 }
 /// A bounded classifier for an explicitly supplied technical prefix.
 /// # Safety
@@ -1107,6 +1133,30 @@ mod tests {
             for protected in [format!("{} ",raw.to_uppercase()),format!("{raw}99 "),format!("{raw}@example.invalid ")]{
                 assert_eq!(smart(&protected).text,protected);
             }
+        }
+    }
+    #[test]
+    fn production_noninitial_context_vetoes_only_ambiguous_greetings(){
+        let p=Personal::default();
+        let mut vetoes=0;
+        for line in include_str!("../../tests/punctuation-new.tsv").lines(){
+            let (left,right)=line.split_once('\t').unwrap();
+            let input=format!("{left} {right} ");
+            let expected=format!("{left}, {right} ");
+            let greeting=greeting_comma(left,right);
+            assert_eq!(correct_boundary(&input,Mode::Smart,&p).text,expected);
+            assert_eq!(correct_initial_boundary(&input,Mode::Smart,&p).text,expected);
+            assert_eq!(correct_noninitial_boundary(&input,Mode::Smart,&p).text.as_str(),if greeting{input.as_str()}else{expected.as_str()});
+            if greeting{vetoes+=1;}
+            for mode in [Mode::Lite,Mode::Off]{assert_eq!(correct_noninitial_boundary(&input,mode,&p).text,input);}
+        }
+        assert_eq!(vetoes,6);
+        let mixed=correct_noninitial_boundary("спросил ult ",Mode::Smart,&p);
+        assert_eq!(mixed.text,"спросил, где ");assert!(mixed.layout_changed);
+        let fixed=correct_noninitial_boundary("hello ghbdtn ",Mode::Smart,&p);
+        assert_eq!(fixed.text,"hello привет ");assert!(fixed.layout_changed);
+        for input in ["Привет коллеги ","здравствуйте друзья ","git привет ","привет@example.invalid коллеги "]{
+            assert_eq!(correct_noninitial_boundary(input,Mode::Smart,&p).text,input);
         }
     }
     #[test]

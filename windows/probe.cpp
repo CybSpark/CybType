@@ -240,10 +240,26 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
      }
    }
    if(available){
+     auto active_is=[&](LANGID code,const GUID& profile){LANGID current=0;TF_INPUTPROCESSORPROFILE a{};return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==code&&SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&a))&&a.clsid==CLSID_CybType&&a.guidProfile==profile;};
+     // The actual Russian profile receives both words under a proven empty
+     // ordinary RichEdit store, then under a synthetic nonempty prefix.
+     // No prior-document text is read by this rule.
+     if(FAILED(languages->ChangeCurrentLanguage(LangRu))||
+        FAILED(profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangRu,CLSID_CybType,ProfileRu,nullptr,TF_IPPMF_FORSESSION)))return report(58,"FAIL: Russian profile test activation.");
+     pump(400);if(!active_is(LangRu,ProfileRu))return report(58,"FAIL: Russian test profile not active.");
+     SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
+     if(!enter(w,"ghbdtn rjkktub ")||!equals(normal,L"Привет, коллеги ")||
+        !send_key(w,VK_F8)||!equals(normal,L"Привет коллеги "))return report(59,"FAIL: proven initial greeting comma or exact undo.");
+     SetWindowTextW(normal,L"Это ");SetFocus(normal);SendMessageW(normal,EM_SETSEL,4,4);pump(250);
+     if(!enter(w,"ghbdtn rjkktub ")||!equals(normal,L"Это привет коллеги "))return report(60,"FAIL: ambiguous noninitial greeting comma.");
+     if(FAILED(languages->ChangeCurrentLanguage(LangEn))||
+        FAILED(profiles->ActivateProfile(TF_PROFILETYPE_INPUTPROCESSOR,LangEn,CLSID_CybType,ProfileEn,nullptr,TF_IPPMF_FORSESSION)))return report(61,"FAIL: restore English after greeting test.");
+     pump(400);if(!active_is(LangEn,ProfileEn))return report(61,"FAIL: English test profile not restored.");
+     out<<"PASS: actual RichEdit greeting comma only at positively proven beginning, exact F8 and mid-line literal.\n";
      HANDLE layout=cybtype::create_layout_event(),instant=cybtype::create_instant_event();
      struct Guard{HANDLE a,b;~Guard(){for(auto h:{a,b})if(h){cybtype::set_enabled(h,false);CloseHandle(h);}}} guard{layout,instant};
      if(!layout||!instant||!cybtype::set_enabled(layout,true)||!cybtype::set_enabled(instant,true))return report(13,"FAIL: generic Space toggles unavailable.");
-     auto active_is=[&](LANGID code,const GUID& profile){LANGID current=0;TF_INPUTPROCESSORPROFILE a{};return SUCCEEDED(languages->GetCurrentLanguage(&current))&&current==code&&SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&a))&&a.clsid==CLSID_CybType&&a.guidProfile==profile;};
+
      SetWindowTextW(normal,L"");SetFocus(normal);pump(250);
      if(!enter(w,"hello ghbdtn ")||!equals(normal,L"Hello привет ")||!active_is(LangRu,ProfileRu))return report(14,"FAIL: generic Space after prefix did not switch EN to RU.");
      if(!send_shift(w)||!equals(normal,L"Hello привет ")||!active_is(LangRu,ProfileRu)||

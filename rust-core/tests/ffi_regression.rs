@@ -1,7 +1,7 @@
 // Deterministic contract stress: all raw pointers refer to allocated, aligned,
 // disjoint buffers. Never invoke the ABI with an invalid readable extent.
-use cybtype_core::{correct_boundary,correct_initial_boundary,correct_word_boundary,
-    cybtype_correct_personal_utf16,cybtype_correct_initial_utf16,cybtype_correct_word_utf16,
+use cybtype_core::{correct_boundary,correct_initial_boundary,correct_word_boundary,correct_noninitial_boundary,
+    cybtype_correct_personal_utf16,cybtype_correct_initial_utf16,cybtype_correct_word_utf16,cybtype_correct_noninitial_utf16,
     Mode,Personal,Correction,FLAG_CHANGED,FLAG_LAYOUT,MAX_OWNED_UTF16};
 
 type Abi=unsafe extern "C" fn(*const u16,u32,*mut u16,u32,u32,*mut u32,*const Personal)->i32;
@@ -15,8 +15,9 @@ fn allocated_buffer_contract_matches_safe_core_under_malformed_utf16_and_capacit
     assert!(p.add_word("customword"));
     assert!(p.add_exception("ghbdtn"));
     assert!(p.add_shortcut("дбр","Добрый день"));
-    let routes:[(Abi,Safe);3]=[(cybtype_correct_personal_utf16,correct_boundary),
-        (cybtype_correct_initial_utf16,correct_initial_boundary),(cybtype_correct_word_utf16,correct_word_boundary)];
+    let routes:[(Abi,Safe);4]=[(cybtype_correct_personal_utf16,correct_boundary),
+        (cybtype_correct_initial_utf16,correct_initial_boundary),(cybtype_correct_word_utf16,correct_word_boundary),
+        (cybtype_correct_noninitial_utf16,correct_noninitial_boundary)];
     let symbols=[0x0061,0x0062,0x0041,0x0039,0x0020,0x002e,0x0040,0x002f,0x005f,
         0x0430,0x044f,0x0451,0x0401,0x041f,0x0420,0x0301,0x202e,0x0000,0x007f,
         0xd800,0xdc00,0xd83d,0xde00,0xffff,0x4e00,0x00a0];
@@ -25,7 +26,7 @@ fn allocated_buffer_contract_matches_safe_core_under_malformed_utf16_and_capacit
     for i in 0..6000 {
         let mut input:Vec<u16>=if i%3==0 {
             let samples=["ghbdtn ","дбр ","превет ","accdess ","git ghbdtn ","здра вствуйте ",
-                "🙂 ","email@example.invalid ","", "a ","компьютер ","customword "];
+                "🙂 ","email@example.invalid ","", "a ","компьютер ","customword ","привет коллеги ","спросил ult "];
             samples[(next(&mut seed) as usize)%samples.len()].encode_utf16().collect()
         }else{
             let len=next(&mut seed) as usize%88;
@@ -64,5 +65,5 @@ fn allocated_buffer_contract_matches_safe_core_under_malformed_utf16_and_capacit
             exercised+=1;
         }
     }
-    assert_eq!(exercised,18_000);
+    assert_eq!(exercised,24_000);
 }
