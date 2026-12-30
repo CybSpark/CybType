@@ -156,3 +156,11 @@ tests, 3 token-model tests and the whole stock-layout fixture. English
 typo repair, actual backspace before correction, Russian typo/yo repair
 and bounded overflow pass-through were observed. Fast-path measured 46 ms
 in this run. No physical input was buffered.
+
+[Hosted Windows run 52699536335](https://github.com/CybSpark/CybType/actions/runs/52699536335)
+source `e81a0791039fd3aea982db541b5d85335299316c` passed eight gate
+and three token-model tests and the whole integrated fixture. Actual tagged
+F8 reversed one confirmed own edit; repeat F8 did not. Moved caret, changed
+range, focus ABA and pause all refused undo. The fixture again verified
+English/Russian typo repair, backspace, overflow and 46 ms preflight.
+This is isolated native fixture evidence, not a released system helper.
