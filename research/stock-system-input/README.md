@@ -363,3 +363,17 @@ ordinary-field consent, bounded selected line/token context, focus/race
 guards, and a real editor acceptance test. Native Win32 editing and
 TextChanged notifications are not a general atomic writing interface for
 Word, Electron or arbitrary HWND-less surfaces.
+
+
+### Chromium accessibility provider experiment (30 December 2026)
+
+[Hosted Windows run 52719989863](https://github.com/CybSpark/CybType/actions/runs/52719989863), source `b7ea6cb34ebc00cc6e2346d21457a0190d672400`, used an installed browser version 159.0.8154.59 with a disposable profile for each local synthetic field. No accounts, general keyboard observation, clipboard, or user content. The first plain input attempt could not establish foreground; a second with the documented `--force-renderer-accessibility` switch exposed its provider. The textarea, password and read-only input exposed providers with ordinary launch options. Contenteditable did not establish the required focused provider even with the switch.
+
+| Synthetic control | TextPattern | TextPattern2 | ValuePattern | TextChanged | Result |
+|--|--|--|--|--|--|
+| Single line (forced accessibility) | yes | unknown | yes | 1 | No proven caret; no write |
+| Textarea (normal) | yes | unknown | yes | 1 | No proven caret; no write |
+| Contenteditable (normal and forced) | unknown | unknown | unknown | not subscribed | Focused provider refused |
+| Password / readonly (normal) | yes | unknown | yes | not subscribed | Denied by fixture purpose before text/caret/event request |
+
+The input and textarea provider metadata was sampled in 31 and 16 ms, respectively; this is not correction latency. No value was read or written because the exact caret proof was not available. The only observed event source was the deliberately timed synthetic fixture mutation, not real typed input. The workflow completed its observations; it did **not** pass a browser correction acceptance test. [Microsoft's TextPattern overview](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/ui-automation-textpattern-overview) documents reading and navigation, not a generic atomic edit operation. [ValuePattern](https://learn.microsoft.com/en-us/dotnet/api/system.windows.automation.valuepattern) represents an entire value; existence alone does not establish a safe range edit. [Chromium accessibility documentation](https://www.chromium.org/developers/accessibility/windows-accessibility/) documents the forced-accessibility switch, which was used only as a diagnostic in this fixture. Do not treat unknown or a successful event subscription as write authority or claim support for Word, ChatGPT, arbitrary browsers or other apps. No production changes or updates to the user's PC resulted from this lab.
