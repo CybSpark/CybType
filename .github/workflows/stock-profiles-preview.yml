@@ -1,0 +1,50 @@
+name: Targeted legacy profiles preview
+on:
+  push:
+    branches: [preview/stock-hotkey]
+    paths:
+      - 'windows-hotkey/profiles.cpp'
+      - 'windows-hotkey/build-profiles.cmd'
+      - '.github/workflows/stock-profiles-preview.yml'
+permissions:
+  contents: read
+jobs:
+  profiles:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: windows-hotkey\build-profiles.cmd
+        shell: cmd
+      - name: Current-user-only legacy profile disable on disposable Windows
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          $exe=(Resolve-Path windows-hotkey/dist/profiles_tests.exe).Path
+          $p=Start-Process -FilePath $exe -ArgumentList '--synthetic-test' -NoNewWindow -PassThru -RedirectStandardOutput profile-tests.txt -RedirectStandardError profile-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Profile fixture timed out'}
+          Get-Content profile-tests.txt,profile-errors.txt
+          if($p.ExitCode -ne 0){throw "Profile fixture failed: $($p.ExitCode)"}
+          if(!(Select-String -Quiet -SimpleMatch 'PASS: disposable two-profile fixture disabled' profile-tests.txt)){throw 'Missing cleanup acceptance'}
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          Write-Host "Stock after: $($tips -join ',')"
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+          Get-FileHash windows-hotkey/dist/CybTypeProfiles.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-legacy-profile-cleanup-preview
+          path: windows-hotkey/dist/CybTypeProfiles.exe
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: profile-cleanup-acceptance
+          path: |
+            profile-tests.txt
+            profile-errors.txt
+          if-no-files-found: warn
