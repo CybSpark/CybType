@@ -230,3 +230,54 @@ The same two standard RU/EN profiles remained, with no installation or
 actual user input. This proves neither universal contextual detection nor
 a production-ready cross-application write path. The current lab must
 not be shipped or run on users' computers.
+
+
+### Separate process capability evidence and architecture boundary
+
+[Hosted Windows run 52706733853](https://github.com/CybSpark/CybType/actions/runs/52706733853)
+on source `b0d9eef477a632a0bbbb14560b04380028e30db9` passed the
+general tests, stock fixture and a new read-only UI Automation capability
+probe. The parent directly launches the same executable with a fixed
+child-mode argument and inherits only two confined IPC handles. The child
+owns the five empty synthetic controls. The parent checks exact child
+process lifetime, PID/TID, root and field HWND, native focus and
+non-defaulted provider metadata before requesting availability or caret
+metadata. It reads no document, values, names or typed content. No
+external write, keyboard hook, clipboard or input injection is present
+in this new probe.
+
+Observed capability metadata (one runner, 30 December 2026):
+
+| Own child fixture | TextPattern | TextPattern2 | ValuePattern | Active collapsed caret / selection | Elapsed |
+|--|--|--|--|--|--|
+| Native Edit, first | unknown | unknown | yes | unknown | 171 ms |
+| Native Edit, warm | unknown | unknown | yes | unknown | 157 ms |
+| Native RichEdit | yes | yes | yes | yes / single | 296 ms |
+
+The richer provider exceeded the existing 250 ms request budget; the
+measurement grants no authority. The plain Edit did not return explicit
+TextPattern availability; unknown must not be reinterpreted as support.
+Lost focus, wrong PID, protected, read-only and unknown-purpose controls
+were rejected before any UIA query. Same two stock RU/EN profiles remained.
+
+The platform [TextPattern documentation](https://learn.microsoft.com/en-us/windows/desktop/WinAuto/uiauto-about-text-and-textrange-patterns)
+describes read/navigation/selection, not a general atomic insertion or
+replace transaction. [GetCaretRange](https://learn.microsoft.com/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationtextpattern2-getcaretrange)
+depends on the TextPattern2 provider and active focus. A generic full-value
+overwrite cannot substitute for an exact range edit in arbitrary document
+providers. These observations rule out claiming general automatic
+cross-app correction on the basis of UIA capabilities alone, not all other
+platform-based approaches. Keep the existing protected TSF path intact.
+
+Next architectural question: can a separately categorized auxiliary TSF
+service coexist with the two standard input profiles without becoming a
+keyboard TIP, and receive a supported, scoped text-store edit transaction
+rather than physical keystrokes? Microsoft documents
+[custom categories](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfcategorymgr-registercategory),
+[profile types and categories](https://learn.microsoft.com/en-us/windows/win32/api/msctf/ns-msctf-tf_inputprocessorprofile)
+and [process-scoped activation](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-activateprofile).
+These APIs alone do not prove this configuration works; any test must
+prove exact coexistence, reversible registration on disposable CI only,
+and no key or text observation by the test service. No deployment until
+positive evidence. A manual explicit-selection correction mode could
+offer a bounded fallback, but is not the requested automatic feature.
