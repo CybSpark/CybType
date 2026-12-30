@@ -92,6 +92,19 @@ def main():
         page.locator("#pause").click()
         editor.fill("Здравствуйте")
         print("EXPLICIT SELECTION: exact bounded correction, surrounding text, selected range, Undo, technical/partial literal and paused refusal verified.")
+        # The own local editor keeps working after a long continuous line.
+        intro = "обычный текст " * 45
+        editor.fill(intro + "ghbdtn")
+        editor.press("Space")
+        expect(editor).to_have_value(intro + "привет ")
+        page.locator("#undo").click()
+        expect(editor).to_have_value(intro + "ghbdtn ")
+        protected = "git " + intro + "ghbdtn"
+        editor.fill(protected)
+        editor.press("Space")
+        expect(editor).to_have_value(protected + " ")
+        editor.fill("Здравствуйте")
+        print("LONG LOCAL LINE: bounded continuation, exact Undo, full-line command guard verified.")
         page.locator("[data-tab=journal]").click()
         expect(page.locator("#journal-list")).to_contain_text("Журнал пуст")
         page.locator("[data-tab=rules]").click()

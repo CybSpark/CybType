@@ -109,10 +109,8 @@ function reverseTransaction(current,caret,tx){
 }
 function applyAtCaret(text,caret,engine,settings){
  if(caret<0||caret>text.length||settings?.mode==="off"||/^[A-Za-zА-Яа-яЁё0-9_]/u.test(text.slice(caret)))return {text,caret,changes:[]};
- const prefix=text.slice(0,caret),suffix=text.slice(caret);
- const result=engine.correctTail(prefix,settings);
- if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
- return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
+ // The own editor may verify the entire local line, unlike a generic adapter.
+ return engine.correctEditorTail(text,caret,settings);
 }
 function journalPair(change){
  // Metadata only: no heuristic can identify every secret in ordinary letters.

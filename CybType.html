@@ -827,7 +827,12 @@ kbd {
     if (['который','которая','которые','которое'].includes(word)) return ['дом','человек','файл','документ','программа','город','люди','слово','окно'].includes(p);
     return false;
   }
-  function correct(input,settings,tail,selection=null) {
+  function isTechnicalLine(line) {
+    const first=line.trimStart().replace(/^\$\s+/u,'').split(/\s+/u,1)[0];
+    return technicalPrefix(first) || /^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
+          /[{}<>]|=>|===|::|`/.test(line);
+  }
+  function correct(input,settings,tail,selection=null,localTailOffset=null) {
     const original=String(input??''); const c=config(settings);
     if(c.mode==='off'||!original||(!tail&&original.length>50000)) return {text:original,changes:[]};
     if(selection&&(tail||!Number.isInteger(selection.start)||!Number.isInteger(selection.end)||
@@ -841,8 +846,11 @@ kbd {
       // Do not inspect a partial line: its omitted beginning may be source
       // code or other guarded context. Begin only at an observed line boundary.
       const next=original.slice(offset).indexOf('\n');
-      if(next<0) return {text:original,changes:[]};
-      offset+=next+1;
+      if(next<0) {
+        // Only the separate editor API can certify a complete local line.
+        if(localTailOffset===null)return {text:original,changes:[]};
+        offset=localTailOffset;
+      } else offset+=next+1;
     }
     const text=original.slice(offset);
     const tokens=parse(text);
@@ -852,11 +860,7 @@ kbd {
     const codeLine = new Set();
     let lineStart=0;
     for(const line of text.split('\n')) {
-      const first=line.trimStart().replace(/^\$\s+/u,'').split(/\s+/u,1)[0];
-      if (technicalPrefix(first) || /^\s*(?:(?:const|let|var|function|class|import|export|def|from|return)\b[^\n]*[=({;:]|(?:SELECT|INSERT|UPDATE|DELETE)\b.*\b(?:FROM|INTO|SET|WHERE)\b)/.test(line) ||
-          /[{}<>]|=>|===|::|`/.test(line)) {
-        codeLine.add(lineStart);
-      }
+      if(isTechnicalLine(line))codeLine.add(lineStart);
       lineStart+=line.length+1;
     }
     // Tokens are in source order. Assign each token's line once instead
@@ -981,13 +985,38 @@ kbd {
     }
     return {text:original.slice(0,offset)+out+text.slice(cursor),changes};
   }
+  // The explicitly opened, own local editor already has the complete text.
+  // Unlike the general bounded API, it can inspect the complete current
+  // line for technical markers and then parse only complete trailing tokens.
+  // The browser extension and trainer continue to use correctTail unchanged.
+  function correctEditorTail(input,caret,settings) {
+    const original=String(input??'');
+    const literal={text:original,caret,changes:[]};
+    if(settings?.mode==='off'||!Number.isInteger(caret)||caret<0||caret>original.length||original.length>50000||
+       /^[A-Za-zА-Яа-яЁё0-9_]/u.test(original.slice(caret)))return literal;
+    const prefix=original.slice(0,caret),suffix=original.slice(caret);
+    let offset=null;
+    if(prefix.length>240&&!prefix.slice(-240).includes('\n')){
+      const start=prefix.lastIndexOf('\n')+1;
+      const end=original.indexOf('\n',caret);
+      if(isTechnicalLine(original.slice(start,end<0?original.length:end)))return literal;
+      // Avoid interpreting any fragment of a word, URL, or other token as
+      // complete. No sentence-initial capitalization from an omitted prefix.
+      const window=prefix.slice(-240),boundary=window.search(/\s/u);
+      if(boundary<0||boundary===window.length-1)return literal;
+      offset=prefix.length-window.length+boundary+1;
+    }
+    const result=correct(prefix,settings,true,null,offset);
+    if(result.text.length+suffix.length>50000)return literal;
+    return {text:result.text+suffix,caret:result.text.length,changes:result.changes};
+  }
   function suggest(prefix,settings) {
     const c=config(settings); prefix=String(prefix??'');
     if(c.mode==='off'||prefix.length<2||prefix.length>50||!wordRE.test(prefix)||!alphabet(prefix)||locked(prefix,c))return [];
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });
 
 (function (root) {
@@ -1600,10 +1629,8 @@ function reverseTransaction(current,caret,tx){
 }
 function applyAtCaret(text,caret,engine,settings){
  if(caret<0||caret>text.length||settings?.mode==="off"||/^[A-Za-zА-Яа-яЁё0-9_]/u.test(text.slice(caret)))return {text,caret,changes:[]};
- const prefix=text.slice(0,caret),suffix=text.slice(caret);
- const result=engine.correctTail(prefix,settings);
- if(!result||typeof result.text!=="string"||result.text.length+suffix.length>50000)return {text,caret,changes:[]};
- return {text:result.text+suffix,caret:result.text.length,changes:result.changes||[]}
+ // The own editor may verify the entire local line, unlike a generic adapter.
+ return engine.correctEditorTail(text,caret,settings);
 }
 function journalPair(change){
  // Metadata only: no heuristic can identify every secret in ordinary letters.

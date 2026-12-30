@@ -101,3 +101,66 @@ test("native TXT transfer matches Rust fixture, preserves punctuation and reject
  assert.equal(merged.settings.shortcuts.link,"Пара слов, текст");
  assert.deepEqual(app.mergeNativeDictionary(app.sanitizeSettings({shortcuts:{дбр:"Другое"}}),fixture),{error:"conflict"});
 });
+
+test("own editor corrects long ordinary lines without changing the general bounded API",()=>{
+ const settings=app.sanitizeSettings({});
+ const intro="обычный текст ".repeat(45);
+ const cases=[
+  ["ghbdtn ","привет "],["recieve ","receive "],["здра вствуйте ","здравствуйте "],
+  ["я знаю где ","я знаю, где "],["это конец. hello ","это конец. Hello "],
+ ];
+ for(const [raw,want] of cases){
+  const prefix=intro+raw;
+  const input=prefix+" остаток";
+  const result=app.applyAtCaret(input,prefix.length,engine,settings);
+  assert.equal(result.text,intro+want+" остаток");
+  assert.equal(result.caret,intro.length+want.length);
+  assert.equal(engine.correctTail(prefix,settings).text,prefix);
+  const tx=app.makeTransaction(input,result.text,result.caret);
+  assert.equal(app.reverseTransaction(result.text,result.caret,tx).text,input);
+ }
+ const separated="git "+intro+"\n"+intro+"ghbdtn ";
+ assert.equal(app.applyAtCaret(separated,separated.length,engine,settings).text,separated.slice(0,-7)+"привет ");
+});
+test("long local line reads complete technical context but only rewrites bounded complete tokens",()=>{
+ const settings=app.sanitizeSettings({});
+ const intro="plain words ".repeat(45);
+ for(const prefix of ["git "+intro,"$ ssh "+intro,"const value = "+intro,"SELECT "+intro+" FROM x ","text { "+intro]){
+  const raw=prefix+"ghbdtn ";
+  assert.equal(app.applyAtCaret(raw,raw.length,engine,settings).text,raw);
+ }
+ const codeSuffix=intro+"ghbdtn  { }";
+ assert.equal(app.applyAtCaret(codeSuffix,intro.length+7,engine,settings).text,codeSuffix);
+ for(const raw of ["https://example.invalid/"+ "x".repeat(300)+"ghbdtn ","a".repeat(300)+"ghbdtn ",intro+"test@example.invalid ",intro+"abc123 ",intro+"GHBDTN ",intro+"ghbdtn world"]){
+  const caret=raw.endsWith(" world")?raw.length-5:raw.length;
+  assert.equal(app.applyAtCaret(raw,caret,engine,settings).text,raw);
+ }
+ const raw=intro+"ghbdtn ";
+ assert.equal(app.applyAtCaret(raw,raw.length,engine,{...settings,mode:"off"}).text,raw);
+ assert.equal(app.applyAtCaret(raw,raw.length,engine,{...settings,exceptions:["ghbdtn"]}).text,raw);
+ const big="a".repeat(50001)+" ghbdtn ";
+ assert.equal(app.applyAtCaret(big,big.length,engine,settings).text,big);
+ assert.equal(engine.correctEditorTail(raw,1.5,settings).text,raw);
+});
+test("long local tail stays within its verified window on mixed synthetic text",()=>{
+ let s=0x5badc0de;
+ const next=()=>{s=(Math.imul(s,1664525)+1013904223)>>>0;return s;};
+ const terms=["hello","ghbdtn","здра вствуйте","я знаю где","world.","🙂","foo@example.invalid","превет","abc123","git","recieve","ПРивет"];
+ let cases=0;
+ for(let i=0;i<500;i++){
+  let body="hello ";
+  for(let j=0;j<90;j++)body+=terms[next()%terms.length]+" ";
+  const tail=terms[next()%terms.length]+" ",suffix=" остаток\nother ghbdtn";
+  const prefix=body+tail,raw=prefix+suffix,caret=prefix.length;
+  for(const mode of ["smart","lite","off"]){
+   const out=engine.correctEditorTail(raw,caret,{mode});
+   assert.equal(out.text.slice(out.caret),suffix);
+   assert.equal(out.text.slice(0,caret-240),raw.slice(0,caret-240));
+   if(mode==="off")assert.equal(out.text,raw);
+   const protectedRaw="git "+raw,protectedCaret=caret+4;
+   assert.equal(engine.correctEditorTail(protectedRaw,protectedCaret,{mode}).text,protectedRaw);
+   cases++;
+  }
+ }
+ assert.equal(cases,1500);
+});
