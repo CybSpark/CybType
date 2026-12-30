@@ -56,3 +56,26 @@ purpose is separately required: a false password flag alone is insufficient.
 This is a research-only proof, not a way to infer the purpose of arbitrary
 application fields or a production input backend. A real adapter still needs
 its own independent positive purpose and atomic edit proof.
+
+### Verified result (30 December 2026)
+
+[Exact hosted Windows run 52694879862](https://github.com/CybSpark/CybType/actions/runs/52694879862),
+source `ba5c7b09154e697cc0a3d76182a4935a7809c02e`, passed the stock transport,
+six Rust tests and read-only metadata fixture. The ordinary empty Edit
+(cold 187 ms, warm 172 ms, fresh 172 ms) and RichEdit (204 ms) showed the
+required native identity, focus and explicit metadata. The empty protected
+control (109 ms), readonly control (140 ms), ordinary-looking control of
+unknown purpose (172 ms) and non-text control (109 ms) were refused; stale,
+returned-focus and nonowned controls were also refused.
+
+Earlier runs using desktop-wide focused-element queries took 531–625 ms
+and correctly failed the 250 ms request limit. The final route deliberately
+only supports a native HWND that itself owns keyboard focus: exact native
+focus and cached UIA PID/HWND/HasKeyboardFocus, without global focused-element
+queries, and repeated native identity checks. This is not a generic proof
+for HWND-less accessibility nodes. No contents or keys were read in the
+metadata fixture. The UIA query remains asynchronous and must never block
+the keyboard. The fixture's ordinary-purpose signal is explicitly supplied
+by the test, not inferred from absence of a password flag. The Rust policy
+and metadata fixture are still separate; no production correction path is
+yet connected to the UIA proof.
