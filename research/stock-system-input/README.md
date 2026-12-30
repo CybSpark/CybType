@@ -164,3 +164,21 @@ F8 reversed one confirmed own edit; repeat F8 did not. Moved caret, changed
 range, focus ABA and pause all refused undo. The fixture again verified
 English/Russian typo repair, backspace, overflow and 46 ms preflight.
 This is isolated native fixture evidence, not a released system helper.
+
+### Optional stock-layout transition candidate
+
+In a separate opt-in test phase the Rust core must positively report an
+inter-alphabet correction, and the replacement's exact text and caret must
+be independently confirmed. A queued intent remains bound to the exact
+owned HWND/PID/foreground, old stock HKL, original correction, generation,
+and a short deadline. Continuing input, pause or context change revokes it.
+Only a target that is both enumerated as a built-in keyboard profile and
+already loaded may be activated; no registration, enabling, loading or
+reordering. The initial candidate uses the official current-thread
+`ActivateKeyboardLayout(target, 0)` API, verifies native HKL and active
+TSF keyboard-profile type, and refuses on disagreement. F8 consumes its
+own confirmed edit and restores the previous stock locale only after the
+actual reverse edit. Same-alphabet spelling changes do not switch. The
+workflow verifies exactly two unchanged stock profile identifiers after the
+fixture. This is a disposable CI/owned-window experiment, not a released
+or cross-application production transition.

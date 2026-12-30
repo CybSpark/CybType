@@ -19,6 +19,10 @@ constexpr UINT_PTR BeginTimer=1, PollTimer=2;
 HWND root=nullptr,edit=nullptr,rich=nullptr,unknown=nullptr,masked=nullptr,readonly_field=nullptr;
 HHOOK hook=nullptr;
 HKL layout=nullptr;
+ITfInputProcessorProfileMgr* stock_profiles=nullptr;
+bool auto_stock=false, hold_switch=false;
+unsigned stock_switches=0, switch_refused=0, switch_cancelled=0;
+LANGID undo_target=0;
 void* gate=nullptr;
 void* token=nullptr;
 std::unique_ptr<cyb_lab_uia::Sampler> sampler;
@@ -28,7 +32,9 @@ std::uint64_t pending_version=0,preflight_serial=0,preflight_issued=0,boundary_m
 unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_repairs=0,preflight_requests=0,undos=0;
 HWND armed=nullptr;
 std::wstring expected,undo_replacement;
-struct OwnEdit {HWND field;HKL keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;};
+struct OwnEdit {HWND field;HKL keyboard,original_keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;LANGID target;};
+struct SwitchIntent {OwnEdit edit;std::uint64_t epoch;ULONGLONG deadline;};
+std::optional<SwitchIntent> switch_intent;
 std::optional<OwnEdit> verifying,last_edit;
 bool enabled=false,waiting=false,settled=false,hold_result=false,undo_mode=false;
 DWORD fixture_delay=0;
@@ -38,11 +44,12 @@ bool owns(HWND field){
    GetWindowThreadProcessId(field,&p)==GetCurrentThreadId()&&p==GetCurrentProcessId()&&
    GetAncestor(field,GA_ROOT)==root&&IsWindowEnabled(field)&&IsWindowVisible(field);
 }
-bool normal(HWND field){
+bool native_ordinary(HWND field){
  if(!owns(field)||(field!=edit&&field!=rich&&field!=unknown))return false;
  const auto style=GetWindowLongPtrW(field,GWL_STYLE);
- return !(style&(ES_PASSWORD|ES_READONLY))&&GetKeyboardLayout(0)==layout;
+ return !(style&(ES_PASSWORD|ES_READONLY));
 }
+bool normal(HWND field){return native_ordinary(field)&&GetKeyboardLayout(0)==layout;}
 WireFocus identity(HWND f){
  return {reinterpret_cast<UINT_PTR>(GetThreadDesktop(GetCurrentThreadId())),GetCurrentProcessId(),
    GetCurrentThreadId(),reinterpret_cast<UINT_PTR>(root),reinterpret_cast<UINT_PTR>(f),
@@ -52,7 +59,8 @@ void disarm(){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
- armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;verifying.reset();last_edit.reset();
+ if(switch_intent){++switch_cancelled;switch_intent.reset();}
+ armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();
  waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
@@ -97,12 +105,14 @@ void apply_ready(bool fast){
  }
  std::array<std::uint16_t,20> input{},output{};
  const bool undo_action=undo_mode;
+ LANGID target_lang=0;
  if(undo_action){
+   target_lang=undo_target;
    if(undo_replacement.size()!=n){++rejected;disarm();return;}
    for(std::uint32_t i=0;i<n;++i)output[i]=static_cast<std::uint16_t>(undo_replacement[i]);
  }else{
    for(std::uint32_t i=0;i<n;++i)input[i]=static_cast<std::uint16_t>(before[i]);
-   if(lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()))!=n){
+   if(lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()),&target_lang)!=n){
      ++rejected;disarm();return;
    }
  }
@@ -128,7 +138,7 @@ void apply_ready(bool fast){
  if(!normal(field)||!exact(field,before))return;
  // A candidate is NOT an undo record until the actual tagged replacement
  // has arrived and exact content/caret have been independently confirmed.
- verifying=OwnEdit{field,layout,before,after,GetTickCount64()+250,undo_action};
+ verifying=OwnEdit{field,layout,layout,before,after,GetTickCount64()+250,undo_action,auto_stock?target_lang:static_cast<LANGID>(0)};
  if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size()){
    if(!undo_action){++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}}
  }else verifying.reset();
@@ -167,7 +177,60 @@ void finish(const cyb_lab_uia::Sample& proof){
  }
  apply_ready(false);
 }
+bool stock_language(ITfInputProcessorProfileMgr* profiles,LANGID lang);
+HKL loaded_stock(ITfInputProcessorProfileMgr* profiles,LANGID lang);
+bool valid_intent(const SwitchIntent& intent){
+ const auto& v=intent.edit;
+ return enabled&&auto_stock&&generation==intent.epoch&&
+   GetTickCount64()<=intent.deadline&&
+   normal(v.field)&&layout==v.keyboard&&exact(v.field,v.after)&&
+   caret_at_end(v.field,v.after.size());
+}
+void refuse_switch(){
+ ++switch_refused;switch_intent.reset();last_edit.reset();
+}
+// An optional fixture-only transition at the next UI timer tick. It never
+// runs in the keyboard hook, never loads/registers a layout, and switches
+// ONLY the calling fixture thread to an already loaded stock keyboard.
+// The actual TSF active keyboard profile and native HKL must agree.
+void advance_switch(){
+ if(!switch_intent||hold_switch)return;
+ const auto intent=*switch_intent;
+ if(!valid_intent(intent)||!stock_profiles){refuse_switch();return;}
+ const auto lang=intent.edit.target;
+ const auto current=static_cast<LANGID>(LOWORD(reinterpret_cast<UINT_PTR>(layout)));
+ if((lang!=0x0409&&lang!=0x0419)||lang==current||!stock_language(stock_profiles,current)){
+   refuse_switch();return;
+ }
+ const HKL target=loaded_stock(stock_profiles,lang);
+ if(!target||target==layout||!valid_intent(intent)){refuse_switch();return;}
+ // No KLF_REORDER, no process/session-wide flags. This changes only the
+ // current UI thread's existing locale. Do not retry or use a custom TIP.
+ const auto old=layout;
+ const auto activated=ActivateKeyboardLayout(target,0);
+ const auto actual=GetKeyboardLayout(0);
+ if(!activated||activated!=old||actual!=target||
+    !stock_language(stock_profiles,lang)||generation!=intent.epoch||
+    !enabled||!auto_stock||!native_ordinary(intent.edit.field)){
+   // If the OS did change its locale, synchronize the fixture snapshot but
+   // invalidate the transaction; no further corrective switch is attempted.
+   layout=actual;refuse_switch();return;
+ }
+ layout=target;
+ if(!exact(intent.edit.field,intent.edit.after)||
+    !caret_at_end(intent.edit.field,intent.edit.after.size())){
+   refuse_switch();return;
+ }
+ if(!intent.edit.undo_action){
+   if(!last_edit||last_edit->field!=intent.edit.field||last_edit->keyboard!=old){
+     refuse_switch();return;
+   }
+   last_edit->keyboard=target; // original_keyboard remains the prior locale
+ }
+ switch_intent.reset();++stock_switches;
+}
 void verify_own_edit(){
+ if(switch_intent)return;
  if(last_edit&&(!normal(last_edit->field)||last_edit->keyboard!=layout))last_edit.reset();
  if(!verifying)return;
  const auto& v=*verifying;
@@ -176,6 +239,9 @@ void verify_own_edit(){
  }
  if(exact(v.field,v.after)&&caret_at_end(v.field,v.after.size())){
    if(v.undo_action)++undos;else last_edit=v;
+   if(auto_stock&&v.target&&v.target!=LOWORD(reinterpret_cast<UINT_PTR>(layout))){
+     switch_intent=SwitchIntent{v,generation,GetTickCount64()+150};
+   }
    verifying.reset();
  }
 }
@@ -188,6 +254,7 @@ bool request_undo(){
  const auto own=*last_edit;
  disarm();
  armed=own.field;expected=own.after;undo_replacement=own.before;
+ if(auto_stock&&own.original_keyboard!=layout)undo_target=LOWORD(reinterpret_cast<UINT_PTR>(own.original_keyboard));
  undo_mode=true;waiting=true;settled=false;boundary_ms=GetTickCount64();
  if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0)){disarm();return false;}
  return true;
@@ -199,9 +266,17 @@ void poll(){
    if(hold_result&&waiting&&proof->ticket.epoch==generation&&proof->ticket.field==armed)held=*proof;
    else finish(*proof);
  }
- verify_own_edit();
+ if(switch_intent)advance_switch();else verify_own_edit();
 }
 LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
+ if(code==HC_ACTION&&switch_intent){
+   // Only the correction's own tagged replacement tail may pass without
+   // revoking the pending switch. No physical key code is inspected.
+   if(!native_ordinary(switch_intent->edit.field)){disarm();return CallNextHookEx(hook,code,event,data);}
+   const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
+   if(!key||!(key->flags&LLKHF_INJECTED)||key->dwExtraInfo!=ReplacementTag)disarm();
+   return CallNextHookEx(hook,code,event,data);
+ }
  if(code==HC_ACTION&&armed){
    if(!normal(armed)){disarm();return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
@@ -255,12 +330,14 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  if(m==Boundary){pending_version=static_cast<std::uint64_t>(p);SetTimer(w,BeginTimer,40,nullptr);return 0;}
  if(m==WM_TIMER&&p==BeginTimer){KillTimer(w,BeginTimer);begin(pending_version);return 0;}
  if(m==WM_TIMER&&p==PollTimer){poll();return 0;}
- if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit))disarm();
+ if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit||switch_intent))disarm();
  if(m==WM_COMMAND&&armed&&reinterpret_cast<HWND>(l)==armed&&
     (HIWORD(p)==EN_KILLFOCUS||(HIWORD(p)==EN_CHANGE&&pending_serial)))disarm();
  if(m==WM_COMMAND&&HIWORD(p)==EN_KILLFOCUS&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
-    (verifying&&reinterpret_cast<HWND>(l)==verifying->field)))disarm();
- if(m==WM_COMMAND&&HIWORD(p)==EN_CHANGE&&last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)disarm();
+    (verifying&&reinterpret_cast<HWND>(l)==verifying->field)||
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm();
+ if(m==WM_COMMAND&&HIWORD(p)==EN_CHANGE&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm();
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
  return DefWindowProcW(w,m,p,l);
 }
@@ -278,8 +355,8 @@ bool type_fixture(HWND field,std::string_view keys="ghbdtn ",DWORD settle=350,UL
 }
 bool drain(){
  const auto end=GetTickCount64()+2000;
- while((waiting||verifying||!sampler->idle())&&GetTickCount64()<end){pump(10);poll();}
- return !waiting&&!verifying&&sampler->idle();
+ while((waiting||verifying||switch_intent||!sampler->idle())&&GetTickCount64()<end){pump(10);poll();}
+ return !waiting&&!verifying&&!switch_intent&&sampler->idle();
 }
 bool select(HWND field){disarm();if(!drain())return false;SetWindowTextW(field,L"");SetFocus(field);pump(100);return owns(field);}
 bool in_flight(){
@@ -293,6 +370,24 @@ bool stock_language(ITfInputProcessorProfileMgr* profiles,LANGID lang){
  return hkl&&LOWORD(hkl)==lang&&HIWORD(hkl)==lang&&
    SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&row))&&
    row.dwProfileType==TF_PROFILETYPE_KEYBOARDLAYOUT&&row.clsid==CLSID_NULL;
+}
+// An existing stock profile must be both enumerated and already loaded.
+// This function performs no registration, enabling, loading or reordering.
+HKL loaded_stock(ITfInputProcessorProfileMgr* profiles,LANGID lang){
+ if(!profiles||(lang!=0x0409&&lang!=0x0419))return nullptr;
+ std::array<HKL,64> loaded{};
+ const int count=GetKeyboardLayoutList(static_cast<int>(loaded.size()),loaded.data());
+ if(count<=0||count>=static_cast<int>(loaded.size()))return nullptr;
+ ComPtr<IEnumTfInputProcessorProfiles> list;
+ if(FAILED(profiles->EnumProfiles(lang,list.GetAddressOf()))||!list)return nullptr;
+ TF_INPUTPROCESSORPROFILE row{};ULONG n=0;
+ for(int i=0;i<256&&list->Next(1,&row,&n)==S_OK&&n==1;++i){
+   const auto raw=reinterpret_cast<ULONG_PTR>(row.hkl);
+   if(row.dwProfileType!=TF_PROFILETYPE_KEYBOARDLAYOUT||row.clsid!=CLSID_NULL||
+      row.langid!=lang||LOWORD(raw)!=lang||HIWORD(raw)!=lang)continue;
+   for(int j=0;j<count;++j)if(loaded[j]==row.hkl)return row.hkl;
+ }
+ return nullptr;
 }
 bool select_stock(ITfInputProcessorProfileMgr* profiles,LANGID lang){
  ComPtr<IEnumTfInputProcessorProfiles> list;
@@ -317,6 +412,7 @@ int wmain(){
  if(!richedit)return 3;
  ComPtr<ITfInputProcessorProfileMgr> profiles;
  if(FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(profiles.GetAddressOf()))))return 4;
+ stock_profiles=profiles.Get();
  WNDCLASSW c{};c.hInstance=GetModuleHandleW(nullptr);c.lpfnWndProc=wnd;c.lpszClassName=L"CybTypeOwnedIntegratedLab";
  if(!RegisterClassW(&c))return 5;
  root=CreateWindowW(c.lpszClassName,L"CybType integrated synthetic fixture",WS_OVERLAPPEDWINDOW|WS_VISIBLE,100,100,710,520,nullptr,nullptr,c.hInstance,nullptr);
@@ -500,10 +596,76 @@ int wmain(){
    if(!rc)std::cout<<"PASS: undo refused after moved caret, changed range, focus ABA and pause.\n";
  }
 
+
+ // Separate opt-in lab mode: use only the two pre-existing stock profiles.
+ // No production activation, no additional input profile.
+ if(!rc){
+   auto_stock=true;const auto old=stock_switches, old_undo=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ")||!drain()||
+      !exact(edit,L"привет ")||!stock_language(profiles.Get(),0x0419)||
+      stock_switches!=old+1||!last_edit)rc=53;
+   if(!rc&&(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"ghbdtn ")||
+      !stock_language(profiles.Get(),0x0409)||stock_switches!=old+2||undos!=old_undo+1))rc=54;
+   if(!rc)std::cout<<"PASS: confirmed English-to-Russian correction switched stock keyboard; F8 restored English and original token.\n";
+ }
+ if(!rc){
+   if(!select_stock(profiles.Get(),0x0419))rc=55;
+   const auto old=stock_switches, old_undo=undos;
+   if(!rc&&(!select(rich)||!arm(rich)||!type_fixture(rich,"hello ")||!drain()||
+      !exact(rich,L"hello ")||!stock_language(profiles.Get(),0x0409)||
+      stock_switches!=old+1||!last_edit))rc=56;
+   if(!rc&&(!key(rich,VK_F8,FixtureTag)||!drain()||!exact(rich,L"руддщ ")||
+      !stock_language(profiles.Get(),0x0419)||stock_switches!=old+2||undos!=old_undo+1))rc=57;
+   if(!rc)std::cout<<"PASS: confirmed Russian-to-English correction switched stock keyboard; F8 restored Russian and original token.\n";
+ }
+ if(!rc){
+   const auto old=stock_switches;
+   if(!select(rich)||!arm(rich)||!type_fixture(rich,"ghtdtn ")||!drain()||
+      !exact(rich,L"привет ")||!stock_language(profiles.Get(),0x0419)||stock_switches!=old)rc=58;
+   if(!rc&&(!select_stock(profiles.Get(),0x0409)||!select(edit)||!arm(edit)||
+      !type_fixture(edit,"recieve ")||!drain()||!exact(edit,L"receive ")||
+      !stock_language(profiles.Get(),0x0409)||stock_switches!=old))rc=59;
+   if(!rc)std::cout<<"PASS: same-alphabet English and Russian typo repairs did not switch stock layouts.\n";
+ }
+ if(!rc){
+   // Deterministic queued transition: continue synthetic input after the
+   // confirmed correction but before activation. It must revoke intent.
+   const auto old=stock_switches, old_cancel=switch_cancelled;
+   hold_switch=true;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0))rc=60;
+   const auto stop=GetTickCount64()+1000;
+   while(!rc&&!switch_intent&&GetTickCount64()<stop)pump(5);
+   if(!rc&&(!switch_intent||!exact(edit,L"привет ")||!stock_language(profiles.Get(),0x0409)))rc=61;
+   if(!rc&&!key(edit,'X',FixtureTag))rc=62;
+   hold_switch=false;
+   if(!rc&&(!drain()||!exact(edit,L"привет x")||!stock_language(profiles.Get(),0x0409)||
+       switch_intent||stock_switches!=old||switch_cancelled<=old_cancel))rc=63;
+   if(!rc)std::cout<<"PASS: continued tagged input cancelled the queued stock layout transition.\n";
+ }
+ if(!rc){
+   const auto old=stock_switches, old_cancel=switch_cancelled;
+   hold_switch=true;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0))rc=64;
+   const auto stop=GetTickCount64()+1000;
+   while(!rc&&!switch_intent&&GetTickCount64()<stop)pump(5);
+   if(!rc&&!switch_intent)rc=65;
+   if(!rc){set_enabled(false);set_enabled(true);}
+   hold_switch=false;
+   if(!rc&&(!drain()||!exact(edit,L"привет ")||!stock_language(profiles.Get(),0x0409)||
+       switch_intent||stock_switches!=old||switch_cancelled<=old_cancel))rc=66;
+   if(!rc)std::cout<<"PASS: pause cancelled the queued stock layout transition.\n";
+ }
+ if(!rc){
+   const auto old=stock_switches;
+   if(!select(unknown)||!arm(unknown)||!type_fixture(unknown)||!drain()||
+      !exact(unknown,L"ghbdtn ")||!stock_language(profiles.Get(),0x0409)||stock_switches!=old)rc=67;
+ }
+ if(!rc&&(!stock_language(profiles.Get(),0x0409)||stock_switches!=4||switch_refused!=0))rc=68;
+ auto_stock=false;hold_switch=false;
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
- sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();
- if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" invalidated="<<invalidated_results<<"\n";return rc;}
- std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos, backspace and exact one-shot undo verified; no physical input buffered.\n";
+ sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);stock_profiles=nullptr;profiles.Reset();FreeLibrary(richedit);CoUninitialize();
+ if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" switches="<<stock_switches<<" switch_refused="<<switch_refused<<" switch_cancelled="<<switch_cancelled<<" invalidated="<<invalidated_results<<"\n";return rc;}
+ std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos, backspace, one-shot undo and opt-in stock keyboard transitions verified; no physical input buffered.\n";
  return 0;
 }

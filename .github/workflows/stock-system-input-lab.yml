@@ -70,6 +70,9 @@ jobs:
           Get-Content integrated-lab.txt,integrated-lab-errors.txt
           if($p.ExitCode -ne 0){throw "Integrated research fixture failed with code $($p.ExitCode)"}
           if(!(Select-String -Quiet -SimpleMatch 'PASS: actual integrated tagged stock RU/EN' integrated-lab.txt)){throw 'Missing integrated acceptance marker'}
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles changed unexpectedly'}
+          Write-Host 'PASS: exactly the same two stock RU/EN keyboard profiles after all lab transitions.'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:

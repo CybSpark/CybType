@@ -24,7 +24,7 @@ extern "C" {
  std::uint8_t lab_gate_publish(void*,std::uint64_t,std::uint16_t,std::uint64_t);
  std::uint8_t lab_gate_plan(void*,WireFocus,std::uint32_t,std::uint32_t,std::uint64_t);
  std::uint8_t lab_gate_commit(void*,WireFocus,std::uint32_t,std::uint32_t,std::uint64_t,std::uint8_t);
- std::uint32_t lab_correct_fixture(const std::uint16_t*,std::uint32_t,std::uint16_t*,std::uint32_t);
+ std::uint32_t lab_correct_fixture(const std::uint16_t*,std::uint32_t,std::uint16_t*,std::uint32_t,std::uint16_t*);
 }
 // Four explicit positive facts and three explicit negative facts. Unknown
 // is encoded as zero. Only the exact owned metadata fixture can supply all.
