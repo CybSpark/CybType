@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<html lang="ru"><head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-SSVcMEFMU4Vb2tlRa/g27dcuWvxjbppJ8Q6ZpDGQU3A='; style-src 'sha256-MVUvf7FJeZpDfJvh0eTVrJUxxDJ4+dqw6A3eYC1kRlc='; object-src 'none'; connect-src 'none'; form-action 'none'; base-uri 'none'">
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>CybType — умный помощник ввода</title>
 <style>/* The compact, local-first CybType workspace. See ../DESIGN.md. */
@@ -629,7 +629,7 @@ kbd {
   <button type="button" class="nav" data-tab="trainer"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 9h.01M10 9h.01M14 9h.01M17 9h.01M7 12h.01M10 12h.01M14 12h.01M17 12h.01M8 16h8"/></svg><span>Слепая печать</span></button>
  </nav>
  <div class="local-status"><i></i><div><b>Локально</b><small>Текст не передаётся по сети</small></div></div>
- <footer>Веб-версия · v0.2.2-preview</footer>
+ <footer data-build-id="2e5563d0d120">Веб-версия · preview <code title="Отпечаток сборки, не цифровая подпись">2e5563d0d120</code></footer>
 </aside>
 <main>
 <header class="top"><div class="top-location"><span>Помощник ввода</span><span class="crumb" id="crumb">Редактор</span></div><div class="top-actions"><div class="theme-switch" role="group" aria-label="Оформление"><button type="button" class="theme-button" data-theme-pref="light" aria-label="Светлая тема" title="Светлая тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42"/></svg></button><button type="button" class="theme-button" data-theme-pref="dark" aria-label="Тёмная тема" title="Тёмная тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20.5 14A8.5 8.5 0 0 1 10 3.5 8.5 8.5 0 1 0 20.5 14Z"/></svg></button><button type="button" class="theme-button" data-theme-pref="system" aria-label="Системная тема" title="Системная тема" aria-pressed="false"><svg class="icon" width="20" height="20" aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 20h8M12 17v3"/></svg></button></div><span class="pill" id="mode-pill" role="status">● Умный режим</span><button id="pause" type="button" class="ghost">Пауза</button></div></header>
@@ -1403,7 +1403,6 @@ kbd {
       const next = make("span", "next", expected[m.prefix] || "");
       const remaining = make("span", "remaining", expected.slice(m.prefix + 1).join(""));
       prompt.append(correct, next, remaining);
-      prompt.style.whiteSpace = "pre-wrap";
       guide.hidden = !guidance.checked || m.complete;
       input.setAttribute("aria-describedby", guide.hidden ? "" : guide.id);
       const key = expected[m.prefix];

@@ -280,7 +280,6 @@
       const next = make("span", "next", expected[m.prefix] || "");
       const remaining = make("span", "remaining", expected.slice(m.prefix + 1).join(""));
       prompt.append(correct, next, remaining);
-      prompt.style.whiteSpace = "pre-wrap";
       guide.hidden = !guidance.checked || m.complete;
       input.setAttribute("aria-describedby", guide.hidden ? "" : guide.id);
       const key = expected[m.prefix];

@@ -9,7 +9,29 @@ def main():
         requests=[];errors=[]
         page.on("request",lambda req:requests.append(req.url) if req.url.startswith(("http:","https:")) else None)
         page.on("pageerror",lambda e:errors.append(str(e)))
+        page.add_init_script("""window.__syntheticCspViolations=[];
+          document.addEventListener('securitypolicyviolation',e=>window.__syntheticCspViolations.push(e.effectiveDirective));""")
         page.goto((ROOT/"CybType.html").as_uri())
+        # The real single-file app runs its exact hashed inline assets,
+        # while an unapproved synthetic script and style cannot execute.
+        page.wait_for_function("window.CybTypeEngine && window.CybTypeApp")
+        expect(page.locator("footer[data-build-id]")).to_contain_text("preview")
+        build_id=page.locator("footer[data-build-id]").get_attribute("data-build-id")
+        assert build_id and len(build_id)==12 and all(c in "0123456789abcdef" for c in build_id)
+        actual=page.evaluate("""() => {
+          window.__syntheticInlineRan=false;
+          const script=document.createElement('script');
+          script.textContent='window.__syntheticInlineRan=true';document.body.appendChild(script);
+          const probe=document.createElement('div');probe.id='cybtype-csp-probe';document.body.appendChild(probe);
+          const style=document.createElement('style');style.textContent='#cybtype-csp-probe{position:fixed}';
+          document.head.appendChild(style);
+          const result={ran:window.__syntheticInlineRan,position:getComputedStyle(probe).position};
+          script.remove();style.remove();probe.remove();return result;
+        }""")
+        assert actual=={"ran":False,"position":"static"},actual
+        page.wait_for_function("window.__syntheticCspViolations.some(v=>v==='script-src-elem'||v==='script-src') && window.__syntheticCspViolations.some(v=>v==='style-src-elem'||v==='style-src')")
+        print("OFFLINE CSP: exact hashed bundle executes, unapproved synthetic inline script/style blocked; visible deterministic build fingerprint.")
+
         # Default follows system appearance; explicit preference is enum-only and survives reload.
         page.emulate_media(color_scheme="dark")
         expect(page.locator("html")).to_have_attribute("data-theme","dark")
