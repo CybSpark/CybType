@@ -164,3 +164,24 @@ test("long local tail stays within its verified window on mixed synthetic text",
  }
  assert.equal(cases,1500);
 });
+test("local completion checks the exact whole token, current line and fresh caret",()=>{
+ const settings=app.sanitizeSettings({});
+ const shown=app.completionOptions("здр",3,engine,settings);
+ assert.ok(shown.words.includes("здравствуйте"));
+ const out=app.applyCompletion("здр",3,shown,"здравствуйте",engine,settings);
+ assert.equal(out.text,"здравствуйте ");assert.equal(out.caret,out.text.length);
+ for(const [text,caret] of [["здравствуйте",3],["здр@example.invalid",3],["здр/путь",3],["https://example.invalid/здр",26],["git здр",7],["const x = здр",13],["здр { }",3],["xздр",4]]){
+  assert.equal(app.completionOptions(text,caret,engine,settings),null);
+ }
+ const separated="здр  конец",ready=app.completionOptions(separated,3,engine,settings);
+ const middle=app.applyCompletion(separated,3,ready,"здравствуйте",engine,settings);
+ assert.equal(middle.text,"здравствуйте  конец");
+ assert.equal(middle.caret,"здравствуйте ".length);
+ assert.equal(app.applyCompletion("здрabc",3,shown,"здравствуйте",engine,settings),null);
+ assert.equal(app.applyCompletion("здр здр",7,shown,"здравствуйте",engine,settings),null);
+ assert.equal(app.applyCompletion("здр",3,shown,"здравствуйте",engine,{...settings,mode:"off"}),null);
+ assert.equal(app.applyCompletion("здр",3,shown,"здравствуйте",engine,{...settings,completion:false}),null);
+ assert.equal(app.applyCompletion("здр",3,shown,"здравствуйте",engine,{...settings,exceptions:["здравствуйте"]}),null);
+ const long="ordinary ".repeat(6000)+"здр";
+ assert.equal(app.completionOptions(long,long.length,engine,settings),null);
+});

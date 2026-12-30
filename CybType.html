@@ -1016,7 +1016,20 @@ kbd {
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
+  // Explicit local completion only: the whole current line and the right
+  // token boundary are available in our own editor. No generic adapter reads
+  // surrounding text for completion; the original suggest API stays intact.
+  function editorSuggestions(input,caret,settings) {
+    const text=String(input??'');
+    if(settings?.mode==='off'||settings?.completion===false||!Number.isInteger(caret)||caret<1||
+       caret>text.length||text.length>50000||(caret<text.length&&!/\s/u.test(text[caret])))return null;
+    const prefix=text.slice(0,caret).match(/\S+$/u)?.[0];
+    if(!prefix||prefix.length<2||prefix.length>40||!wordRE.test(prefix)||!alphabet(prefix))return null;
+    const left=text.lastIndexOf('\n',caret-1)+1,right=text.indexOf('\n',caret);
+    if(isTechnicalLine(text.slice(left,right<0?text.length:right)))return null;
+    return {prefix,start:caret-prefix.length,caret,words:suggest(prefix,settings)};
+  }
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });
 
 (function (root) {
@@ -1632,12 +1645,30 @@ function applyAtCaret(text,caret,engine,settings){
  // The own editor may verify the entire local line, unlike a generic adapter.
  return engine.correctEditorTail(text,caret,settings);
 }
+function completionOptions(text,caret,engine,settings){
+ const context=engine.editorSuggestions(text,caret,settings);
+ if(!context)return null;
+ const words=context.words.filter(validWord).slice(0,6);
+ return words.length?{...context,words}:null;
+}
+function applyCompletion(text,caret,shown,word,engine,settings){
+ if(!shown||!shown.words.includes(word))return null;
+ const current=completionOptions(text,caret,engine,settings);
+ if(!current||current.caret!==shown.caret||current.start!==shown.start||
+    current.prefix!==shown.prefix||!current.words.includes(word))return null;
+ const delimiter=caret===text.length?" ":"";
+ const next=text.slice(0,current.start)+word+delimiter+text.slice(caret);
+ if(next.length>50000)return null;
+ const advance=delimiter.length||(text[caret]===" "?1:0);
+ return {text:next,caret:current.start+word.length+advance,
+   changes:[{before:current.prefix,after:word,rule:"completion"}]};
+}
 function journalPair(change){
  // Metadata only: no heuristic can identify every secret in ordinary letters.
  // Before/after strings are intentionally excluded even from explicit exports.
  return {masked:true}
 }
-const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,exportNativeDictionary,parseNativeDictionary,mergeNativeDictionary,makeTransaction,reverseTransaction,applyAtCaret,journalPair};
+const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowserDictionary,mergeBrowserDictionary,exportNativeDictionary,parseNativeDictionary,mergeNativeDictionary,makeTransaction,reverseTransaction,applyAtCaret,completionOptions,applyCompletion,journalPair};
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
@@ -1666,7 +1697,7 @@ applyAppearance();
 
 let settings=sanitizeSettings({});
 try{settings=sanitizeSettings(JSON.parse(root.localStorage.getItem(STORAGE)||"{}"))}catch{}
-let paused=false,transaction=null,journal=[],suggestions=[],suggestPrefix="",composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
+let paused=false,transaction=null,journal=[],suggestions=[],shownCompletion=null,composing=false,shiftStart=null,shiftSolo=false,lastShift=0,skipOnce=null;
 let trainer=null;
 const ed=$("editor");
 function effective(){return activePersonal({...settings,mode:paused?"off":settings.mode})}
@@ -1692,14 +1723,11 @@ function stats(){
  $("layout-indicator").textContent=/^[А-Яа-яЁё]+$/.test(last)?"RU • текст":/^[A-Za-z]+$/.test(last)?"EN • текст":"RU / EN";
 }
 function updateSuggestions(){
- suggestions=[];suggestPrefix="";const box=$("suggestions");box.replaceChildren();
+ suggestions=[];shownCompletion=null;const box=$("suggestions");box.replaceChildren();
  if(!settings.completion||effective().mode==="off"||!engine||ed.selectionStart!==ed.selectionEnd||composing)return;
- const prefix=ed.value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]{2,50}$/u)?.[0];
- if(!prefix)return;
- // Don't offer completion inside URL, path, email or mixed tokens.
- const chunk=ed.value.slice(0,ed.selectionStart).match(/\S+$/u)?.[0]||"";
- if(chunk!==prefix)return;
- suggestions=engine.suggest(prefix,effective()).filter(validWord).slice(0,6);suggestPrefix=prefix;
+ shownCompletion=completionOptions(ed.value,ed.selectionStart,engine,effective());
+ if(!shownCompletion)return;
+ suggestions=shownCompletion.words;
  for(const word of suggestions){
   const btn=E("button","suggest",word);btn.type="button";btn.addEventListener("mousedown",e=>e.preventDefault());btn.addEventListener("click",()=>completeWord(word));box.append(btn)
  }
@@ -1734,11 +1762,11 @@ function undo(){
  feedback("Последнее исправление отменено");stats();updateSuggestions();ed.focus();
 }
 function completeWord(word){
- if(!suggestions.includes(word)||!suggestPrefix||effective().mode==="off")return;
+ if(!settings.completion||composing||ed.selectionStart!==ed.selectionEnd)return false;
  const before=ed.value,c=ed.selectionStart;
- if(before.slice(c-suggestPrefix.length,c)!==suggestPrefix)return;
- const left=c-suggestPrefix.length,next=before.slice(0,left)+word+" "+before.slice(c);
- setCorrected(before,{text:next,changes:[{before:suggestPrefix,after:word,rule:"completion"}]},left+word.length+1,c);ed.focus();
+ const result=applyCompletion(before,c,shownCompletion,word,engine,effective());
+ if(!result||!setCorrected(before,result,result.caret,c))return false;
+ ed.focus();return true;
 }
 function doInput(e){
  if(!engine||composing||e?.isComposing){stats();return}
@@ -1852,7 +1880,7 @@ ed.addEventListener("keydown",e=>{
  if(e.key==="Shift"&&!e.repeat&&!e.altKey&&!e.ctrlKey&&!e.metaKey){shiftSolo=shiftStart===null;shiftStart=Date.now();return}
  shiftSolo=false;shiftStart=null;lastShift=0;
  if(e.ctrlKey&&e.altKey&&e.key.toLowerCase()==="z"){e.preventDefault();undo()}
- if(e.key==="Tab"&&!e.shiftKey&&suggestions.length&&effective().mode!=="off"){e.preventDefault();completeWord(suggestions[0])}
+ if(e.key==="Tab"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!e.repeat&&!e.isComposing&&suggestions.length&&completeWord(suggestions[0]))e.preventDefault();
 });
 ed.addEventListener("blur",()=>{shiftSolo=false;shiftStart=null;lastShift=0});
 $("check-text").addEventListener("click",checkAll);

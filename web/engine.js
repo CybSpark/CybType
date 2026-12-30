@@ -308,5 +308,18 @@
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
+  // Explicit local completion only: the whole current line and the right
+  // token boundary are available in our own editor. No generic adapter reads
+  // surrounding text for completion; the original suggest API stays intact.
+  function editorSuggestions(input,caret,settings) {
+    const text=String(input??'');
+    if(settings?.mode==='off'||settings?.completion===false||!Number.isInteger(caret)||caret<1||
+       caret>text.length||text.length>50000||(caret<text.length&&!/\s/u.test(text[caret])))return null;
+    const prefix=text.slice(0,caret).match(/\S+$/u)?.[0];
+    if(!prefix||prefix.length<2||prefix.length>40||!wordRE.test(prefix)||!alphabet(prefix))return null;
+    const left=text.lastIndexOf('\n',caret-1)+1,right=text.indexOf('\n',caret);
+    if(isTechnicalLine(text.slice(left,right<0?text.length:right)))return null;
+    return {prefix,start:caret-prefix.length,caret,words:suggest(prefix,settings)};
+  }
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end}),convertLayout,suggest,proseWord,technicalPrefix});
 });
