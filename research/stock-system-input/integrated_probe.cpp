@@ -32,7 +32,7 @@ std::uint64_t pending_version=0,preflight_serial=0,preflight_issued=0,boundary_m
 unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_repairs=0,preflight_requests=0,undos=0;
 HWND armed=nullptr;
 std::wstring expected,undo_replacement;
-struct OwnEdit {HWND field;HKL keyboard,original_keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;LANGID target;};
+struct OwnEdit {HWND field;HKL keyboard,original_keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;LANGID target;unsigned pending_releases;};
 struct SwitchIntent {OwnEdit edit;std::uint64_t epoch;ULONGLONG deadline;HKL target_hkl=nullptr;bool issued=false;};
 std::optional<SwitchIntent> switch_intent;
 std::optional<OwnEdit> verifying,last_edit;
@@ -138,7 +138,7 @@ void apply_ready(bool fast){
  if(!normal(field)||!exact(field,before))return;
  // A candidate is NOT an undo record until the actual tagged replacement
  // has arrived and exact content/caret have been independently confirmed.
- verifying=OwnEdit{field,layout,layout,before,after,GetTickCount64()+250,undo_action,auto_stock?target_lang:static_cast<LANGID>(0)};
+ verifying=OwnEdit{field,layout,layout,before,after,GetTickCount64()+250,undo_action,auto_stock?target_lang:static_cast<LANGID>(0),n};
  if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size()){
    if(!undo_action){++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}}
  }else verifying.reset();
@@ -194,7 +194,7 @@ void refuse_switch(const char* stage){
 }
 // An optional fixture-only transition at the next UI timer tick. It never
 // runs in the keyboard hook and never loads/registers a layout. Once the
-// existing language is requested, only poll verification: no second
+// existing keyboard is activated, only poll verification: no second
 // activation or further input is ever sent during this confirmation window.
 void advance_switch(){
  if(!switch_intent)return;
@@ -209,36 +209,35 @@ void advance_switch(){
    }
    const HKL target=loaded_stock(stock_profiles,lang);
    if(!target||target==layout||!valid_intent(intent)){refuse_switch("target-profile");return;}
-   // With exactly the two verified stock profiles, request the active
-   // language through TSF. No keyboard loading, enabling or registry flags.
-   // This is a separate one-shot experiment, not a fallback after another
-   // activation. Verify the exact target HKL/profile and fail closed otherwise.
-   ComPtr<ITfInputProcessorProfiles> languages;LANGID active_language=0;
-   if(FAILED(stock_profiles->QueryInterface(IID_PPV_ARGS(languages.GetAddressOf())))||
-      FAILED(languages->GetCurrentLanguage(&active_language))||active_language!=current||
-      !valid_intent(intent)){refuse_switch("language-query");return;}
+   // No KLF_REORDER or process/session-wide flags. This changes only the
+   // current UI thread's existing locale. Mark the call as issued first,
+   // so a reentrant focus or input event invalidates the transaction.
+   const auto old=layout;
    switch_intent->issued=true;switch_intent->target_hkl=target;
    switch_intent->deadline=GetTickCount64()+300; // verification only
-   const HRESULT changed=languages->ChangeCurrentLanguage(lang);
-   std::cerr<<"Stock language request returned="<<(changed==S_OK)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
+   const auto activated=ActivateKeyboardLayout(target,0);
+   std::cerr<<"Stock activation returned="<<(activated!=nullptr)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
    if(!switch_intent||generation!=intent.epoch){
-     // Any intervening callback revokes all edit/undo authority. Only
-     // observe the result of the already-issued request, never retry it.
+     // An intervening callback DURING the OS call has already revoked the
+     // intent and all undo/edit state. The completed OS call cannot be
+     // unissued. Observe only its actual native and stock-profile result
+     // on the still-owned fixture; never restart or restore the intent,
+     // read text, or make another change in response to this event.
      layout=GetKeyboardLayout(0);
-     if(changed==S_OK&&layout==target&&native_ordinary(intent.edit.field)&&
+     if(activated==old&&layout==target&&native_ordinary(intent.edit.field)&&
         stock_language(stock_profiles,lang)){
        ++stock_switches;++observed_after_cancel;
-       std::cout<<"OBSERVED: issued stock language request completed after revocation; no edit or undo permission restored.\n";
+       std::cout<<"OBSERVED: issued stock activation completed after revocation; no edit or undo permission restored.\n";
      }else{
        ++switch_refused;
-       std::cerr<<"Stock language request revoked before result could be verified.\n";
+       std::cerr<<"Stock activation revoked before result could be verified.\n";
      }
      return;
    }
-   if(changed!=S_OK){refuse_switch("language-result");return;}
+   if(!activated||activated!=old){refuse_switch("activate-result");return;}
    intent=*switch_intent;
  }
- // TSF may publish the active profile later than the language request
+ // TSF may publish the active profile later than native ActivateKeyboardLayout
  // returns. This phase only observes the already issued operation; it does
  // not prolong permission to initiate any new switch or edit.
  if(generation!=intent.epoch||!enabled||!auto_stock||
@@ -271,7 +270,10 @@ void verify_own_edit(){
  if(!normal(v.field)||v.keyboard!=layout||GetTickCount64()>v.deadline){
    verifying.reset();return;
  }
- if(exact(v.field,v.after)&&caret_at_end(v.field,v.after.size())){
+ // Do not observe a confirmed edit or switch while any of our own tagged
+ // replacement releases are still outstanding. This prevents a layout
+ // call from racing the tail of the previous SendInput batch.
+ if(v.pending_releases==0&&exact(v.field,v.after)&&caret_at_end(v.field,v.after.size())){
    if(v.undo_action)++undos;else last_edit=v;
    if(auto_stock&&v.target&&v.target!=LOWORD(reinterpret_cast<UINT_PTR>(layout))){
      switch_intent=SwitchIntent{v,generation,GetTickCount64()+150};
@@ -308,7 +310,9 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
    // revoking the pending switch. No physical key code is inspected.
    if(!native_ordinary(switch_intent->edit.field)){disarm("hook-focus");return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
-   if(!key||!(key->flags&LLKHF_INJECTED)||key->dwExtraInfo!=ReplacementTag)disarm("hook-intervening-event");
+   // All own replacement releases have already been observed; even a new
+   // tagged event at this point invalidates a queued switch.
+   if(key)disarm("hook-intervening-event");else disarm("hook-unknown-event");
    return CallNextHookEx(hook,code,event,data);
  }
  if(code==HC_ACTION&&armed){
@@ -349,8 +353,13 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
    if(!normal(owned)){disarm();return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
    if(!key||!(key->flags&LLKHF_INJECTED)){disarm();return CallNextHookEx(hook,code,event,data);}
-   if((verifying||last_edit)&&key->dwExtraInfo==ReplacementTag)
+   if(verifying&&key->dwExtraInfo==ReplacementTag){
+     if(event==WM_KEYUP||event==WM_SYSKEYUP){
+       if(!verifying->pending_releases)disarm("unexpected-replacement-release");
+       else --verifying->pending_releases;
+     }
      return CallNextHookEx(hook,code,event,data);
+   }
    // No untagged key code is inspected, and only the fixture's tagged F8
    // may request one already-confirmed undo. Neither event is swallowed.
    if(last_edit&&key->dwExtraInfo==FixtureTag&&key->vkCode==VK_F8){
