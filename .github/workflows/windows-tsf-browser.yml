@@ -1,7 +1,7 @@
 name: Windows TSF real browser acceptance
 on:
   push:
-    branches: [main, preview/word-unified]
+    branches: [main, preview/word-unified, preview/system-input]
     paths:
       - 'windows/**'
       - 'rust-core/**'

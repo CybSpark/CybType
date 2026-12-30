@@ -101,11 +101,11 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | LibreOffice Writer | [Private app-local research](linux/WRITER-RESEARCH.md): native AutoCorrect and Undo verified, technical-context blocker; separate selected-word Rust proof. Not released. |
 | Word desktop | Actual Word x86 on 55c45fc: seven selected synthetic corrections and exact Ctrl+Z; separately gated equal-length tokens. Full Word/x64 compatibility not established. |
 | Native Chrome / Edge via TSF | Safe pass-through only; independent browser extension is a different path. |
-| ChatGPT Desktop | Exact-process, opt-in stage-only diagnostic; actual composer repair not established. |
+| ChatGPT Desktop | Native correction not established; no app-specific activation in this redesign. |
 | Stock Windows RU/EN | Both exact ordinary layouts preserve literal input before install, after install and activation, after upgrade, and after uninstall; extra CybType profiles still required for native correction. |
 | Native Linux / macOS | Not released. Private Linux IBus/GTK correction proof only; portable own editor builds verified separately. |
 
-[Full compatibility matrix](windows/COMPATIBILITY.md) · [Word acceptance](windows/WORD-ACCEPTANCE.md) · [ChatGPT diagnostic](windows/CHATGPT-ACCEPTANCE.md) · [Ordinary-layout Office experiment](office-preview/README.md)
+[Full compatibility matrix](windows/COMPATIBILITY.md) · [Word acceptance](windows/WORD-ACCEPTANCE.md) · [System input redesign](windows/SYSTEM-INPUT.md) · [Ordinary-layout Office experiment](office-preview/README.md)
 
 ## Local-first by design
 

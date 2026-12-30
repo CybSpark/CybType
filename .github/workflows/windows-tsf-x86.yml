@@ -1,7 +1,7 @@
 name: Windows native x86 preview
 on:
   push:
-    branches: [main]
+    branches: [main, preview/system-input]
     paths:
       - 'windows/**'
       - 'rust-core/**'
@@ -21,7 +21,8 @@ jobs:
           persist-credentials: false
       - name: Build x86 TSF, control and probe; verify Rust, rules and COM interfaces
         shell: cmd
-        run: windows\build-x86.cmd
+        run: |
+          if /I "%GITHUB_REF_NAME%"=="preview/system-input" (windows\build-x86.cmd diagnostics) else (windows\build-x86.cmd)
       - name: Verify the output is PE32 x86, not x64
         shell: pwsh
         run: |
@@ -59,11 +60,21 @@ jobs:
             if ($p.ExitCode -eq 77) { Write-Warning 'Actual x86 input not verified; see skip reason.' }
             elseif ($p.ExitCode -ne 0) { throw "Actual x86 input failed: $($p.ExitCode)" }
             elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No x86 acceptance result.' }
+            if ($env:GITHUB_REF_NAME -eq 'preview/system-input') {
+              if ($p.ExitCode -ne 0) { throw 'Required x86 acceptance was not verified.' }
+              $generic = Join-Path (Split-Path $probe) 'CybTypeGenericProbe.exe'
+              Copy-Item $probe $generic
+              $g = Start-Process -FilePath $generic -ArgumentList '--universal-live' -PassThru
+              if (-not $g.WaitForExit(60000)) { $g.Kill(); throw 'x86 live mode timed out' }
+              if (Test-Path universal-live.txt) { Get-Content universal-live.txt }
+              if ($g.ExitCode -ne 0 -or -not (Test-Path universal-live.txt)) { throw "x86 live system acceptance failed: $($g.ExitCode)" }
+            }
           } finally {
             $u = Start-Process -FilePath $reg -ArgumentList @('/u','/s', ('"' + $dll + '"')) -PassThru -Wait
             if ($u.ExitCode -ne 0) { throw "x86 cleanup failed: $($u.ExitCode)" }
           }
       - name: Prepare x86 development artifact with integrity manifest
+        if: github.ref_name != 'preview/system-input'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force package | Out-Null
@@ -79,7 +90,16 @@ jobs:
           Get-ChildItem package -File -Recurse | Sort-Object FullName | ForEach-Object { "$((Get-FileHash -Algorithm SHA256 $_.FullName).Hash.ToLower())  $($_.FullName.Substring($packageRoot.Length + 1).Replace('\','/'))" } | Set-Content -Encoding ascii package/SHA256SUMS.txt
           Get-Content package/SHA256SUMS.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref_name != 'preview/system-input'
         with:
           name: CybType-Windows-TSF-x86-developer-preview
           path: package/
           if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.ref_name == 'preview/system-input' && always()
+        with:
+          name: CybType-x86-system-input-tests
+          path: |
+            ui-acceptance.txt
+            universal-live.txt
+          if-no-files-found: warn

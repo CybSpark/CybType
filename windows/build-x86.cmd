@@ -30,6 +30,7 @@ for /f "tokens=1,2,*" %%a in ('findstr /c:"native-static-libs:" dist\x86\rust-na
 if not defined RUST_SYSTEM exit /b 5
 if not exist "%RUSTLIB%" exit /b 5
 set "FLAGS=/nologo /std:c++17 /EHsc /utf-8 /O2 /MT /Gd /DUNICODE /D_UNICODE /DNOMINMAX /W4"
+if /I "%~1"=="diagnostics" set "FLAGS=%FLAGS% /DCYBTYPE_TEST_DIAGNOSTICS"
 rem All C++ object and linker output paths remain isolated from the x64 build.
 pushd dist\x86 || exit /b 1
 cl %FLAGS% ..\..\rules.cpp ..\..\rules_test.cpp /Fe:rules_test.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% || goto :failed
@@ -39,7 +40,7 @@ cl %FLAGS% ..\..\control.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTy
 cl %FLAGS% ..\..\probe.cpp ..\..\rules.cpp ..\..\personal_config.cpp /Fe:CybTypeTsfProbe.exe /link /MACHINE:X86 "%RUSTLIB%" %RUST_SYSTEM% user32.lib shell32.lib ole32.lib uuid.lib advapi32.lib /SUBSYSTEM:WINDOWS || goto :failed
 cl %FLAGS% ..\..\com_smoke.cpp /Fe:com_smoke.exe /link /MACHINE:X86 ole32.lib oleaut32.lib oleacc.lib uuid.lib advapi32.lib user32.lib || goto :failed
 com_smoke.exe "%CD%\CybTypeTsf.dll" || goto :failed
-com_smoke.exe --chat-diagnostic || goto :failed
+com_smoke.exe --system-permission || goto :failed
 cl %FLAGS% ..\..\installer_check.cpp /Fe:installer_check.exe /link /MACHINE:X86 ole32.lib oleaut32.lib uuid.lib user32.lib || goto :failed
 popd
 exit /b 0

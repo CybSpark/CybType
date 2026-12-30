@@ -71,13 +71,13 @@ The toggle cycles Off → Space → Enter → Off (session only). Space mode is 
 
 ## Word developer candidate
 
-The separate Word toggle is disabled by default, with a warning and explicit
-opt-in. The dual-architecture package includes x86 and x64 modules; an actual interactive acceptance test for the matching Word architecture is required. A real Word x86 check loaded the module but did not demonstrate correction because Word omitted InputScope. Real Word trials also showed incomplete synchronous edits and text-change notifications. The candidate now passes input through while observing only native caret position deltas after each eligible key; Word application events invalidate position chains. At a proven space boundary it requires fresh ordinary-document NativeOM evidence and independent asynchronous TSF read scope before checking only the bounded fresh token. The equal-length RU/EN dictionary correction then uses Word's native Range API after rechecking exact document identity, caret, bounded text and conservative uniform font attributes. Protected, read-only, final or restricted documents, mixed or unknown formatting, and documents with fields/form fields/content controls are rejected. This path is experimental. In an earlier exact x86 research build, real Word corrected 11/12 recognized synthetic words in both directions; Ctrl+Z and homogeneous bold passed, but one rapid word was missed. The exact build `52ce3d0` was tested in actual Word x86 on 2026-12-29: 6/6 first words after a 350 ms Enter pause, 4/4 after an ordinary first word, 20/20 consecutive words with an additional 65 ms between key calls, Ctrl+Z and 4/4 content-control refusals passed. With no added inter-key delay the stress series gave 17/20; unconfirmed input safely passes through. No x64 Word or general compatibility claim. Earlier build `131e775` also refused documents containing PAGE. The optional **Диагностика Word** window shows only in-memory stage flags for the blank test document; closing it clears them. There is no text, key logging, counts, timestamp or disk storage. All permission, focus, TSF and fresh-range gates remain; explicit private/other or unverified scope passes through.
+The same system permission activates the bounded Word compatibility route; it is disabled by default. The dual-architecture package includes x86 and x64 modules; an actual interactive acceptance test for the matching Word architecture is required. A real Word x86 check loaded the module but did not demonstrate correction because Word omitted InputScope. Real Word trials also showed incomplete synchronous edits and text-change notifications. The candidate now passes input through while observing only native caret position deltas after each eligible key; Word application events invalidate position chains. At a proven space boundary it requires fresh ordinary-document NativeOM evidence and independent asynchronous TSF read scope before checking only the bounded fresh token. The equal-length RU/EN dictionary correction then uses Word's native Range API after rechecking exact document identity, caret, bounded text and conservative uniform font attributes. Protected, read-only, final or restricted documents, mixed or unknown formatting, and documents with fields/form fields/content controls are rejected. This path is experimental. In an earlier exact x86 research build, real Word corrected 11/12 recognized synthetic words in both directions; Ctrl+Z and homogeneous bold passed, but one rapid word was missed. The exact build `52ce3d0` was tested in actual Word x86 on 2026-12-29: 6/6 first words after a 350 ms Enter pause, 4/4 after an ordinary first word, 20/20 consecutive words with an additional 65 ms between key calls, Ctrl+Z and 4/4 content-control refusals passed. With no added inter-key delay the stress series gave 17/20; unconfirmed input safely passes through. No x64 Word or general compatibility claim. Earlier build `131e775` also refused documents containing PAGE. The previous preview used an optional stage-only Word diagnostic; it is not exposed in the new panel. All permission, focus, TSF and fresh-range gates remain; explicit private/other or unverified scope passes through.
 See [WORD-ACCEPTANCE.md](WORD-ACCEPTANCE.md). The new candidate supports equal-length dictionary layout and spelling repairs, ё and selected capitalization after a space. Length-changing spelling, shortcuts, multi-word repairs, punctuation, Enter correction, automatic profile switching, F8 and double-Shift undo are not enabled in the Word path. Same-language repairs use the same exact range, uniform-font and document guards and must match the dedicated Rust policy; synthetic transaction tests are not proof of general Word compatibility. Actual Word x86 runtime 6874660 separately confirmed six repairs, including two Russian spelling corrections, ё, capitalization, both layout directions and Ctrl+Z (see WORD-ACCEPTANCE.md). Ordinary Word Undo passed in the exact combined x86 build described above; each subsequent build needs repeat acceptance.
 
 ## System-wide developer preview
 
-The separate System mode toggle defaults off and requires explicit opt-in.
+The single master helper switch defaults off and requires explicit opt-in.
+See [system input architecture](SYSTEM-INPUT.md).
 It allows any TSF-enabled foreground process that exposes an explicit
 single IS_TEXT ordinary field, exact same-thread focused document view (or
 recognized standard editor descendant), collapsed caret, writable context
@@ -87,8 +87,8 @@ or read-only contexts pass through. Known classic Notepad compatibility
 and gated Word candidate remain separate; this toggle does not bypass Word
 gating. Terminal, credential and security processes have built-in exclusions.
 This is not a global keyboard hook: custom/non-TSF applications, secure desktop
-and unsupported fields remain passive. Switch to a standard keyboard and back
-after enabling if the foreground application was already using CybType.
+and unsupported fields remain passive. For the selected CybType TSF profile,
+permission changes do not require reselecting it or restarting the application.
 
 Use **Исключения приложений** to save one exact executable basename per line
 (e.g. chrome.exe or game.exe), with optional comments starting #. The parser
@@ -130,10 +130,11 @@ Direct registration refuses existing CLSID registrations and TSF profile conflic
 One fresh known same-alphabet word can be capitalized after Space if the ordinary text store was proven empty before starting its composition (same-focus Unicode RichEdit length zero or non-transitory TSF position-only proof). Unknown, personal, shortcut, code-like, nonempty, and private text does not receive this rule. Layout conversion retains its case contract; no original surrounding document text is read. The separately proven RichEdit .!?+Space boundary is described below; other native stores and the separate Word path do not inherit that proof. ChatGPT Desktop remains unverified.
 
 
-### ChatGPT Desktop diagnostic
+### Common text-service route
 
-[Separate acceptance procedure](CHATGPT-ACCEPTANCE.md): System mode with Word preview off exposes an opt-in stage-only diagnostic for the observed packaged ChatGPT executable. No scope or editing permission changes, only isolated flags. Actual ChatGPT composer input remains unverified.
-
+No ChatGPT-specific activation or diagnostic is exposed by this redesign.
+Native correction in that compositor is not established; it must meet the
+same text-store capability checks as other applications.
 
 ### Native sentence boundary candidate (RichEdit)
 

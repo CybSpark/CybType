@@ -8,7 +8,6 @@
 #include "tsf_ids.hpp"
 #include "settings.hpp"
 #include "word_diagnostics.hpp"
-#include "chat_target.hpp"
 #include "word_scope_test.hpp"
 #include "word_idle_task.hpp"
 #include "word_native_edit.hpp"
@@ -16,48 +15,22 @@
 #include "word_caret_chain.hpp"
 #include "word_caret_events.hpp"
 using Microsoft::WRL::ComPtr;
-int test_chat_diagnostic(){
-   int rc=0;
-   using namespace cybtype;
-   // Diagnostic identity is exact, not basename-based authorization.
-   if(!chat_diagnostic_identity(L"OpenAI.Codex_2p2nqsd0c76g0",L"ChatGPT.exe")||
-      chat_diagnostic_identity(L"",L"ChatGPT.exe")||
-      chat_diagnostic_identity(L"other_2p2nqsd0c76g0",L"ChatGPT.exe")||
-      chat_diagnostic_identity(L"OpenAI.Codex_2p2nqsd0c76g0",L"other.exe"))rc=74;
-   HANDLE permit=create_control_event(),global=create_universal_event(),word=create_word_event();
-   if(!permit||!global||!word){std::cerr<<"Chat diagnostic session owner unavailable.\n";rc=75;}
-   WordDiagSession chat,other,duplicate;WordDiagSnapshot c{},w{};
-   if(!rc&&(!chat.open(DiagnosticTarget::ChatGPT)||!other.open()||duplicate.open(DiagnosticTarget::ChatGPT)))rc=76;
-   if(!rc){
-     record_chat_stage(WordStage::ScopeMissing);
-     if(!chat.snapshot(c)||!c.empty())rc=78;
-     if(!set_enabled(permit,true)||!set_enabled(global,true)||!set_enabled(word,true))rc=79;
-     record_chat_stage(WordStage::SurfaceDenied);
-     record_chat_stage(WordStage::ScopeMissing);
-     record_chat_stage(WordStage::EditLockDenied);
-     record_chat_stage(WordStage::WordMetadataAllowed); // excluded from this route
-     record_word_stage(WordStage::WordMetadataAllowed);
-     if(!chat.snapshot(c)||c.flags!=(stage_bit(WordStage::SurfaceDenied)|stage_bit(WordStage::ScopeMissing)|stage_bit(WordStage::EditLockDenied))||
-        c.extra||c.last!=static_cast<DWORD>(WordStage::EditLockDenied)+1||
-        !other.snapshot(w)||w.flags!=stage_bit(WordStage::WordMetadataAllowed))rc=80;
-     chat.reset();
-     if(!set_enabled(permit,false))rc=74;
-     record_chat_stage(WordStage::Correction);
-     if(!chat.snapshot(c)||!c.empty())rc=74;
-     if(!set_enabled(permit,true)||!set_enabled(global,false))rc=74;
-     record_chat_stage(WordStage::Correction);
-     if(!chat.snapshot(c)||!c.empty())rc=74;
-     chat.close();
-     if(chat.snapshot(c)||!duplicate.open(DiagnosticTarget::ChatGPT))rc=74;
-     if(!duplicate.snapshot(c)||!c.empty())rc=74;
-   }
-   duplicate.close();chat.close();other.close();
-   for(auto h:{permit,global,word})if(h){set_enabled(h,false);CloseHandle(h);}
-   if(!rc)std::cout<<"PASS: isolated ChatGPT stage-only IPC, exact package/executable predicate, common stages only, duplicate owner and paused/disabled refusals.\n";
-  return rc;
+int test_system_permission(){
+ using namespace cybtype;
+ HANDLE permit=create_control_event(),global=create_universal_event(),word=create_word_event();
+ int rc=0;
+ if(!permit||!global||!word||enabled()||universal_mode()||word_preview())rc=74;
+ if(!rc&&(!set_system_enabled(permit,global,word,true)||!enabled()||!universal_mode()||!word_preview()))rc=75;
+ if(!rc&&(!set_system_enabled(permit,global,word,false)||enabled()||universal_mode()||word_preview()))rc=76;
+ // A missing compatibility event must never leave the master enabled.
+ if(!rc&&(set_system_enabled(permit,global,nullptr,true)||enabled()||universal_mode()||word_preview()))rc=77;
+ if(!rc&&(!set_system_enabled(permit,global,word,true)||!set_system_enabled(permit,global,word,false)||enabled()))rc=78;
+ for(auto h:{permit,global,word})if(h){set_enabled(h,false);CloseHandle(h);}
+ if(!rc)std::cout<<"PASS: one system permission enables every compatible route, pause and partial-enable rollback fail closed.\n";
+ return rc;
 }
 int wmain(int argc,wchar_t**argv){
- if(argc==2&&std::wstring_view(argv[1])==L"--chat-diagnostic")return test_chat_diagnostic();
+ if(argc==2&&std::wstring_view(argv[1])==L"--system-permission")return test_system_permission();
  if(argc!=2&&argc!=3)return 2;
  HRESULT init=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);if(FAILED(init))return 3;
  HMODULE module=LoadLibraryW(argv[1]);if(!module){CoUninitialize();return 4;}

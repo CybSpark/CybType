@@ -1,7 +1,7 @@
 name: Windows TSF synthetic WebView2 acceptance
 on:
   push:
-    branches: [preview/word-unified]
+    branches: [preview/word-unified, preview/system-input]
     paths:
       - 'windows/webview2_acceptance.cpp'
       - 'windows/build-webview2-test.cmd'

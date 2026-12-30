@@ -15,7 +15,7 @@ Use only synthetic text in a disposable Windows/browser profile.
 | LibreOffice Writer research | Yes (app-local only) | Actual private Linux Writer 26.2.7.3 built-in replacement and Undo; technical-command correction is a blocker. A separate exact selected-word Rust fixture preserved surrounding text and bold with native Undo. No released adapter. |
 | Office ordinary-layout trial | Yes | A fixed nine-rule AutoCorrect experiment; simulated adapter and read-only plan verified, real Office behavior not verified. Do not install into a real Office profile. No automatic OS layout switching. |
 | Synthetic WebView2 host | CybType profile | Actual private hosted WebView2 158 fixture: ordinary layout/capitalization and three protected fields stayed literal; TSF delivery unverified, no correction claim. |
-| ChatGPT Desktop | Not yet established | Exact packaged-process stage-only diagnostic, no text/keys stored. Presence of DLL or diagnostic flags is not proof of editor correction. |
+| ChatGPT Desktop | Not yet established | Native correction unverified; this branch deliberately removes the app-specific diagnostic. Presence of DLL is not proof of editor correction. |
 | Native Linux IBus research | No released integration | Private CI IBus 1.5.34-rc2 and actual synthetic GTK3 entries: one ordinary correction, old-widget raw preedit/focus transfer and private fields pass. Re-focus stayed literal; dynamic scope can discard pending raw input. No real desktop or package claim. |
 | Native macOS | No released integration | Offline HTML works independently; no released native system keyboard. |
 
@@ -103,6 +103,6 @@ BUILD-ENVIRONMENT.txt source commit and SHA256SUMS.txt against its own successfu
 CI run when testing a newer candidate.
 
 See [Word acceptance](WORD-ACCEPTANCE.md) and
-[ChatGPT diagnostic acceptance](CHATGPT-ACCEPTANCE.md) for precise synthetic
+[System input redesign](SYSTEM-INPUT.md) for precise synthetic
 test instructions. A failed or unsupported field must preserve normal input;
 do not weaken scope checks or disable system security to force activation.

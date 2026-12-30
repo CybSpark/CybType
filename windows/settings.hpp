@@ -113,4 +113,18 @@ inline HANDLE create_word_event(){return create_session_event(WordPreviewEvent);
 inline HANDLE create_universal_event(){return create_session_event(UniversalEvent);}
 inline HANDLE create_mode_event(){return create_session_event(LiteEvent);}
 inline bool set_enabled(HANDLE event,bool on){return event&&(on?SetEvent(event):ResetEvent(event))!=FALSE;}
+// The public control has ONE permission switch. Scope-specific events are
+// implementation details kept for isolation/legacy tests. Master is the last
+// event enabled and first disabled; a partial enable leaves input passive.
+inline bool set_system_enabled(HANDLE permit,HANDLE universal,HANDLE word,bool on){
+ if(!permit||!set_enabled(permit,false))return false;
+ if(!on){
+   const bool a=set_enabled(universal,false),b=set_enabled(word,false);
+   return a&&b;
+ }
+ if(set_enabled(universal,true)&&set_enabled(word,true)&&set_enabled(permit,true))return true;
+ set_enabled(permit,false);set_enabled(universal,false);set_enabled(word,false);
+ return false;
+}
+
 }

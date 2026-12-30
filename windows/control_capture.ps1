@@ -73,6 +73,23 @@ try{
    if([CybTypePanelCapture]::ReadText($control,0xD,[UIntPtr]$result.Capacity,$result,2,1000,[ref]$answer) -eq [IntPtr]::Zero){throw 'Reading synthetic draft failed.'}
    return $result.ToString()
  }
+ if($env:GITHUB_REF_NAME -eq 'preview/system-input'){
+   # Exercise one actual owned panel switch. No live typing, no third-party
+   # app and no changing OS input profiles. All three event names belong to it.
+   $events=@()
+   try {
+     foreach($name in 'PermitPreview','UniversalPreview','WordPreview'){
+       $events += [Threading.EventWaitHandle]::OpenExisting(('Local\CybSpark.CybType.'+$name+'.v2'))
+     }
+     foreach($id in 111,112,114){if([CybTypePanelCapture]::GetDlgItem($hwnd,$id) -ne [IntPtr]::Zero){throw 'Per-application activation control still exposed.'}}
+     foreach($event in $events){if($event.WaitOne(0)){throw 'System permission unexpectedly enabled on fresh launch.'}}
+     Send-OwnCommand $hwnd 101
+     foreach($event in $events){if(!$event.WaitOne(0)){throw 'One enable switch did not activate all compatible routes.'}}
+     Send-OwnCommand $hwnd 101
+     foreach($event in $events){if($event.WaitOne(0)){throw 'One pause switch did not disable all compatible routes.'}}
+     Write-Output 'PASS: actual control panel has one off-by-default activation switch; all compatible route permissions enable and pause together.'
+   } finally {foreach($event in $events){$event.Dispose()}}
+ }
  $rect=New-Object 'CybTypePanelCapture+Rect'
  if(![CybTypePanelCapture]::GetWindowRect($hwnd,[ref]$rect)){Write-Output 'SKIP cannot resolve panel bounds.';return}
  $w=$rect.Right-$rect.Left;$h=$rect.Bottom-$rect.Top

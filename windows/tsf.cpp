@@ -23,7 +23,6 @@
 #include "journal.hpp"
 #include "diagnostics.hpp"
 #include "word_diagnostics.hpp"
-#include "chat_target.hpp"
 #include "word_scope.hpp"
 #include "word_idle_task.hpp"
 #include "word_native_edit.hpp"
@@ -55,16 +54,12 @@ std::wstring process_basename(){
  if(!len||len>=MAX_PATH)return {};
  const wchar_t* name=wcsrchr(path,L'\\');name=name?name+1:path;return name;
 }
-// Stage telemetry is restricted to Word or the exact observed ChatGPT package
-// and explicitly opened target-specific diagnostic session. It grants no editing permission.
+// Legacy native Word compatibility has a bounded developer-stage channel.
+ // The common text-service route has no application-specific diagnostics.
 void word_stage(cybtype::WordStage stage) noexcept {
  try {
    static const bool word_name=_wcsicmp(process_basename().c_str(),L"winword.exe")==0;
    if(word_name)cybtype::record_word_stage(stage);
-   else {
-     static const bool chat_target=cybtype::current_chat_diagnostic_target();
-     if(chat_target)cybtype::record_chat_stage(stage);
-   }
  }catch(...){/* Diagnostics must never interfere with text service behavior. */}
 }
 using cybtype::WordStage;
