@@ -1,0 +1,6 @@
+LIBRARY aux_tsf_inert
+EXPORTS
+ DllGetClassObject
+ DllCanUnloadNow
+ LabActivationCount
+ LabDeactivationCount

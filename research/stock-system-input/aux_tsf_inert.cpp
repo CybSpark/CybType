@@ -49,13 +49,13 @@ public:
  HRESULT STDMETHODCALLTYPE LockServer(BOOL lock)override{if(lock)++objects;else --objects;return S_OK;}
 };
 }
-extern "C" __declspec(dllexport) HRESULT STDMETHODCALLTYPE DllGetClassObject(REFCLSID id,REFIID iid,void** out){
+STDAPI DllGetClassObject(REFCLSID id,REFIID iid,void** out){
  if(!out)return E_POINTER;*out=nullptr;
  if(!lab_process()||id!=LabClsid)return CLASS_E_CLASSNOTAVAILABLE;
  auto* p=new(std::nothrow) Factory;
  if(!p)return E_OUTOFMEMORY;
  const HRESULT hr=p->QueryInterface(iid,out);p->Release();return hr;
 }
-extern "C" __declspec(dllexport) HRESULT STDMETHODCALLTYPE DllCanUnloadNow(){return objects.load()==0?S_OK:S_FALSE;}
+STDAPI DllCanUnloadNow(){return objects.load()==0?S_OK:S_FALSE;}
 extern "C" __declspec(dllexport) LONG WINAPI LabActivationCount(){return lab_process()?activations.load():-1;}
 extern "C" __declspec(dllexport) LONG WINAPI LabDeactivationCount(){return lab_process()?deactivations.load():-1;}

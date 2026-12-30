@@ -9,6 +9,6 @@ if not defined VSCMD_ARG_TGT_ARCH call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat
 if errorlevel 1 exit /b %errorlevel%
 if /I not "%VSCMD_ARG_TGT_ARCH%"=="x64" exit /b 3
 if not exist dist mkdir dist
-cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 /LD aux_tsf_inert.cpp /Fe:dist\aux_tsf_inert.dll /link ole32.lib uuid.lib user32.lib || exit /b 1
+cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 /LD aux_tsf_inert.cpp /Fe:dist\aux_tsf_inert.dll /link /DEF:aux_tsf_inert.def ole32.lib uuid.lib user32.lib || exit /b 1
 cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 aux_tsf_probe.cpp /Fe:dist\aux_tsf_probe.exe /link ole32.lib uuid.lib user32.lib advapi32.lib || exit /b 1
 exit /b 0
