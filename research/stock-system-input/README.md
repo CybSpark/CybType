@@ -325,3 +325,41 @@ Both are different product tradeoffs; neither is universal, and the
 research-only synthetic inputs must not be deployed as a production
 keyboard backend. Keep the existing branches and installations unchanged
 until the product tradeoff is selected.
+
+
+### Automatic mode instead of per-word hotkeys: two standard event providers
+
+Product correction, 30 December: the hotkey must toggle a persistent
+automatic mode (not correct every word on demand), with ordinary stock
+RU/EN and no separate editor workflow. The portable explicit-clipboard
+preview is not a solution to that revised requirement.
+
+[Run 52715464175](https://github.com/CybSpark/CybType/actions/runs/52715464175),
+source `2ccfff1d9299d1e2207fc91d4c7df87f9ad38357`, tested a
+process-filtered out-of-context WinEvent `EVENT_OBJECT_VALUECHANGE` for
+a known empty, explicitly owned synthetic child field. Its callback only
+records metadata and a pending flag, never keystrokes or text. The parent
+only reads the child's bounded synthetic text, confirms exact focus and
+caret/range, and uses targeted native selection/replacement messages on
+that owned child. One activation corrected two words, and pausing blocked
+the next correction. The native Edit emitted events, RichEdit did not.
+
+[Run 52715788341](https://github.com/CybSpark/CybType/actions/runs/52715788341)
+demonstrated that adding a scoped UI Automation TextChanged subscription
+did deliver RichEdit events, but that run did not confirm both corrections.
+It must not be interpreted as successful broad compatibility.
+
+[Run 52716078229](https://github.com/CybSpark/CybType/actions/runs/52716078229),
+source `c9215aaf582e4a6cc104255973edbf2b7bd0997f`, independently confirmed
+two automatic words after one activation in native Edit and two in
+RichEdit (12 UIA events, no native value events on RichEdit). Pausing
+left the next text literal; focus loss, protected, readonly and unknown
+purpose were refused. Exactly two stock profiles remained. No actual user
+input, keyboard hook, external applications, user document or deployment.
+The earlier timing failure remains a limitation. The scoped architecture
+supports a capability-based native backend rather than a separate
+implementation per program, but a real user-facing mode still needs explicit
+ordinary-field consent, bounded selected line/token context, focus/race
+guards, and a real editor acceptance test. Native Win32 editing and
+TextChanged notifications are not a general atomic writing interface for
+Word, Electron or arbitrary HWND-less surfaces.
