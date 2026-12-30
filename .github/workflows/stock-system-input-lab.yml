@@ -76,6 +76,16 @@ jobs:
           $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
           if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles changed unexpectedly'}
           Write-Host 'PASS: exactly the same two stock RU/EN keyboard profiles after all lab transitions.'
+      - name: Observe capabilities across our own empty child process (no content or input)
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $exe=(Resolve-Path research/stock-system-input/dist/cross_process_capabilities.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput cross-process-lab.txt -RedirectStandardError cross-process-lab-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned-child capability fixture timed out'}
+          Get-Content cross-process-lab.txt,cross-process-lab-errors.txt
+          if($p.ExitCode -ne 0){throw "Owned-child capability fixture failed with code $($p.ExitCode)"}
+          if(!(Select-String -Quiet -SimpleMatch 'PASS: read-only cross-process capabilities' cross-process-lab.txt)){throw 'Missing cross-process capability marker'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -87,4 +97,6 @@ jobs:
             uia-lab-errors.txt
             integrated-lab.txt
             integrated-lab-errors.txt
+            cross-process-lab.txt
+            cross-process-lab-errors.txt
           if-no-files-found: warn
