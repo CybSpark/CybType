@@ -55,11 +55,11 @@ WireFocus identity(HWND f){
    GetCurrentThreadId(),reinterpret_cast<UINT_PTR>(root),reinterpret_cast<UINT_PTR>(f),
    reinterpret_cast<UINT_PTR>(layout)};
 }
-void disarm(){
+void disarm(const char* cause="reset"){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
- if(switch_intent){++switch_cancelled;if(switch_intent->issued)layout=GetKeyboardLayout(0);switch_intent.reset();}
+ if(switch_intent){++switch_cancelled;std::cerr<<"Stock transition cancelled: "<<cause<<" issued="<<switch_intent->issued<<"\n";if(switch_intent->issued)layout=GetKeyboardLayout(0);switch_intent.reset();}
  armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();
  waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
@@ -216,6 +216,7 @@ void advance_switch(){
    switch_intent->issued=true;switch_intent->target_hkl=target;
    switch_intent->deadline=GetTickCount64()+300; // verification only
    const auto activated=ActivateKeyboardLayout(target,0);
+   std::cerr<<"Stock activation returned="<<(activated!=nullptr)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
    if(!switch_intent||generation!=intent.epoch){
      layout=GetKeyboardLayout(0);return;
    }
@@ -290,9 +291,9 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
  if(code==HC_ACTION&&switch_intent){
    // Only the correction's own tagged replacement tail may pass without
    // revoking the pending switch. No physical key code is inspected.
-   if(!native_ordinary(switch_intent->edit.field)){disarm();return CallNextHookEx(hook,code,event,data);}
+   if(!native_ordinary(switch_intent->edit.field)){disarm("hook-focus");return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
-   if(!key||!(key->flags&LLKHF_INJECTED)||key->dwExtraInfo!=ReplacementTag)disarm();
+   if(!key||!(key->flags&LLKHF_INJECTED)||key->dwExtraInfo!=ReplacementTag)disarm("hook-intervening-event");
    return CallNextHookEx(hook,code,event,data);
  }
  if(code==HC_ACTION&&armed){
@@ -348,14 +349,14 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  if(m==Boundary){pending_version=static_cast<std::uint64_t>(p);SetTimer(w,BeginTimer,40,nullptr);return 0;}
  if(m==WM_TIMER&&p==BeginTimer){KillTimer(w,BeginTimer);begin(pending_version);return 0;}
  if(m==WM_TIMER&&p==PollTimer){poll();return 0;}
- if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit||switch_intent))disarm();
+ if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit||switch_intent))disarm("window-deactivated");
  if(m==WM_COMMAND&&armed&&reinterpret_cast<HWND>(l)==armed&&
     (HIWORD(p)==EN_KILLFOCUS||(HIWORD(p)==EN_CHANGE&&pending_serial)))disarm();
  if(m==WM_COMMAND&&HIWORD(p)==EN_KILLFOCUS&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
     (verifying&&reinterpret_cast<HWND>(l)==verifying->field)||
-    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm();
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm("focus-killed");
  if(m==WM_COMMAND&&HIWORD(p)==EN_CHANGE&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
-    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm();
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm("field-change");
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
  return DefWindowProcW(w,m,p,l);
 }
