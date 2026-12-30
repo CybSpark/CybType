@@ -1,0 +1,60 @@
+name: Windows stock auto preview
+on:
+  push:
+    branches: [preview/stock-auto]
+    paths:
+      - 'windows-auto/**'
+      - '.github/workflows/stock-auto-preview.yml'
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: windows-auto\build.cmd
+        shell: cmd
+      - name: Real classic Notepad one-toggle auto and stock layout verification
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          $exe=(Resolve-Path windows-auto/dist/auto_acceptance.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput auto-tests.txt -RedirectStandardError auto-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned Notepad test timed out'}
+          Get-Content auto-tests.txt,auto-errors.txt
+          if($p.ExitCode -ne 0){throw "Auto preview failed or unavailable ($($p.ExitCode)); no package"}
+          foreach($marker in @('PASS: one hotkey enabled real Notepad correction and both actual native layout directions','PASS: second chord disabled','PASS: existing nonempty field refused')){
+            if(!(Select-String -Quiet -SimpleMatch $marker auto-tests.txt)){throw "Missing acceptance: $marker"}
+          }
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+      - name: Create portable package after acceptance
+        shell: pwsh
+        run: |
+          $dest='CybType-Auto-Windows-x64'
+          New-Item -ItemType Directory -Path $dest | Out-Null
+          Copy-Item windows-auto/dist/CybTypeAuto.exe,windows-auto/README.md,LICENSE $dest
+          $hash=Get-FileHash "$dest/CybTypeAuto.exe" -Algorithm SHA256
+          "$($hash.Hash.ToLower())  CybTypeAuto.exe" | Set-Content "$dest/SHA256SUMS.txt" -Encoding ascii
+          "Source: $env:GITHUB_SHA" | Set-Content "$dest/BUILD.txt" -Encoding ascii
+          Compress-Archive -Path "$dest/*" -DestinationPath "$dest.zip"
+          Get-FileHash "$dest.zip" -Algorithm SHA256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: CybType-Auto-Windows-x64-preview
+          path: CybType-Auto-Windows-x64.zip
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: auto-preview-acceptance
+          path: |
+            auto-tests.txt
+            auto-errors.txt
+          if-no-files-found: warn
