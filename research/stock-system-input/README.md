@@ -13,7 +13,7 @@ boundary signal is delivered by Windows independently of the selected
 keyboard; the correction uses our existing Rust rules and a bounded exact
 selection in our own synthetic field. A password field, an unarmed event,
 another focused field, disabled help, a changed document and untagged
-input must not trigger correction. No automatic language switch in this lab.
+input must not trigger correction. Stock-language activation is now covered in a separate opt-in synthetic phase (see evidence below).
 
 This is evidence about the transport and ownership boundaries only. A
 production system helper needs independent review of a fail-closed focus
@@ -204,3 +204,29 @@ expiry prevents reversal. No physical input is processed; the callback is
 not presumed harmless or classified by key code. The owned fixture has the
 entire exact synthetic range; this is not yet a production proof for
 foreign controls, cross-application switching, or arbitrary user input.
+
+
+### Verified contextual edits with different lengths
+
+[Hosted Windows run 52705864330](https://github.com/CybSpark/CybType/actions/runs/52705864330)
+on source `0b29a9c7fae573e6424eacbd216642820c83363d` passed the
+general Tests workflow, the 8 Rust gate and 4 Rust token tests, the actual
+joint stock-layout fixture and exact two-profile verification. The lab
+explicitly selects single-word, proven-empty initial-word or two-piece
+synthetic context; no runtime inference of arbitrary field purpose is claimed.
+A tagged internal space adds one delimiter, a second finishes the bounded
+phrase. The bridge only admits named known cases and calls the existing
+original Rust correction APIs.
+
+Confirmed native Edit/RichEdit results include English and Russian first
+word capitalization, `keybo ard` → `keyboard`, `здра вствуйте` →
+`здравствуйте`, `спросил где` → `спросил, где` and `привет коллеги` →
+`привет, коллеги`. Each tagged F8 independently re-proves its current
+exact range and restores the original text/caret, including when lengths
+differ; repeat F8 cannot revive authority. Unchanged phrases, unknown
+metadata, masked/read-only controls, nonempty initial context, pause during
+proof, moved caret, code starters and unknown first words were refused.
+The same two standard RU/EN profiles remained, with no installation or
+actual user input. This proves neither universal contextual detection nor
+a production-ready cross-application write path. The current lab must
+not be shipped or run on users' computers.
