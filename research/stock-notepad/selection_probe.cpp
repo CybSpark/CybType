@@ -71,7 +71,7 @@ bool set_fixture(const Host& h,const std::wstring& text,Bounds b){
     return text.size()<=100&&message(h,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text.c_str()),ignored)&&
            exact_text(h,text)&&set_selection(h,b);
 }
-enum class Stage{None,Context,Fixture,Bounds,Element,Process,Scope,Pattern,Selection,Range,Word,Mismatch,Rule,Ready};
+enum class Stage{None,Context,Fixture,Bounds,Element,Process,Scope,Pattern,Selection,Range,Word,Mismatch,Rule,LineBounds,LineLength,LineRead,Ready};
 const char* stage_name(Stage s){
     switch(s){
         case Stage::Context:return "focus-stock-context";
@@ -86,6 +86,9 @@ const char* stage_name(Stage s){
         case Stage::Word:return "UIA-bounded-plain-word";
         case Stage::Mismatch:return "selected-word-mismatch";
         case Stage::Rule:return "equal-length-word-rule";
+        case Stage::LineBounds:return "Win32-one-line-bounds";
+        case Stage::LineLength:return "Win32-line-length";
+        case Stage::LineRead:return "Win32-bounded-line";
         case Stage::Ready:return "ready";
         default:return "none";
     }
@@ -114,6 +117,35 @@ std::optional<std::wstring> selected_word(const Host& h,IUIAutomation* automatio
     if(word.empty()||word.size()>40||!cybtype::plain_word(word))return reject(Stage::Word);
     return word;
 }
+// Separate explicit research build, not a fallback or broader UIA scope.
+// Accept only the fixture's single short, unwrapped Unicode classic Edit
+// line. Ordinary selection offsets and the actual EM_GETLINE payload must
+// independently match the already-known synthetic line. No other document.
+std::optional<std::wstring> classic_line_word(const Host& h,const std::wstring& expected,Bounds b,Stage* stage){
+    const auto reject=[&](Stage value)->std::optional<std::wstring>{if(stage)*stage=value;return {};};
+    if(!owned(h)||!IsWindowUnicode(h.edit)||expected.size()>80||b.first>=b.second||b.second>expected.size())
+        return reject(Stage::Context);
+    DWORD_PTR count=0,left=0,right=0,start=0,len=0,got=0;
+    if(current_bounds(h)!=b||!message(h,EM_GETLINECOUNT,0,0,count)||count!=1||
+       !message(h,EM_LINEFROMCHAR,b.first,0,left)||left!=0||
+       !message(h,EM_LINEFROMCHAR,b.second-1,0,right)||right!=0||
+       !message(h,EM_LINEINDEX,0,0,start)||start!=0)return reject(Stage::LineBounds);
+    if(!message(h,EM_LINELENGTH,b.first,0,len)||len!=expected.size())return reject(Stage::LineLength);
+    wchar_t buffer[81]{};buffer[0]=80; // EM_GETLINE input capacity, not a null-terminated result
+    if(!message(h,EM_GETLINE,0,reinterpret_cast<LPARAM>(buffer),got)||got!=len||
+       std::wstring_view(buffer,got)!=expected||current_bounds(h)!=b)return reject(Stage::LineRead);
+    auto word=std::wstring(buffer+b.first,buffer+b.second);
+    if(!cybtype::plain_word(word)||word.size()>40)return reject(Stage::Word);
+    return word;
+}
+std::optional<std::wstring> read_selected(const Host& h,IUIAutomation* automation,const std::wstring& expected,Bounds b,Stage* stage=nullptr){
+#ifdef CYBTYPE_RESEARCH_WIN32_LINE
+    (void)automation;return classic_line_word(h,expected,b,stage);
+#else
+    (void)expected;(void)b;return selected_word(h,automation,stage);
+#endif
+}
+
 bool complete_word(std::wstring_view seed,Bounds b){
     if(b.first>=b.second||b.second>seed.size()||b.second-b.first<3||b.second-b.first>40)return false;
     // This fixture owns one ordinary synthetic line; unknown context refuses.
@@ -127,7 +159,7 @@ std::optional<Plan> prepare(const Host& h,IUIAutomation* automation,const std::w
     const auto reject=[&](Stage value)->std::optional<Plan>{if(stage)*stage=value;return {};};
     if(!complete_word(expected,b)||!exact_text(h,expected))return reject(Stage::Fixture);
     if(current_bounds(h)!=b)return reject(Stage::Bounds);
-    const auto raw=selected_word(h,automation,stage);
+    const auto raw=read_selected(h,automation,expected,b,stage);
     if(!raw)return {};
     if(*raw!=expected.substr(b.first,b.second-b.first))return reject(Stage::Mismatch);
     const auto fixed=cybtype::correct_word_boundary(*raw+L" ").text;
@@ -147,9 +179,9 @@ std::optional<Plan> wait_prepare(const Host& h,IUIAutomation* automation,const s
 }
 bool apply(const Host& h,IUIAutomation* automation,const Plan& plan){
     // Revalidate same process, focus, stock keyboard, exact synthetic text,
-    // absolute selection and bounded UIA selected text right before replacement.
+    // absolute selection and the explicitly chosen bounded read right before replacement.
     if(!complete_word(plan.seed,plan.bounds)||!exact_text(h,plan.seed)||current_bounds(h)!=plan.bounds)return false;
-    const auto raw=selected_word(h,automation);
+    const auto raw=read_selected(h,automation,plan.seed,plan.bounds);
     if(!raw||*raw!=plan.raw||current_bounds(h)!=plan.bounds||!exact_text(h,plan.seed))return false;
     DWORD_PTR ignored=0;
     if(!message(h,EM_REPLACESEL,TRUE,reinterpret_cast<LPARAM>(plan.replacement.c_str()),ignored))return false;
@@ -196,8 +228,12 @@ int wmain(){
        active.dwProfileType!=TF_PROFILETYPE_KEYBOARDLAYOUT||active.clsid!=GUID_NULL||active.hkl!=stock)
         return report(77,"SKIP: stock keyboard profile not positively confirmed.");
     ComPtr<IUIAutomation> automation;
+#ifndef CYBTYPE_RESEARCH_WIN32_LINE
     hr=CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(automation.GetAddressOf()));
     if(FAILED(hr)||!automation)return report(77,"SKIP: UI Automation unavailable.");
+#else
+    std::cout<<"Explicit classic Unicode Edit line path (separate build; no UIA fallback)."<<std::endl;
+#endif
     wchar_t sys[MAX_PATH]{};if(!GetSystemDirectoryW(sys,MAX_PATH))return report(77,"SKIP: system path unavailable.");
     const std::wstring exe=std::wstring(sys)+L"\\notepad.exe";
     const auto marker=L"CybType-StockSynthetic-"+std::to_wstring(GetCurrentProcessId());
@@ -221,15 +257,45 @@ int wmain(){
     if(child.count!=1||!child.edit)return report(77,"SKIP: no unique classic multiline Edit.");
     Host host{pi.dwProcessId,search.window,child.edit,active.hkl};
     if(!owned(host)||!exact_text(host,L""))return report(77,"SKIP: no exact empty owned editor under stock layout.");
-    // Establish the provider on a known synthetic document before counting a
-    // real selection pass. No fallback to arbitrary whole-document UIA reads.
+    // Establish actual ordinary stock physical typing in the exact owned
+    // blank editor; each injected key is synthetic and focus is revalidated.
+    for(WORD key:{WORD('G'),WORD('H'),WORD('B'),WORD('D'),WORD('T'),WORD('N')}){
+        if(!owned(host))return report(77,"SKIP: synthetic focus lost before physical typing.");
+        INPUT in[2]{};in[0].type=INPUT_KEYBOARD;in[0].ki.wVk=key;
+        in[1]=in[0];in[1].ki.dwFlags=KEYEVENTF_KEYUP;
+        if(SendInput(2,in,sizeof(INPUT))!=2)return report(77,"SKIP: synthetic physical typing unavailable.");
+        Sleep(100);
+    }
+    if(!exact_text(host,L"ghbdtn"))return report(77,"SKIP: actual stock literal typing not proven.");
+    std::cout<<"PASS: actual ordinary stock physical typing remained literal."<<std::endl;
+    if(!set_selection(host,{0,6}))return report(77,"SKIP: typed synthetic selection unavailable.");
+    Stage typedStage=Stage::None;
+    const auto typed=wait_prepare(host,automation.Get(),L"ghbdtn",{0,6},&typedStage);
+    if(!typed){
+        std::cout<<"Typed selection proof stage: "<<stage_name(typedStage)<<std::endl;
+        return report(77,"SKIP: bounded typed selection method not proven.");
+    }
+    if(typed->replacement!=L"привет"||!apply(host,automation.Get(),*typed))
+        return report(2,"FAIL: actual typed selected-word replacement.");
+    if(!owned(host))return report(77,"SKIP: focus not retained for native Ctrl+Z.");
+    INPUT ctrlz[4]{};
+    for(auto& k:ctrlz)k.type=INPUT_KEYBOARD;
+    ctrlz[0].ki.wVk=VK_CONTROL;ctrlz[1].ki.wVk='Z';
+    ctrlz[2].ki.wVk='Z';ctrlz[2].ki.dwFlags=KEYEVENTF_KEYUP;
+    ctrlz[3].ki.wVk=VK_CONTROL;ctrlz[3].ki.dwFlags=KEYEVENTF_KEYUP;
+    if(SendInput(4,ctrlz,sizeof(INPUT))!=4)return report(77,"SKIP: synthetic native undo key unavailable.");
+    Sleep(200);
+    if(!exact_text(host,L"ghbdtn"))return report(2,"FAIL: actual native Ctrl+Z did not restore typed word.");
+    std::cout<<"PASS: selected physical stock-layout word repaired; native Ctrl+Z restored original."<<std::endl;
+    // Establish the selected-word provider on a known synthetic document
+    // before counting a real selection pass; no fallback between methods.
     const std::wstring sample=L"hello ghbdtn end";
     if(!set_fixture(host,sample,{6,12}))return report(77,"SKIP: synthetic selection unavailable.");
     Stage stage=Stage::None;
     auto plan=wait_prepare(host,automation.Get(),sample,{6,12},&stage);
     if(!plan){
         std::cout<<"Selection proof stage: "<<stage_name(stage)<<std::endl;
-        return report(77,"SKIP: exact bounded UIA selection path not proven.");
+        return report(77,"SKIP: selected-word path not proven.");
     }
     if(plan->replacement!=L"привет"||!apply(host,automation.Get(),*plan)||!undo(host,sample))
         return report(2,"FAIL: stock selected layout repair or native undo.");
@@ -256,5 +322,9 @@ int wmain(){
     const std::wstring newText=L"other ghbdtn end";
     if(!changed||!set_fixture(host,newText,{6,12})||apply(host,automation.Get(),*changed)||!exact_text(host,newText))
         return report(9,"FAIL: intervening text change accepted.");
-    return report(0,"STOCK_NOTEPAD_SELECTION_PASS: reverse layout, typo, exact native undo, protected/partial/collapsed and moved/stale refusals; research only.");
+#ifdef CYBTYPE_RESEARCH_WIN32_LINE
+    return report(0,"STOCK_NOTEPAD_LINE_SELECTION_PASS: actual stock typing, reverse layout, typo, native undo, protected/partial/collapsed and moved/stale refusals; research only.");
+#else
+    return report(0,"STOCK_NOTEPAD_UIA_SELECTION_PASS: actual stock typing, reverse layout, typo, native undo, protected/partial/collapsed and moved/stale refusals; research only.");
+#endif
 }

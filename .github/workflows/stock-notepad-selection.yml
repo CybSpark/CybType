@@ -1,6 +1,12 @@
 name: Stock Windows Notepad selected-word research
 on:
   workflow_dispatch:
+    inputs:
+      method:
+        description: Explicit research path (not a fallback)
+        type: choice
+        options: [line, uia]
+        default: line
   push:
     branches: [preview/word-unified]
     paths:
@@ -16,7 +22,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
           persist-credentials: false
-      - run: research\stock-notepad\build.cmd
+      - run: research\stock-notepad\build.cmd ${{ inputs.method || 'line' }}
         shell: cmd
       - name: Actual owned synthetic Notepad, ordinary keyboard, no TSF registration
         shell: pwsh

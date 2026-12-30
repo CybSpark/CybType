@@ -9,7 +9,16 @@ system-wide automatic correction mechanism.
 
 The fixture locates only its own process and unique multiline classic Edit
 control, checks focus, writable/non-password style and exact stock layout,
-then reads only the bounded selected word through UI Automation TextPattern.
+then attempts one of two deliberately separate test builds:
+- UI Automation TextPattern selected word (historical actual host returned
+  no TextPattern, run 52647006749; no UIA correction was proved).
+- Classic Unicode Edit's bounded single-line path. The current line count,
+  length, indexes and selection must prove one unwrapped short line (≤80
+  characters) and the EM_GETLINE payload must exactly match the known
+  synthetic fixture before the selected word can be used. This is not a
+  fallback for arbitrary UI Automation fields. The line-only compile mode
+  does not invoke UI Automation. Both builds additionally verify actual
+  synthetic physical typing using the existing stock layout.
 The independently known synthetic document and absolute Win32 selection
 offsets are checked before the explicit equal-length Rust word correction and
 again before replacement. The native edit control's selection replacement and
@@ -30,5 +39,7 @@ Primary API references:
 - [UI Automation GetCurrentPatternAs](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-getcurrentpatternas)
 - [UI Automation selected text ranges](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationtextpattern-getselection)
 - [Win32 EM_GETSEL](https://learn.microsoft.com/en-us/windows/win32/controls/em-getsel)
+- [Win32 EM_GETLINE](https://learn.microsoft.com/en-us/windows/win32/controls/em-getline)
+- [Win32 EM_GETLINECOUNT and wrapping](https://learn.microsoft.com/en-us/windows/win32/controls/em-getlinecount)
 - [Win32 EM_REPLACESEL](https://learn.microsoft.com/en-us/windows/win32/controls/em-replacesel)
 - [TSF active profile type](https://learn.microsoft.com/en-us/windows/win32/api/msctf/nf-msctf-itfinputprocessorprofilemgr-getactiveprofile)
