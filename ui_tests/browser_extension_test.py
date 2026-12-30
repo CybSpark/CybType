@@ -899,6 +899,77 @@ def main():
                     action("!");type_text("ghbdtn ");expect_value("#main","Привет ghbdtn ")
                     page.reload();prime();type_text("ghbdtn ");expect_value("#main","Привет ");off()
                     print("ISOLATED WORLD: same engine on repeat toggle; stale API stopped, fresh reload activates normally.")
+                    # Delay only the actual worker's internal preference read in
+                    # this isolated fixture. The real action snapshot has already
+                    # run. Same-origin reloads retain activeTab authority, but
+                    # must not inherit the previous document's consent.
+                    def begin_delayed_action():
+                        worker.evaluate("""() => {
+                          const original=preferencesForGesture;
+                          let release;
+                          const gate={blocked:false,release:()=>release?.(),
+                            restore:()=>{preferencesForGesture=original;delete globalThis.__cybTestGestureGate;}};
+                          globalThis.__cybTestGestureGate=gate;
+                          preferencesForGesture=async()=>{
+                            if(!gate.blocked){gate.blocked=true;await new Promise(r=>release=r);}
+                            return original();
+                          };
+                        }""")
+                        cdp.send("Extensions.triggerAction",{"id":ext_id,"targetId":target})
+                        for _ in range(40):
+                            if worker.evaluate("()=>globalThis.__cybTestGestureGate?.blocked===true"):return
+                            page.wait_for_timeout(100)
+                        raise AssertionError("toolbar gesture did not reach delayed synthetic preferences")
+                    def finish_delayed_action():
+                        worker.evaluate("()=>globalThis.__cybTestGestureGate?.release()")
+                        for _ in range(50):
+                            if worker.evaluate("()=>pendingActions.size===0"):break
+                            page.wait_for_timeout(100)
+                        else:raise AssertionError("pending toolbar action did not finish")
+                        worker.evaluate("()=>globalThis.__cybTestGestureGate?.restore()")
+                    def restore_delayed_action():
+                        worker.evaluate("()=>{globalThis.__cybTestGestureGate?.release();globalThis.__cybTestGestureGate?.restore();}")
+                    # Focus moves to another ordinary field before settings
+                    # arrive: the original gesture cannot authorize it.
+                    page.goto(url);page.locator("#main").click()
+                    try:
+                        begin_delayed_action();page.locator("#other").click()
+                        finish_delayed_action()
+                        assert badge()!="ON"
+                        type_text("ghbdtn ");expect_value("#other","ghbdtn ")
+                    finally:restore_delayed_action()
+                    page.locator("#other").fill("");action("ON");type_text("ghbdtn ");expect_value("#other","Привет ");off()
+                    # Reload the exact same URL while a toolbar action is
+                    # pending. Its old document may not arm the new one.
+                    page.goto(url);page.locator("#main").click()
+                    try:
+                        begin_delayed_action();page.reload();page.locator("#main").click()
+                        finish_delayed_action()
+                        assert badge()!="ON"
+                        type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    finally:restore_delayed_action()
+                    page.locator("#main").fill("");action("ON");type_text("ghbdtn ");expect_value("#main","Привет ");off()
+                    # An impatient second click cancels an outstanding action,
+                    # not a second concurrent observer or unintended activation.
+                    page.goto(url);page.locator("#main").click()
+                    try:
+                        begin_delayed_action();cdp.send("Extensions.triggerAction",{"id":ext_id,"targetId":target})
+                        for _ in range(40):
+                            if worker.evaluate("()=>[...pendingActions.values()].some(r=>r.cancelled)"):break
+                            page.wait_for_timeout(100)
+                        else:raise AssertionError("rapid second action was not cancelled")
+                        finish_delayed_action()
+                        assert badge()!="ON"
+                        type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    finally:restore_delayed_action()
+                    page.locator("#main").fill("");action("ON");type_text("ghbdtn ");expect_value("#main","Привет ");off()
+                    # Same-document navigation via history API invalidates
+                    # an already armed field, even without a new document.
+                    page.goto(url);prime()
+                    page.evaluate("history.pushState(null,'','#fixture-navigation')")
+                    type_text("ghbdtn ");expect_value("#main","ghbdtn ")
+                    print("DOCUMENT-BOUND GESTURE: actual delayed focus/reload/second-click cancellation, same-document navigation refusal and fresh explicit activation.")
+
                     assert not errors,errors
                     assert all(req.startswith(url) for req in requests),requests
                     print("PASS: real extension action, opt-in field-only correction, double Shift/F8, safe code/paste/caret, plaintext-only editor including undo, protected/marked-up fields, navigation and no external page requests.")

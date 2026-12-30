@@ -221,7 +221,7 @@
     if(!ordinaryAccessibleLabels(el)||sensitiveForm(el.form||el.closest('form')))return false;
     return true;
   }
-  function focused(s){return session===s&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(hostType(s.el)===s.adapter&&richBlock(s.el,s.block)));}
+  function focused(s){return session===s&&location.href===s.pageUrl&&document.activeElement===s.el&&document.visibilityState==='visible'&&eligible(s.el)&&(!s.block||(hostType(s.el)===s.adapter&&richBlock(s.el,s.block)));}
   function reset(s){s.start=-1;s.buffer='';s.pending=null;s.undo=null;s.shift=null;s.lastShift=null;s.lineSafe=false;s.advance=null;s.initial=false;s.punct=null;s.rebound=false;}
   function stop(notify=true){
     if(session){const s=session;session=null;s.abort.abort();reset(s);}
@@ -501,7 +501,7 @@
       shortcuts:prose?Object.fromEntries(config.shortcuts):{},
       rules:{...base.rules,abbreviations:prose}};
     const capitalsSettings={...activeSettings,rules:{...activeSettings.rules,capitals:true}};
-    const s={el,block,adapter,abort:new AbortController(),writing:false,
+    const s={el,block,adapter,pageUrl:location.href,abort:new AbortController(),writing:false,
       activeSettings,capitalsSettings,node:valueField(el)||block?null:el.firstChild};session=s;reset(s);
     const on=(target,type,fn)=>target.addEventListener(type,fn,{signal:s.abort.signal,capture:true});
     on(el,'beforeinput',e=>before(s,e));on(el,'input',e=>input(s,e));
@@ -510,6 +510,8 @@
     on(el,'pointerdown',()=>reset(s));on(el,'blur',()=>stop());
     on(document,'visibilitychange',()=>{if(document.visibilityState!=='visible')stop();});
     on(window,'pagehide',()=>stop());
+    on(window,'popstate',()=>{if(location.href!==s.pageUrl)stop();});
+    on(window,'hashchange',()=>{if(location.href!==s.pageUrl)stop();});
     return 'on';
   }
   globalThis.CybTypeBrowserPreview=Object.freeze({version:chrome.runtime.getManifest().version,toggle});

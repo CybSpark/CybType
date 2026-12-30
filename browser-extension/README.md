@@ -251,3 +251,12 @@ The six exact greeting/vocative comma pairs require a proven fresh sentence
 or ordinary line start in the active, bounded field. A shifted two-word
 mid-line buffer cannot infer that proof. Other exact correction rules and
 permissions remain unchanged; no preceding document text is scanned.
+
+### 0.2.17 document-bound toolbar activation
+
+Chrome/Chromium 106+ document IDs bind a click to a single top-level document and
+the focused element before preferences are loaded. Same-origin navigation,
+focus drift and a second action during pending activation fail closed. No field
+value is read for this proof, no extra permissions are requested, and the short
+reference is never stored. Reload the page and explicitly click again if
+activation is refused.

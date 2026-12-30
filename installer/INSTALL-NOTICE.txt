@@ -16,7 +16,10 @@ views and the old uninstaller's ACL, then invokes its standard removal and
 waits for confirmation before installing into the new build directory. No
 separate removal or Windows restart is required for a successful update.
 Restart the editor to load the new module. The local personal rules and
-exclusions are preserved. This preview is a full small replacement package,
+exclusions are preserved.
+The bundled offline editor shows a deterministic content fingerprint in its
+footer; that is not a digital signature or the native module build identity.
+Match the control-panel build and BUILD-ENVIRONMENT.txt when testing updates. This preview is a full small replacement package,
 not a binary delta or background downloader. If replacement setup fails after
 removal, the previous unsigned preview is not automatically restored;
 keep the verified previous installer available. Never disable UAC or system
