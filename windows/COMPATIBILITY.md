@@ -30,24 +30,32 @@ hook, clipboard monitor or background text collection to bridge this gap.
 
 ## Exact downloadable preview (30 December 2026)
 
-Runtime source [50a3e0f](https://github.com/CybSpark/CybType/tree/50a3e0f9fa443202af756eee46b8733bf885010e).
+Runtime source [55c45fc](https://github.com/CybSpark/CybType/tree/55c45fc8f6f5d596154a55fd3f7bab0a365fb824).
 See the [preview release notes](../release-notes/2026-12-30-preview.md) for all
 changes, exact downloads and checksums. The current native and standard
 packages are distinct paths, not a single universal keyboard. [One-pass acceptance checklist (RU)](../docs/QUICK-ACCEPTANCE.md).
+The installer bundles an earlier compatibility revision (50a3e0f); match the
+actual archive's BUILD-ENVIRONMENT.txt and its verified run, not the older
+reference in the bundled guide.
 
-- [Windows synthetic UI](https://github.com/CybSpark/CybType/actions/runs/52637972434),
-  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52637972414)
-  and [dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52644525528):
+- [Windows synthetic UI and contextual greeting tests](https://github.com/CybSpark/CybType/actions/runs/52652020729),
+  [native browser pass-through](https://github.com/CybSpark/CybType/actions/runs/52652020727)
+  and [exact final dual-architecture installer](https://github.com/CybSpark/CybType/actions/runs/52656630494):
   actual classic Notepad/RichEdit and guarded scope/undo; standard RU/EN
   preserved throughout install, upgrade and removal, no forced restart.
   Word was absent from the hosted runner, and real ChatGPT Desktop was not tested.
-- [Browser 0.2.15](https://github.com/CybSpark/CybType/actions/runs/52644525527):
+- [Browser 0.2.17](https://github.com/CybSpark/CybType/actions/runs/52656630506):
   actual local Chromium plain and rich-editor fixtures, model parity, protected
-  relabel/technical pass-through and reversible preference transfer.
-- [Own local editor acceptance](https://github.com/CybSpark/CybType/actions/runs/52644525453): long ordinary lines, selected complete words, exact manual range, explicit fresh completions, Undo and technical/partial refusal. No new native or extension automatic behavior.
-- [Cross-runtime lexical audit](https://github.com/CybSpark/CybType/actions/runs/52644525520):
-  147,829 exact bounded decisions agree; 382,808 source-word/pair cases
-  unchanged in both engines. This is engine evidence, not app latency.
+  relabel/technical pass-through, reversible preference transfer and document-bound
+  activation with focus/navigation cancellation.
+- [Exact final own local editor acceptance](https://github.com/CybSpark/CybType/actions/runs/52656630519):
+  71 JavaScript tests and actual Chromium; long ordinary lines, selected complete
+  words, exact manual range, explicit fresh completions, contextual greetings,
+  long-token interaction, Undo, technical/partial refusal and hashed offline CSP.
+- [Cross-runtime lexical/contextual audit](https://github.com/CybSpark/CybType/actions/runs/52652020762):
+  147,829 exact bounded legacy decisions and 1,500 contextual decisions agree;
+  382,808 source-word/pair cases unchanged in both engines. This is engine
+  evidence, not app latency.
 - [Exact independent Rust and UI regression](https://github.com/CybSpark/CybType/actions/runs/52620199415)
   and [additional bounded FFI audit](https://github.com/CybSpark/CybType/actions/runs/52621388022):
   synthetic engine evidence, not end-to-end app compatibility.
