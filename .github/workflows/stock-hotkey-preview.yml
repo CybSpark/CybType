@@ -35,7 +35,7 @@ jobs:
           if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned fixture timed out'}
           Get-Content hotkey-tests.txt,hotkey-errors.txt
           if($p.ExitCode -ne 0){throw "Hotkey fixture failed: $($p.ExitCode)"}
-          foreach($marker in @('PASS: original Rust corrections','PASS: explicit preview did not write','PASS: actual registered Windows hotkey')){
+          foreach($marker in @('PASS: original Rust corrections','PASS: explicit preview did not write','PASS: actual registered Windows hotkey','PASS: real input in editable panel')){
             if(!(Select-String -Quiet -SimpleMatch $marker hotkey-tests.txt)){throw "Missing acceptance: $marker"}
           }
           Check-Stock
@@ -55,6 +55,26 @@ jobs:
           name: CybType-Hotkey-Windows-x64-preview
           path: CybType-Hotkey-Windows-x64.zip
           if-no-files-found: error
+      - name: Test targeted legacy profile cleanup in disposable runner
+        id: profiles
+        shell: pwsh
+        continue-on-error: true
+        run: |
+          $exe=(Resolve-Path windows-hotkey/dist/profiles_tests.exe).Path
+          $p=Start-Process -FilePath $exe -ArgumentList '--synthetic-test' -NoNewWindow -PassThru -RedirectStandardOutput profile-tests.txt -RedirectStandardError profile-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Profile fixture timed out'}
+          Get-Content profile-tests.txt,profile-errors.txt
+          if($p.ExitCode -ne 0){throw "Profile fixture failed: $($p.ExitCode)"}
+          if(!(Select-String -Quiet -SimpleMatch 'PASS: disposable two-profile fixture disabled' profile-tests.txt)){throw 'Missing cleanup acceptance'}
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+          Get-FileHash windows-hotkey/dist/CybTypeProfiles.exe -Algorithm SHA256
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.profiles.outcome == 'success'
+        with:
+          name: CybType-legacy-profile-cleanup-preview
+          path: windows-hotkey/dist/CybTypeProfiles.exe
+          if-no-files-found: error
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -62,4 +82,6 @@ jobs:
           path: |
             hotkey-tests.txt
             hotkey-errors.txt
+            profile-tests.txt
+            profile-errors.txt
           if-no-files-found: warn

@@ -11,7 +11,7 @@
 #include "fragment.hpp"
 namespace {
 constexpr int HotkeyId=101,TrayId=1,TrayMsg=WM_APP+5;
-constexpr int ReadId=201,CopyId=202,UndoId=203,PauseId=204,InitialId=205,AltId=206,ClearId=207;
+constexpr int ReadId=201,CopyId=202,UndoId=203,PauseId=204,InitialId=205,AltId=206,ClearId=207,SourceId=208,CorrectId=209;
 constexpr int MenuShow=211,MenuPause=212,MenuQuit=213;
 struct ClipboardContent {std::wstring text;DWORD sequence=0;};
 void erase(std::wstring& text){if(!text.empty())SecureZeroMemory(text.data(),text.size()*sizeof(wchar_t));text.clear();}
@@ -69,10 +69,10 @@ WriteResult write_plain(HWND window,std::wstring_view text,DWORD expected,DWORD&
 }
 struct App {
  HWND window=nullptr,original=nullptr,corrected=nullptr,status=nullptr,read=nullptr,copy=nullptr,undo=nullptr,
-      pause=nullptr,initial=nullptr,alt=nullptr,clear=nullptr,source_label=nullptr,result_label=nullptr,
+      pause=nullptr,initial=nullptr,alt=nullptr,clear=nullptr,correct=nullptr,source_label=nullptr,result_label=nullptr,
       heading=nullptr,guide=nullptr;
  HFONT font=nullptr,title_font=nullptr;
- bool enabled=false,alternate=false,tray=false,copied=false;
+ bool enabled=false,alternate=false,tray=false,copied=false,changing_source=false,manual_source=false;
  ClipboardContent input;
  std::wstring output;
  DWORD output_seq=0;
@@ -90,8 +90,32 @@ struct App {
    EnableWindow(undo,copied&&output_seq);
  }
  void clear_text(){
-   erase(input.text);erase(output);input.sequence=output_seq=0;copied=false;
-   SetWindowTextW(original,L"");SetWindowTextW(corrected,L"");sync();
+   erase(input.text);erase(output);input.sequence=output_seq=0;copied=false;manual_source=false;
+   changing_source=true;SetWindowTextW(original,L"");changing_source=false;
+   SetWindowTextW(corrected,L"");sync();
+ }
+ void source_changed(){
+   if(changing_source||!corrected)return;
+   // Invalidate prior preview/undo but do not read user text on each edit.
+   erase(input.text);erase(output);input.sequence=output_seq=0;copied=false;manual_source=true;
+   SetWindowTextW(corrected,L"");sync();
+   note(L"Текст изменён. Нажми «Исправить текст» или горячую клавишу в панели.");
+ }
+ bool correct_typed(){
+   const int n=GetWindowTextLengthW(original);
+   erase(input.text);erase(output);input.sequence=output_seq=0;copied=false;manual_source=true;
+   SetWindowTextW(corrected,L"");sync();
+   if(n<=0||static_cast<std::size_t>(n)>hotkey::MaxText){note(L"Введи текст до 4096 символов.");return false;}
+   std::wstring chars(static_cast<std::size_t>(n)+1,L'\0');
+   const auto got=GetWindowTextW(original,chars.data(),n+1);
+   if(got!=n){erase(chars);note(L"Не удалось прочитать поле.");return false;}
+   chars.resize(n);
+   if(!hotkey::valid_utf16(chars)){erase(chars);note(L"Неподдерживаемые символы.");return false;}
+   input.text=std::move(chars);
+   // No clipboard content is read in manual editor mode. A later copy
+   // remains conditional on this snapshot of the clipboard sequence.
+   input.sequence=GetClipboardSequenceNumber();
+   compute();return true;
  }
  bool key_on(bool use_alternate){
    if(enabled)UnregisterHotKey(window,HotkeyId);
@@ -117,7 +141,8 @@ struct App {
  bool load_explicit(){
    clear_text();
    if(!read_plain(window,input)){note(L"Нет доступного обычного текста (до 4096 символов). Скопируй фрагмент заново.");return false;}
-   SetWindowTextW(original,input.text.c_str());compute();return true;
+   changing_source=true;SetWindowTextW(original,input.text.c_str());changing_source=false;
+   compute();return true;
  }
  bool copy_explicit(){
    if(copied||!input.sequence||output.empty()||output==input.text)return false;
@@ -141,14 +166,16 @@ struct App {
    font=CreateFontW(-MulDiv(11,dpi,72),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
    title_font=CreateFontW(-MulDiv(19,dpi,72),0,0,0,FW_SEMIBOLD,FALSE,FALSE,FALSE,DEFAULT_CHARSET,0,0,CLEARTYPE_QUALITY,0,L"Segoe UI");
    heading=make(L"STATIC",L"CybType  ·  Исправление текста",SS_LEFT);SendMessageW(heading,WM_SETFONT,reinterpret_cast<WPARAM>(title_font),TRUE);
-   guide=make(L"STATIC",L"Выдели текст → Ctrl+C → Ctrl+Alt+F8 (или выбранная комбинация).\nПроверь результат, скопируй и вставь обратно. Штатные RU/EN не меняются.",SS_LEFT);
+   guide=make(L"STATIC",L"Печатай или вставляй текст слева. Нажми «Исправить текст».\nИз другого приложения: Ctrl+C → Ctrl+Alt+F8. Штатные RU/EN не меняются.",SS_LEFT);
    source_label=make(L"STATIC",L"Исходный текст",SS_LEFT);
-   original=make(L"EDIT",L"",WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);
+   original=make(L"EDIT",L"",WS_VSCROLL|ES_MULTILINE|ES_AUTOVSCROLL|WS_TABSTOP,SourceId,WS_EX_CLIENTEDGE);
+   SendMessageW(original,EM_SETLIMITTEXT,hotkey::MaxText+1,0);
    result_label=make(L"STATIC",L"Исправленный текст",SS_LEFT);
    corrected=make(L"EDIT",L"",WS_VSCROLL|ES_MULTILINE|ES_READONLY|ES_AUTOVSCROLL|WS_TABSTOP,0,WS_EX_CLIENTEDGE);
    initial=make(L"BUTTON",L"Фрагмент начинается с предложения",BS_AUTOCHECKBOX|WS_TABSTOP,InitialId);
-   read=make(L"BUTTON",L"Исправить из буфера",BS_PUSHBUTTON|WS_TABSTOP,ReadId);
-   copy=make(L"BUTTON",L"Скопировать результат",BS_PUSHBUTTON|WS_TABSTOP,CopyId);
+   read=make(L"BUTTON",L"Из буфера",BS_PUSHBUTTON|WS_TABSTOP,ReadId);
+   correct=make(L"BUTTON",L"Исправить текст",BS_PUSHBUTTON|WS_TABSTOP,CorrectId);
+   copy=make(L"BUTTON",L"Скопировать",BS_PUSHBUTTON|WS_TABSTOP,CopyId);
    undo=make(L"BUTTON",L"Вернуть исходный",BS_PUSHBUTTON|WS_TABSTOP,UndoId);
    pause=make(L"BUTTON",L"Пауза",BS_PUSHBUTTON|WS_TABSTOP,PauseId);
    alt=make(L"BUTTON",L"Выбрать Ctrl+Shift+F8",BS_PUSHBUTTON|WS_TABSTOP,AltId);
@@ -158,7 +185,7 @@ struct App {
    nid.uCallbackMessage=TrayMsg;nid.hIcon=LoadIconW(nullptr,IDI_APPLICATION);
    wcscpy_s(nid.szTip,L"CybType — явное исправление текста");
    tray=Shell_NotifyIconW(NIM_ADD,&nid)!=FALSE;
-   if(!key_on(false))key_on(true);sync();
+   if(!key_on(false))key_on(true);sync();SetFocus(original);
  }
  void layout(int w,int h){
    const int margin=18,gap=12,area=w-2*margin,half=(area-gap)/2;
@@ -171,9 +198,11 @@ struct App {
    MoveWindow(corrected,margin+half+gap,y+25,half,box_h,TRUE);
    MoveWindow(initial,margin,bottom+4,area,25,TRUE);
    const int col=(area-2*gap)/3;
-   MoveWindow(read,margin,bottom+34,col,32,TRUE);
-   MoveWindow(copy,margin+col+gap,bottom+34,col,32,TRUE);
-   MoveWindow(undo,margin+2*(col+gap),bottom+34,col,32,TRUE);
+   const int q=(area-3*gap)/4;
+   MoveWindow(read,margin,bottom+34,q,32,TRUE);
+   MoveWindow(correct,margin+q+gap,bottom+34,q,32,TRUE);
+   MoveWindow(copy,margin+2*(q+gap),bottom+34,q,32,TRUE);
+   MoveWindow(undo,margin+3*(q+gap),bottom+34,q,32,TRUE);
    MoveWindow(pause,margin,bottom+75,col,31,TRUE);
    MoveWindow(alt,margin+col+gap,bottom+75,col,31,TRUE);
    MoveWindow(clear,margin+2*(col+gap),bottom+75,col,31,TRUE);
@@ -205,12 +234,18 @@ LRESULT CALLBACK Wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  case WM_SIZE:if(app.heading&&p!=SIZE_MINIMIZED)app.layout(LOWORD(l),HIWORD(l));return 0;
  case WM_HOTKEY:
    // No low-level hooks or key stream, only this explicitly registered chord.
-   if(p==HotkeyId&&app.enabled){++app.chord_events;app.show();app.load_explicit();}
+   if(p==HotkeyId&&app.enabled){
+     ++app.chord_events;
+     const bool editor=GetForegroundWindow()==w&&app.manual_source&&GetWindowTextLengthW(app.original)>0;
+     app.show();if(editor)app.correct_typed();else app.load_explicit();
+   }
    return 0;
  case WM_COMMAND:
    switch(LOWORD(p)){
+   case SourceId:if(HIWORD(p)==EN_CHANGE)app.source_changed();break;
    case ReadId:app.load_explicit();break;
-   case InitialId:if(app.input.sequence&&!app.copied)app.compute();break;
+   case CorrectId:app.correct_typed();break;
+   case InitialId:if(!app.input.text.empty()&&!app.copied)app.compute();break;
    case CopyId:app.copy_explicit();break;
    case UndoId:app.restore_explicit();break;
    case PauseId:case MenuPause:if(app.enabled)app.key_off();else app.key_on(app.alternate);break;
@@ -312,6 +347,29 @@ int wmain(){
  pump(200);if(app.chord_events!=paused||!app.input.text.empty()||!actual(L"recieve"))return 22;
  if(!app.key_on(app.alternate))return 23;
  std::cout<<"PASS: actual registered Windows hotkey invoked preview; pause unregistered it without consuming typing.\n";
+ // Ordinary typing in this own editable field, without reading clipboard.
+ app.clear_text();
+ if((GetWindowLongPtrW(app.original,GWL_STYLE)&ES_READONLY)||!put(L"unchanged sentinel"))return 27;
+ SetForegroundWindow(w);SetFocus(app.original);pump(80);
+ if(GetForegroundWindow()!=w||GetFocus()!=app.original)return 28;
+ const wchar_t* typed=L"ghbdtn";
+ for(auto p=typed;*p;++p){
+   INPUT pair[2]{};pair[0].type=pair[1].type=INPUT_KEYBOARD;
+   pair[0].ki.wScan=pair[1].ki.wScan=*p;
+   pair[0].ki.dwFlags=KEYEVENTF_UNICODE;pair[1].ki.dwFlags=KEYEVENTF_UNICODE|KEYEVENTF_KEYUP;
+   if(SendInput(2,pair,sizeof(INPUT))!=2)return 29;
+ }
+ pump(100);
+ if(GetWindowTextLengthW(app.original)!=6||!app.manual_source||!app.input.text.empty())return 30;
+ const auto before=app.chord_events;
+ if(SendInput(6,keys,sizeof(INPUT))!=6)return 31;
+ pump(200);
+ if(app.chord_events!=before+1||app.input.text!=L"ghbdtn"||app.output!=L"привет"||!actual(L"unchanged sentinel"))return 32;
+ if(!app.copy_explicit()||!actual(L"привет"))return 33;
+ SetWindowTextW(app.original,L"recieve");pump(50);
+ if(app.copied||!app.output.empty()||app.restore_explicit()||!actual(L"привет")||
+    !app.correct_typed()||app.output!=L"receive")return 34;
+ std::cout<<"PASS: real input in editable panel, hotkey corrected typed text; further edit revoked old undo.\n";
  DestroyWindow(w);return 0;
 }
 #endif

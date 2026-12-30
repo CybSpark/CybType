@@ -19,4 +19,6 @@ for /f "tokens=1,2,*" %%a in ('findstr /c:"native-static-libs:" dist\rust-native
 if not defined RUST_SYSTEM exit /b 5
 cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 main.cpp fragment.cpp ..\windows\rules.cpp /Fe:dist\CybTypeHotkey.exe /link /SUBSYSTEM:WINDOWS "%RUSTLIB%" %RUST_SYSTEM% user32.lib gdi32.lib shell32.lib || exit /b 1
 cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 /DCYBTYPE_HOTKEY_TEST main.cpp fragment.cpp ..\windows\rules.cpp /Fe:dist\hotkey_tests.exe /link /SUBSYSTEM:CONSOLE "%RUSTLIB%" %RUST_SYSTEM% user32.lib gdi32.lib shell32.lib || exit /b 1
+cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 profiles.cpp /Fe:dist\CybTypeProfiles.exe /link ole32.lib uuid.lib user32.lib || exit /b 1
+cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 /DCYBTYPE_PROFILE_TEST profiles.cpp /Fe:dist\profiles_tests.exe /link ole32.lib uuid.lib user32.lib || exit /b 1
 exit /b 0
