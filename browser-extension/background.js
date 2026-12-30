@@ -7,7 +7,7 @@ const labels = {
   off: ['', 'CybType: select an eligible editor, then click to enable'],
   denied: ['!', 'CybType: only eligible text fields and fresh supported paragraphs can be enabled']
 };
-const pendingActions=new Map(),activeDocuments=new Map();
+const pendingActions=new Map(),activeDocuments=new Map(),stopBarriers=new Map();
 const disabled=()=>({mode:'off',exceptions:[],words:[],shortcuts:[]});
 async function badge(tabId, state) {
   const [text,title] = labels[state] || labels.denied;
@@ -44,6 +44,18 @@ async function stopDocument(tabId,documentId,nonce=null){
   }catch{/* exact old document may already be gone; never target the replacement */}
   forgetActive(tabId,documentId);
 }
+// A stop/badge sequence must finish before a subsequent gesture can arm
+// the same document. Otherwise an older asynchronous stop may disable it.
+function queueStop(tabId,documentId,nonce=null,badgeOff=false){
+  const before=stopBarriers.get(tabId)??Promise.resolve();
+  const task=before.then(async()=>{
+    await stopDocument(tabId,documentId,nonce);
+    if(badgeOff)try{await badge(tabId,'off');}catch{}
+  });
+  stopBarriers.set(tabId,task);
+  task.finally(()=>{if(stopBarriers.get(tabId)===task)stopBarriers.delete(tabId);});
+  return task;
+}
 async function action(tab) {
   if (!Number.isInteger(tab?.id)) return;
   const tabId=tab.id,existing=pendingActions.get(tabId);
@@ -51,10 +63,11 @@ async function action(tab) {
     // A second click while activation is pending is a cancellation, not
     // another activation. Stop only the already identified exact document.
     existing.cancelled=true;
-    await stopDocument(tabId,existing.documentId??activeDocuments.get(tabId),existing.nonce);
-    if(pendingActions.get(tabId)===existing)try{await badge(tabId,'off');}catch{}
+    existing.stopPromise??=queueStop(tabId,existing.documentId??activeDocuments.get(tabId),existing.nonce);
+    await existing.stopPromise;
     return;
   }
+  if(stopBarriers.has(tabId))return; // retry after the preceding stop completes
   const request={tabId,nonce:crypto.randomUUID(),documentId:null,cancelled:false};
   pendingActions.set(tabId,request);
   let state='denied';
@@ -113,15 +126,19 @@ async function action(tab) {
   } catch {/* failure closes the exact document session below */}
   finally {
     if(request.cancelled||state==='denied'){
+      await request.stopPromise;
       await stopDocument(tabId,request.documentId??activeDocuments.get(tabId),request.nonce);
       if(request.cancelled)state='off';
     }
     try{await badge(tabId,state);}catch{}
     // A navigation or second click can arrive while setting the badge.
     if(request.cancelled&&state!=='off'){
+      await request.stopPromise;
       await stopDocument(tabId,request.documentId,request.nonce);
       try{await badge(tabId,'off');}catch{}
     }
+    // A second click may even arrive while the final off badge is pending.
+    await request.stopPromise;
     if(pendingActions.get(tabId)===request)pendingActions.delete(tabId);
   }
 }
@@ -130,17 +147,27 @@ chrome.runtime.onMessage.addListener((message,sender)=>{
   if(sender.id!==chrome.runtime.id||sender.frameId!==0||!Number.isInteger(sender.tab?.id)||message?.type!=='cybtype-disarmed')return;
   const tabId=sender.tab.id,known=activeDocuments.get(tabId),pending=pendingActions.get(tabId);
   if(known&&sender.documentId!==known)return;
-  if(pending?.documentId&&sender.documentId!==pending.documentId)return;
-  if(pending&&pending.documentId&&pending.documentId===sender.documentId)pending.cancelled=true;
+  if(pending){
+    if(pending.documentId&&pending.documentId===sender.documentId){
+      pending.cancelled=true;
+      forgetActive(tabId,sender.documentId);
+    }
+    return; // the pending gesture owns its final badge
+  }
   forgetActive(tabId,sender.documentId);
-  badge(tabId,'off').catch(()=>{});
+  queueStop(tabId,null,null,true);
 });
 chrome.tabs.onUpdated.addListener((tabId,change)=>{
   if(change.status!=='loading'&&typeof change.url!=='string')return;
   const pending=pendingActions.get(tabId),documentId=activeDocuments.get(tabId);
-  if(pending)pending.cancelled=true;
-  if(documentId){activeDocuments.delete(tabId);stopDocument(tabId,documentId).catch(()=>{});}
-  badge(tabId,'off').catch(()=>{});
+  if(documentId)activeDocuments.delete(tabId);
+  if(pending){
+    pending.cancelled=true;
+    const known=pending.documentId??documentId;
+    if(known)pending.stopPromise??=queueStop(tabId,known,pending.nonce);
+    return;
+  }
+  queueStop(tabId,documentId,null,true);
 });
 chrome.tabs.onRemoved.addListener(tabId=>{
   const pending=pendingActions.get(tabId);

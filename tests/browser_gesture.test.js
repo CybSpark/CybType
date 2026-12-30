@@ -10,7 +10,7 @@ const source=fs.readFileSync(path.join(__dirname,'../browser-extension/backgroun
 function fixture(){
  const selected=()=>Object.defineProperty({},'value',{get(){throw Error('The proof must not read editor text');}});
  const url='https://synthetic.invalid/';
- let serial=0,clock=0,hold=null;
+ let serial=0,clock=0,hold=null,stopHold=null;
  const calls=[],events={};
  const page=(documentId,href=url)=>{
   const world=vm.createContext({document:{activeElement:selected(),visibilityState:'visible'},location:{href},
@@ -27,6 +27,9 @@ function fixture(){
     get:async()=>{if(hold){hold.started();await hold.gate;hold=null;}return {preferences:{mode:'smart',exceptions:[],words:[],shortcuts:[]}};}}},
   scripting:{executeScript:async ({target,args=[],func,files})=>{
    const at=state.page;
+   if(stopHold&&func&&func.toString().startsWith('token=>')){
+    const waiting=stopHold;stopHold=null;waiting.started();await waiting.gate;
+   }
    calls.push({target:JSON.parse(JSON.stringify(target)),files:!!files});
    if(target.documentIds&&target.documentIds[0]!==at.documentId)throw Error('That document is gone');
    let result;
@@ -47,7 +50,12 @@ function fixture(){
   const started=new Promise(resolve=>enter=resolve),gate=new Promise(resolve=>release=resolve);
   hold={started:enter,gate};return {started,release};
  };
- return {state,events,calls,tab,delayed,page,selected,setClock:n=>{clock=n;}};
+ const delayedStop=()=>{
+  let enter,release;
+  const started=new Promise(resolve=>enter=resolve),gate=new Promise(resolve=>release=resolve);
+  stopHold={started:enter,gate};return {started,release};
+ };
+ return {state,events,calls,tab,delayed,delayedStop,page,selected,setClock:n=>{clock=n;}};
 }
 test('gesture is bound to the exact document and focused element before storage',async()=>{
  const f=fixture(),gate=f.delayed(),run=f.events.clicked(f.tab());
@@ -91,4 +99,28 @@ test('expired/missing proof and failed trusted-context restriction cannot arm a 
  assert.equal(missing.state.page.active,false);assert.equal(missing.calls.filter(x=>x.files).length,0);
  const denied=fixture();denied.state.failStorage=true;await denied.events.clicked(denied.tab());
  assert.equal(denied.state.page.active,false);assert.equal(denied.state.badge,'OFF');assert.equal(denied.calls.filter(x=>x.files).length,0);
+});
+
+test('a late stop cannot disable a subsequent gesture in the same document',async()=>{
+ const f=fixture(),gate=f.delayed(),run=f.events.clicked(f.tab());
+ await gate.started;
+ const stop=f.delayedStop(),cancel=f.events.clicked(f.tab());
+ await stop.started;
+ gate.release();
+ await Promise.resolve();await Promise.resolve();
+ const repeat=f.events.clicked(f.tab());
+ stop.release();
+ await Promise.all([run,cancel,repeat]);
+ assert.equal(f.state.page.active,false);assert.equal(f.state.badge,'');
+ await f.events.clicked(f.tab());
+ assert.equal(f.state.page.active,true);assert.equal(f.state.badge,'ON');
+ const navigationStop=f.delayedStop();
+ f.events.updated(9,{url:f.state.page.href+'#next'});
+ await navigationStop.started;
+ f.state.page.href+='#next';f.state.page.world.location.href=f.state.page.href;
+ await f.events.clicked(f.tab()); // blocked until the old stop has finished
+ navigationStop.release();
+ await new Promise(resolve=>setImmediate(resolve));
+ assert.equal(f.state.page.active,false);assert.equal(f.state.badge,'');
+ await f.events.clicked(f.tab());assert.equal(f.state.page.active,true);
 });
