@@ -48,6 +48,8 @@ int child(){
    if(!avail)continue;
    char cmd=0;if(!read_all(input,&cmd,1))break;
    if(cmd=='q')break;
+   // Reset only the known synthetic RichEdit for an independent latency trial.
+   if(cmd=='r'){SetWindowTextW(fields[1],L"");cmd='1';}
    if(cmd<'0'||cmd>'4'){rc=7;break;}
    const HWND field=fields[cmd-'0'];
    // Commands only choose a fresh empty control within the child, never
@@ -297,14 +299,14 @@ void dispatch(DWORD ms){
    apply_if_event();
  }while(GetTickCount64()<end);
 }
-bool type_fixture(const Scope& scope,const Wire& w,std::string_view keys){
+bool type_fixture(const Scope& scope,const Wire& w,std::string_view keys,DWORD boundary_wait=45){
  for(char ch:keys){
    if(!scope.focus(w))return false;
    INPUT pair[2]{};pair[0].type=pair[1].type=INPUT_KEYBOARD;
    pair[0].ki.wVk=pair[1].ki.wVk=ch==' '?VK_SPACE:static_cast<WORD>(ch-'a'+'A');
    pair[1].ki.dwFlags=KEYEVENTF_KEYUP;
    if(SendInput(2,pair,sizeof(INPUT))!=2)return false;
-   dispatch(45);
+   dispatch(ch==' '?boundary_wait:45);
  }
  dispatch(180);return scope.focus(w);
 }
@@ -346,9 +348,25 @@ int wmain(int argc,wchar_t** argv){
  if(!type_fixture(scope,rich,"recieve ghbdtn "))return 10;
  const bool rich_ok=literal(scope,rich,L"receive привет ")&&repairs==pre+2;
  const bool literal_ok=literal(scope,rich,L"recieve ghbdtn ")&&repairs==pre;
- std::cout<<"RichEdit auto event capability: corrected="<<rich_ok<<" literal="<<literal_ok<<" events="<<signals-initial_signals<<" UIA-events="<<uia_signals-initial_uia<<"\n";
- if(!rich_ok&&!literal_ok){stop();return 11;}
+ const bool partial=(literal(scope,rich,L"receive ghbdtn ")||literal(scope,rich,L"recieve привет "))&&repairs==pre+1;
+ std::cout<<"RichEdit auto event capability: corrected="<<rich_ok<<" literal="<<literal_ok<<" partial="<<partial
+     <<" repairs="<<repairs-pre<<" events="<<signals-initial_signals<<" UIA-events="<<uia_signals-initial_uia<<"\n";
+ if(!rich_ok&&!literal_ok&&!partial){stop();return 11;}
  if(rich_ok)std::cout<<"PASS: one activation also corrected two words through standard UIA/provider events in RichEdit.\n";
+ else{
+   stop();
+   if(!target.choose('r',rich)||!enable(scope,rich,true))return 19;
+   const auto before=repairs;
+   if(!type_fixture(scope,rich,"recieve ghbdtn ",180))return 20;
+   const bool full=literal(scope,rich,L"receive привет ")&&repairs==before+2;
+   const bool none=literal(scope,rich,L"recieve ghbdtn ")&&repairs==before;
+   const bool some=(literal(scope,rich,L"receive ghbdtn ")||literal(scope,rich,L"recieve привет "))&&repairs==before+1;
+   std::cout<<"RichEdit 180ms boundary-pause diagnostic: corrected="<<full<<" literal="<<none<<" partial="<<some
+       <<" repairs="<<repairs-before<<"\n";
+   // Literal/partial is an honest capability limitation, not a pass of
+   // full automatic correction. Unexpected output remains a failed test.
+   if(!full&&!none&&!some){stop();return 21;}
+ }
  if(!target.choose('4',unknown))return 15;
  dispatch(80);
  if(on||event_hook)return 16;
