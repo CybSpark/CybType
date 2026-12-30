@@ -78,6 +78,19 @@ bool send_shift_letter(HWND own,WORD letter){
 bool enter(HWND own,const char* sequence){for(const char* c=sequence;*c;++c){WORD vk=*c==' '?VK_SPACE:static_cast<WORD>(*c-'a'+'A');if(!send_key(own,vk))return false;}return true;}
 bool enter_test(HWND own){return enter(own,"ghbdtn ");}
 bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowTextW(control,text,128);return std::wstring_view(text)==expected;}
+#ifdef CYBTYPE_TEST_DIAGNOSTICS
+using CounterRead=unsigned(WINAPI*)(unsigned*,unsigned);
+CounterRead diagnostic_counter_reader(HMODULE dll){
+ if(!dll)return nullptr;
+ auto proc=GetProcAddress(dll,"CybTypeSyntheticCounters");
+#ifdef _M_IX86
+ // MSVC exports this test-only stdcall function with its x86 decorated name.
+ if(!proc)proc=GetProcAddress(dll,"_CybTypeSyntheticCounters@8");
+#endif
+ return reinterpret_cast<CounterRead>(proc);
+}
+#endif
+
 // A separately named executable, NOT in the old process allowlist.
 // The fixture exercises real TSF key delivery in an arbitrary ordinary
 // application and verifies that application identity alone is insufficient.
@@ -88,8 +101,7 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global,bool 
 #ifdef CYBTYPE_TEST_DIAGNOSTICS
    HMODULE dll=GetModuleHandleW(L"CybTypeTsf.dll");
    if(dll){
-     using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
-     auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
+     auto f=diagnostic_counter_reader(dll);
      unsigned v[64]{};unsigned n=f?f(v,64):0;
 
      for(unsigned k=0;k<n&&k<Count;++k)out<<diagnostic_counter_names[k]<<"="<<v[k]<<" ";
@@ -606,8 +618,8 @@ int acceptance(HWND w){
            {
              SetFocus(normal);SetWindowTextW(normal,L"");pump(300);
              HMODULE dll=GetModuleHandleW(L"CybTypeTsf.dll");
-             using CounterRead=unsigned(WINAPI*)(unsigned*,unsigned);
-             auto counts=dll?reinterpret_cast<CounterRead>(GetProcAddress(dll,"CybTypeSyntheticCounters")):nullptr;
+             auto counts=diagnostic_counter_reader(dll);
+             if(!counts)out<<"Required test-only diagnostic export missing.\n";
              unsigned beforeCount[64]{},queuedCount[64]{},afterCount[64]{};
              auto part=[&](DWORD flags){if(GetForegroundWindow()!=w||GetFocus()!=normal)return false;INPUT in{};in.type=INPUT_KEYBOARD;in.ki.wVk=VK_SPACE;in.ki.dwFlags=flags;bool ok=SendInput(1,&in,sizeof(INPUT))==1;pump(100);return ok&&GetForegroundWindow()==w&&GetFocus()==normal;};
              bool sent=counts&&enter(w,"ghbdtn")&&counts(beforeCount,64)==Count&&part(0);
@@ -669,8 +681,7 @@ int acceptance(HWND w){
  HMODULE dll=GetModuleHandleW(L"CybTypeTsf.dll");
  if(!dll)out<<"diagnostics: TSF DLL not loaded in this process\n";
  else{
-   using Counters=unsigned(WINAPI*)(unsigned*,unsigned);
-   auto f=reinterpret_cast<Counters>(GetProcAddress(dll,"CybTypeSyntheticCounters"));
+   auto f=diagnostic_counter_reader(dll);
    unsigned values[64]{};unsigned n=f?f(values,64):0;
 
    for(unsigned k=0;k<n&&k<Count;++k)out<<diagnostic_counter_names[k]<<"="<<values[k]<<" ";
