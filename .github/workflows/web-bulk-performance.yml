@@ -1,0 +1,32 @@
+name: Browser whole-text performance
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'web/engine.js'
+      - 'web/frequency-data.js'
+      - 'tools/benchmark_web_bulk.js'
+      - 'tools/compare_web_engine.js'
+      - '.github/workflows/web-bulk-performance.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: previous
+          ref: 2472b4849871ee122f9e4cc32e05e67c14649bd6
+      - name: Exact whole-text results and alternating same-runner medians
+        run: |
+          node --version
+          node candidate/tools/compare_web_engine.js previous
+          node candidate/tools/benchmark_web_bulk.js previous

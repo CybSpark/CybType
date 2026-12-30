@@ -798,7 +798,9 @@ kbd {
   function makeChange(edits, start, end, before, after, rule) {
     if (before===after) return;
     if (before.length>160 || after.length>160) return;
-    edits.push({start,end,before,after,rule});
+    const edit={start,end,before,after,rule};
+    edits.push(edit);
+    return edit;
   }
   const interrogativeComma=new Set(['где', 'когда', 'почему', 'зачем', 'кто']);
   const interrogativeBefore=new Set(['знаю', 'узнал', 'узнала', 'забыл', 'забыла', 'помню', 'понял', 'поняла', 'понимаю', 'спросил', 'спросила', 'спросили', 'уточнил', 'уточнила', 'уточнили', 'уточни', 'уточните', 'выяснил', 'выяснила', 'выяснили', 'выясни', 'выясните', 'сказал', 'сказала', 'сказали', 'скажи', 'скажите', 'подскажи', 'подскажите', 'расскажи', 'расскажите', 'объяснил', 'объяснила', 'объясните', 'проверил', 'проверила', 'проверь', 'проверьте']);
@@ -857,7 +859,17 @@ kbd {
       }
       lineStart+=line.length+1;
     }
-    const inCode=t=>codeLine.has(text.lastIndexOf('\n',t.start-1)+1);
+    // Tokens are in source order. Assign each token's line once instead
+    // of rescanning the entire preceding line for every protected check.
+    let tokenLineStart=0,nextLineBreak=text.indexOf('\n');
+    for(const t of tokens){
+      while(nextLineBreak>=0&&nextLineBreak<t.start){
+        tokenLineStart=nextLineBreak+1;
+        nextLineBreak=text.indexOf('\n',tokenLineStart);
+      }
+      t.inCode=codeLine.has(tokenLineStart);
+    }
+    const inCode=t=>t.inCode;
     function sentenceStart(i,t) {
       if(i===0) return offset===0 && /^\s*[«“"(']*$/u.test(text.slice(0,t.ws));
       const prev=tokens[i-1];
@@ -896,12 +908,14 @@ kbd {
           continue;
         }
       }
-      let next=t.word;
+      let next=t.word, tokenEdit;
       function update(after,rule) {
         if(after!==next && (rule==='abbreviations'||(!c.exceptions.has(l(after))&&!locked(next,c)))) {
-          // Multiple transformations on one token are reported as one bounded, final edit.
-          const e=edits.find(x=>x.start===t.ws&&x.end===t.we);
-          if(e) {e.after=after; if(e.rule==='capitals'&&rule!=='capitals')e.rule=rule;} else makeChange(edits,t.ws,t.we,t.word,after,rule);
+          // Every update is on this exact current token. Keep its one edit
+          // directly instead of scanning all prior edits for every word.
+          // Earlier iterations never create this token's full word range.
+          if(tokenEdit) {tokenEdit.after=after; if(tokenEdit.rule==='capitals'&&rule!=='capitals')tokenEdit.rule=rule;}
+          else tokenEdit=makeChange(edits,t.ws,t.we,t.word,after,rule);
           next=after;
         }
       }
