@@ -1,0 +1,31 @@
+name: Local editor interaction performance
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'web/engine.js'
+      - 'web/app.js'
+      - 'tools/benchmark_editor_interaction.js'
+      - 'tests/app.test.js'
+      - '.github/workflows/editor-interaction-performance.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          path: previous
+          ref: a23e2e3e5eef79f45dd94bad4d463be7e03629b0
+      - name: Verify identical local helper results and alternating same-host timings
+        run: |
+          node --version
+          node candidate/tools/benchmark_editor_interaction.js previous

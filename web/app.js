@@ -20,6 +20,7 @@ const STORAGE="cybtype-settings-v1";
 // unit tests load the same pure module; it has no storage or browser access.
 if(typeof module==="object"&&module.exports&&!root.CybTypePreferences)require("./browser-preferences.js");
 const portable=root.CybTypePreferences;
+const editorEngine=typeof module==="object"&&module.exports?require("./engine.js"):root.CybTypeEngine;
 
 function legacyWord(x){return typeof x==="string"&&x.length>0&&x.length<=60&&ONLY_WORD.test(x)}
 function validWord(x){return typeof x==="string"&&x.length<=40&&(/^[A-Za-z]+$/.test(x)||/^[А-Яа-яЁё]+$/u.test(x))}
@@ -136,9 +137,9 @@ function manualRange(text,start,end){
  // selection, accept only an entire same-alphabet word and never a token's
  // URL/email/path/syntax suffix or an unfinished word under the caret.
  if(start!==end)return {start,end};
- const prefix=text.slice(0,start),trimmed=prefix.trimEnd(),match=trimmed.match(/\S+$/u);
- if(!match||!validWord(match[0])||(trimmed.length===start&&start<text.length&&!/\s/u.test(text[start])))return null;
- return {start:match.index,end:trimmed.length};
+ const range=editorEngine?.editorTokenRange?.(text,start,true);
+ if(!range||!validWord(text.slice(range.start,range.end))||(range.end===start&&start<text.length&&!/\s/u.test(text[start])))return null;
+ return range;
 }
 function journalPair(change){
  // Metadata only: no heuristic can identify every secret in ordinary letters.
@@ -149,7 +150,7 @@ const api={sanitizeSettings,validWord,validShortcut,activePersonal,exportBrowser
 if(typeof module==="object"&&module.exports)module.exports=api;
 root.CybTypeApp=api;
 if(!root.document)return;
-const doc=root.document,$=id=>doc.getElementById(id),engine=root.CybTypeEngine;
+const doc=root.document,$=id=>doc.getElementById(id),engine=editorEngine;
 const E=(tag,cls,text)=>{const n=doc.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n};
 // Appearance is a separate, enum-only local setting; it never includes typed text.
 const THEME_STORAGE="cybtype-theme-v1",themeValues=["light","dark","system"];
@@ -194,10 +195,10 @@ function syncSelectionButton(){
 }
 function stats(){
  syncSelectionButton();
- const value=ed.value;
- $("text-stats").textContent=(value.trim()?value.trim().split(/\s+/u).length:0)+" слов · "+Array.from(value).length+" символов";
- const last=value.slice(0,ed.selectionStart).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
- $("layout-indicator").textContent=/^[А-Яа-яЁё]+$/.test(last)?"RU • текст":/^[A-Za-z]+$/.test(last)?"EN • текст":"RU / EN";
+ const metrics=engine?.editorMetrics?.(ed.value,ed.selectionStart);
+ if(!metrics){$("text-stats").textContent="—";$("layout-indicator").textContent="RU / EN";return;}
+ $("text-stats").textContent=metrics.words+" слов · "+metrics.characters+" символов";
+ $("layout-indicator").textContent=metrics.layout==="ru"?"RU • текст":metrics.layout==="en"?"EN • текст":"RU / EN";
 }
 function updateSuggestions(){
  suggestions=[];shownCompletion=null;const box=$("suggestions");box.replaceChildren();

@@ -165,6 +165,22 @@ def main():
         expect(editor).to_have_value("привет коллеги")
         editor.fill("Здравствуйте")
         print("LOCAL GREETING CONTEXT: preserved ambiguous noun phrase, genuine start comma and exact Undo.")
+        # Long preceding unbroken tokens must not cause quadratic last-token
+        # or alphabet-indicator scans during ordinary local editor input.
+        raw="a"*20000+" систем"
+        editor.fill(raw)
+        expect(page.locator("#text-stats")).to_have_text(f"2 слов · {len(raw)} символов")
+        expect(page.locator("#layout-indicator")).to_have_text("RU • текст")
+        expect(page.get_by_role("button",name="систему",exact=True)).to_be_visible()
+        page.get_by_role("button",name="систему",exact=True).click()
+        expect(editor).to_have_value("a"*20000+" систему ")
+        page.locator("#undo").click()
+        expect(editor).to_have_value(raw)
+        editor.fill("a"*20000+" ghbdtn")
+        page.locator("#manual-ru").click()
+        expect(editor).to_have_value("a"*20000+" привет")
+        editor.fill("Здравствуйте")
+        print("LOCAL LONG TOKEN: actual editor stats, bounded suggestions, explicit acceptance/Undo and manual conversion.")
         page.locator("[data-tab=journal]").click()
         expect(page.locator("#journal-list")).to_contain_text("Журнал пуст")
         page.locator("[data-tab=rules]").click()

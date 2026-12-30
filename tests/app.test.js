@@ -227,3 +227,36 @@ test("every supported lexical completion is either curated or independently lice
  }
  assert.ok(prefixes.size>2000&&extra>1000);
 });
+test("local metrics and bounded preceding token exactly match historic Unicode semantics",()=>{
+ function previous(text,caret,trim=false){
+  const prefix=text.slice(0,caret),end=trim?prefix.trimEnd():prefix,m=end.match(/\S+$/u);
+  return !m||m[0].length>40?null:{start:m.index,end:end.length};
+ }
+ function metrics(text,caret){
+  const value=text.trim(),last=text.slice(0,caret).match(/[A-Za-zА-Яа-яЁё]+(?=[^A-Za-zА-Яа-яЁё]*$)/u)?.[0]||"";
+  return {words:value?value.split(/\s+/u).length:0,characters:Array.from(text).length,
+    layout:/^[А-Яа-яЁё]+$/u.test(last)?"ru":/^[A-Za-z]+$/.test(last)?"en":""};
+ }
+ for(let code=0;code<=0xFFFF;code++){
+  const text="a"+String.fromCharCode(code)+"яA";
+  assert.deepEqual(engine.editorMetrics(text,text.length),metrics(text,text.length));
+  assert.deepEqual(engine.editorTokenRange(text,text.length),previous(text,text.length));
+  assert.deepEqual(engine.editorTokenRange(text,2,true),previous(text,2,true));
+ }
+ let seed=0x9d1e65a3;
+ const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed};
+ const units=["a","Z","Я","ё","🙂","\uD800","\uDC00","\u0000","\t","\n","\r"," ","\u0085","\u2000","\uFEFF","@","/",".","3","中","é"];
+ for(let i=0;i<8000;i++){
+  let text="";
+  for(let n=rand()%90;n>0;n--)text+=units[rand()%units.length];
+  const caret=rand()%(text.length+1);
+  assert.deepEqual(engine.editorMetrics(text,caret),metrics(text,caret));
+  for(const trim of [false,true])assert.deepEqual(engine.editorTokenRange(text,caret,trim),previous(text,caret,trim));
+ }
+ assert.deepEqual(engine.editorTokenRange("a".repeat(40),40),{start:0,end:40});
+ assert.equal(engine.editorTokenRange("a".repeat(41),41),null);
+ assert.deepEqual(engine.editorTokenRange("a".repeat(20000)+" hello",20006),{start:20001,end:20006});
+ assert.deepEqual(app.manualRange("a".repeat(20000)+" ghbdtn  ",20009,20009),{start:20001,end:20007});
+ assert.equal(engine.editorTokenRange("a".repeat(50000),50000),null);
+ assert.deepEqual(engine.editorMetrics("a".repeat(49994)+" hello",50000),{words:2,characters:50000,layout:"en"});
+});

@@ -339,6 +339,59 @@
     const key=l(prefix), candidates=[...c.words,...(alphabet(key)==='ru'?ru:en)];
     return [...new Set(candidates)].filter(x=>x.startsWith(key)&&x!==key&&!c.exceptions.has(x)).slice(0,c.mode==='lite'?3:7).map(w=>sameCase(prefix,w));
   }
+  // ECMAScript whitespace code units (same as /\s/u and trimEnd).
+  // All such characters are in the BMP; no surrogate can be whitespace.
+  function editorSpace(code) {
+    return (code>=9&&code<=13)||code===32||code===160||code===0x1680||
+      (code>=0x2000&&code<=0x200A)||code===0x2028||code===0x2029||
+      code===0x202F||code===0x205F||code===0x3000||code===0xFEFF;
+  }
+  // Inspect only the token immediately before the confirmed local caret.
+  // An over-limit token is rejected after 41 code units; never search every
+  // suffix of a long preceding token with an unanchored greedy regex.
+  function editorTokenRange(text,caret,trimTrailing=false) {
+    if(typeof text!=='string'||text.length>50000||!Number.isInteger(caret)||caret<0||caret>text.length)return null;
+    let end=caret;
+    if(trimTrailing)while(end>0&&editorSpace(text.charCodeAt(end-1)))end--;
+    if(end===0||editorSpace(text.charCodeAt(end-1)))return null;
+    let start=end;
+    while(start>0&&!editorSpace(text.charCodeAt(start-1))){
+      if(end-start===40)return null;
+      start--;
+    }
+    return {start,end};
+  }
+  function editorLetter(code) {
+    if((code>=65&&code<=90)||(code>=97&&code<=122))return 1;
+    if((code>=0x410&&code<=0x44F)||code===0x401||code===0x451)return 2;
+    return 0;
+  }
+  // Exact local statistics: count whitespace-delimited tokens and Unicode
+  // code points in a single pass without large split/Array.from temporaries.
+  // Find only the final alphabetic run before the caret with a reverse scan.
+  function editorMetrics(input,caret) {
+    const text=String(input??'');
+    let words=0,characters=text.length,inWord=false;
+    for(let i=0;i<text.length;i++){
+      const code=text.charCodeAt(i);
+      if(editorSpace(code))inWord=false;
+      else if(!inWord){words++;inWord=true;}
+      if(code>=0xD800&&code<=0xDBFF){
+        const low=text.charCodeAt(i+1);
+        if(low>=0xDC00&&low<=0xDFFF){characters--;i++;}
+      }
+    }
+    let end=Math.max(0,Math.min(Number.isInteger(caret)?caret:text.length,text.length));
+    while(end>0&&!editorLetter(text.charCodeAt(end-1)))end--;
+    let lang=end?editorLetter(text.charCodeAt(end-1)):0;
+    for(let i=end-1;i>0;){
+      const previous=editorLetter(text.charCodeAt(i-1));
+      if(!previous)break;
+      if(previous!==lang){lang=0;break;}
+      i--;
+    }
+    return {words,characters,layout:lang===1?'en':lang===2?'ru':''};
+  }
   // Explicit local completion only: the whole current line and the right
   // token boundary are available in our own editor. No generic adapter reads
   // surrounding text for completion; the original suggest API stays intact.
@@ -346,14 +399,16 @@
     const text=String(input??'');
     if(settings?.mode==='off'||settings?.completion===false||!Number.isInteger(caret)||caret<1||
        caret>text.length||text.length>50000||(caret<text.length&&!/\s/u.test(text[caret])))return null;
-    const prefix=text.slice(0,caret).match(/\S+$/u)?.[0];
-    if(!prefix||prefix.length<2||prefix.length>40||!wordRE.test(prefix)||!alphabet(prefix))return null;
+    const range=editorTokenRange(text,caret);
+    if(!range)return null;
+    const prefix=text.slice(range.start,range.end);
+    if(prefix.length<2||!wordRE.test(prefix)||!alphabet(prefix))return null;
     const left=text.lastIndexOf('\n',caret-1)+1,right=text.indexOf('\n',caret);
     if(isTechnicalLine(text.slice(left,right<0?text.length:right)))return null;
     const c=config(settings);
     if(locked(prefix,c)||c.shortcuts.has(l(prefix)))return null;
     const existing=suggestConfigured(prefix,c).slice(0,6);
-    return {prefix,start:caret-prefix.length,caret,words:[...existing,...extraCompletions(prefix,c,existing)]};
+    return {prefix,start:range.start,caret,words:[...existing,...extraCompletions(prefix,c,existing)]};
   }
-  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctContextualTail:(text,settings,atSentenceStart)=>correct(text,settings,true,null,null,atSentenceStart===true),correctEditorTail,editorSuggestions,correctText:(text,settings)=>correct(text,settings,false,null,null,'local'),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end},null,'local'),convertLayout,suggest,proseWord,technicalPrefix});
+  return Object.freeze({correctTail:(text,settings)=>correct(text,settings,true),correctContextualTail:(text,settings,atSentenceStart)=>correct(text,settings,true,null,null,atSentenceStart===true),correctEditorTail,editorSuggestions,editorTokenRange,editorMetrics,correctText:(text,settings)=>correct(text,settings,false,null,null,'local'),correctSelection:(text,start,end,settings)=>correct(text,settings,false,{start,end},null,'local'),convertLayout,suggest,proseWord,technicalPrefix});
 });
