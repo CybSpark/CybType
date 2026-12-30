@@ -96,12 +96,19 @@ struct Registration {
       L"",0,0,nullptr,0,TRUE,TF_RP_LOCALPROCESS);
    log_hr("register process-local profile",hr);
    if(hr!=S_OK)return false;registered=true;
+   return true;
+ }
+ bool verify(LANGID lang,REFGUID id){
    TF_INPUTPROCESSORPROFILE row{};
    const auto read=mgr->GetProfile(TF_PROFILETYPE_INPUTPROCESSOR,lang,LabClsid,id,nullptr,&row);
    log_hr("read local profile/category",read);
    const bool exact=read==S_OK&&row.dwProfileType==TF_PROFILETYPE_INPUTPROCESSOR&&row.clsid==LabClsid&&
      row.guidProfile==id&&row.langid==lang&&row.catid==LabCategory;
-   std::cout<<"profile custom-category="<<exact<<" keyboard-category="<<(row.catid==GUID_TFCAT_TIP_KEYBOARD)<<"\n"<<std::flush;
+   wchar_t text[40]{};
+   StringFromGUID2(row.catid,text,static_cast<int>(std::size(text)));
+   std::cout<<"profile exact="<<exact<<" category="<<std::string(text,text+wcslen(text))<<" keyboard-category="<<(row.catid==GUID_TFCAT_TIP_KEYBOARD)
+     <<" clsid-match="<<(row.clsid==LabClsid)<<" guid-match="<<(row.guidProfile==id)<<" lang-match="<<(row.langid==lang)
+     <<" type="<<row.dwProfileType<<"\n"<<std::flush;
    return exact;
  }
  HRESULT activate(LANGID lang,REFGUID id){
@@ -156,8 +163,34 @@ int wmain(int argc,wchar_t** argv){
  Registration reg{mgr.Get(),cats.Get()};
  if(!choose_stock(mgr.Get(),0x0409)){std::cerr<<"FAIL: stock baseline unavailable\n";result=10;}
  if(!result&&!cls.create(dll)){std::cerr<<"FAIL: unique test COM registration\n";result=11;}
- if(!result&&(!reg.register_category()||!reg.add(0x0409,LabEn,reg.en)||!reg.add(0x0419,LabRu,reg.ru))){
+ // Retry in the documented service/profile-then-category order. Keep
+ // LOCALPROCESS and a custom non-keyboard category, never hide or broaden.
+ if(!result&&(!reg.add(0x0409,LabEn,reg.en)||!reg.add(0x0419,LabRu,reg.ru)||!reg.register_category())){
    std::cout<<"RESULT: hypothesis-not-proven at custom-category/local registration.\n";result=20;
+ }
+ if(!result){
+   pump(200);
+   ComPtr<ITfInputProcessorProfileMgr> fresh;
+   ComPtr<ITfCategoryMgr> fresh_cats;
+   if(FAILED(CoCreateInstance(CLSID_TF_InputProcessorProfiles,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(fresh.GetAddressOf())))||
+      FAILED(CoCreateInstance(CLSID_TF_CategoryMgr,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(fresh_cats.GetAddressOf())))){
+     result=12;
+   }else{
+     // Independently inspect only the exact lab GUIDs, and keep the strict
+     // actual returned profile category acceptance check.
+     GUID m{},c{};const GUID* requested[]={&LabCategory};
+     const GUID* categories[]={&GUID_TFCAT_CATEGORY_OF_TIP};
+     const auto first=fresh_cats->FindClosestCategory(LabClsid,&m,requested,1);
+     const auto second=fresh_cats->FindClosestCategory(LabCategory,&c,categories,1);
+     log_hr("category member readback",first);log_hr("category type readback",second);
+     std::cout<<"category membership="<<(m==LabCategory)<<" category type="<<(c==GUID_TFCAT_CATEGORY_OF_TIP)<<"\n";
+     reg.mgr=fresh.Get();reg.cats=fresh_cats.Get();
+     const bool en=reg.verify(0x0409,LabEn),ru=reg.verify(0x0419,LabRu);
+     reg.mgr=mgr.Get();reg.cats=cats.Get();
+     if(!en||!ru||first!=S_OK||second!=S_OK||m!=LabCategory||c!=GUID_TFCAT_CATEGORY_OF_TIP){
+       std::cout<<"RESULT: hypothesis-not-proven at exact custom profile category readback.\n";result=20;
+     }
+   }
  }
  if(!result&&(!stock(mgr.Get(),0x0409)||!stage(stage_dir,"registered"))){
    std::cout<<"RESULT: hypothesis-not-proven at registration coexistence.\n";result=21;
