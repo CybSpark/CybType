@@ -21,7 +21,7 @@ HHOOK hook=nullptr;
 HKL layout=nullptr;
 ITfInputProcessorProfileMgr* stock_profiles=nullptr;
 bool auto_stock=false, hold_switch=false;
-unsigned stock_switches=0, switch_refused=0, switch_cancelled=0, observed_after_cancel=0;
+unsigned stock_switches=0, switch_refused=0, switch_cancelled=0, observed_after_cancel=0, manual_reproofs=0;
 LANGID undo_target=0;
 void* gate=nullptr;
 void* token=nullptr;
@@ -34,8 +34,15 @@ HWND armed=nullptr;
 std::wstring expected,undo_replacement;
 struct OwnEdit {HWND field;HKL keyboard,original_keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;LANGID target;unsigned pending_releases;};
 struct SwitchIntent {OwnEdit edit;std::uint64_t epoch;ULONGLONG deadline;HKL target_hkl=nullptr;bool issued=false;};
+bool activation_call=false,activation_context_changed=false;
 std::optional<SwitchIntent> switch_intent;
 std::optional<OwnEdit> verifying,last_edit;
+// A historical synthetic own edit is NOT edit authority. If Windows emits
+// an unknown callback DURING a completed layout request, the old gate and
+// undo record are revoked. This separate, short-lived candidate can only
+// be consumed by an explicit tagged F8 and a wholly NEW proof.
+struct ManualCandidate {OwnEdit edit;std::uint64_t epoch;ULONGLONG expiry;};
+std::optional<ManualCandidate> manual_candidate;
 bool enabled=false,waiting=false,settled=false,hold_result=false,undo_mode=false;
 DWORD fixture_delay=0;
 bool owns(HWND field){
@@ -56,11 +63,12 @@ WireFocus identity(HWND f){
    reinterpret_cast<UINT_PTR>(layout)};
 }
 void disarm(const char* cause="reset"){
+ if(activation_call&&std::string_view(cause)!="hook-intervening-event")activation_context_changed=true;
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
  if(switch_intent){++switch_cancelled;std::cerr<<"Stock transition cancelled: "<<cause<<" issued="<<switch_intent->issued<<"\n";if(switch_intent->issued)layout=GetKeyboardLayout(0);switch_intent.reset();}
- armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();
+ armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;undo_target=0;verifying.reset();last_edit.reset();manual_candidate.reset();
  waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
@@ -215,7 +223,9 @@ void advance_switch(){
    const auto old=layout;
    switch_intent->issued=true;switch_intent->target_hkl=target;
    switch_intent->deadline=GetTickCount64()+300; // verification only
+   activation_context_changed=false;activation_call=true;
    const auto activated=ActivateKeyboardLayout(target,0);
+   activation_call=false;
    std::cerr<<"Stock activation returned="<<(activated!=nullptr)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
    if(!switch_intent||generation!=intent.epoch){
      // An intervening callback DURING the OS call has already revoked the
@@ -228,6 +238,17 @@ void advance_switch(){
         stock_language(stock_profiles,lang)){
        ++stock_switches;++observed_after_cancel;
        std::cout<<"OBSERVED: issued stock activation completed after revocation; no edit or undo permission restored.\n";
+       // Do not infer the callback was harmless or restore the old gate.
+       // Only in this owned fixture can a manual undo candidate be kept
+       // from our previously confirmed synthetic edit. Require the exact
+       // full output and caret once more after the completed switch.
+       if(!intent.edit.undo_action&&!activation_context_changed&&enabled&&auto_stock&&
+          generation!=UINT64_MAX&&exact(intent.edit.field,intent.edit.after)&&
+          caret_at_end(intent.edit.field,intent.edit.after.size())){
+         auto own=intent.edit;own.keyboard=target;
+         manual_candidate=ManualCandidate{own,generation,GetTickCount64()+3000};
+         std::cout<<"Quarantined own synthetic edit; only explicit tagged F8 may seek new proof.\n";
+       }
      }else{
        ++switch_refused;
        std::cerr<<"Stock activation revoked before result could be verified.\n";
@@ -282,13 +303,17 @@ void verify_own_edit(){
  }
 }
 bool request_undo(){
- if(!last_edit||!enabled||!normal(last_edit->field)||last_edit->keyboard!=layout){
+ const bool manual=manual_candidate.has_value();
+ if(manual&&(manual_candidate->epoch!=generation||GetTickCount64()>manual_candidate->expiry)){
    disarm();return false;
  }
+ const OwnEdit* record=manual?&manual_candidate->edit:(last_edit?&*last_edit:nullptr);
+ if(!record||!enabled||!normal(record->field)||record->keyboard!=layout){disarm();return false;}
  // Consume before requesting proof. Failure, pause or a second F8 cannot
  // revive this record, and no new undo record is created for the undo.
- const auto own=*last_edit;
+ const auto own=*record;
  disarm();
+ if(manual)++manual_reproofs;
  armed=own.field;expected=own.after;undo_replacement=own.before;
  if(auto_stock&&own.original_keyboard!=layout)undo_target=LOWORD(reinterpret_cast<UINT_PTR>(own.original_keyboard));
  undo_mode=true;waiting=true;settled=false;boundary_ms=GetTickCount64();
@@ -297,6 +322,8 @@ bool request_undo(){
 }
 void poll(){
  if(!sampler)return;
+ if(manual_candidate&&(!enabled||manual_candidate->epoch!=generation||
+    GetTickCount64()>manual_candidate->expiry||!normal(manual_candidate->edit.field)))manual_candidate.reset();
  if(held&&!hold_result){const auto proof=*held;held.reset();finish(proof);}
  if(auto proof=sampler->poll()){
    if(hold_result&&waiting&&proof->ticket.epoch==generation&&proof->ticket.field==armed)held=*proof;
@@ -305,6 +332,12 @@ void poll(){
  if(switch_intent)advance_switch();else verify_own_edit();
 }
 LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
+ if(code==HC_ACTION&&activation_call&&!switch_intent){
+   // A second event after revocation is not classified or buffered. It
+   // invalidates even the historical manual candidate for this invocation.
+   activation_context_changed=true;
+   return CallNextHookEx(hook,code,event,data);
+ }
  if(code==HC_ACTION&&switch_intent){
    // Only the correction's own tagged replacement tail may pass without
    // revoking the pending switch. No physical key code is inspected.
@@ -348,8 +381,8 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
      waiting=true;settled=false;boundary_ms=GetTickCount64();
      if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0))disarm();
    }
- }else if(code==HC_ACTION&&(verifying||last_edit)){
-   const HWND owned=verifying?verifying->field:last_edit->field;
+ }else if(code==HC_ACTION&&(verifying||last_edit||manual_candidate)){
+   const HWND owned=verifying?verifying->field:(last_edit?last_edit->field:manual_candidate->edit.field);
    if(!normal(owned)){disarm();return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
    if(!key||!(key->flags&LLKHF_INJECTED)){disarm();return CallNextHookEx(hook,code,event,data);}
@@ -362,7 +395,7 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
    }
    // No untagged key code is inspected, and only the fixture's tagged F8
    // may request one already-confirmed undo. Neither event is swallowed.
-   if(last_edit&&key->dwExtraInfo==FixtureTag&&key->vkCode==VK_F8){
+   if((last_edit||manual_candidate)&&key->dwExtraInfo==FixtureTag&&key->vkCode==VK_F8){
      if(event==WM_KEYUP)request_undo();
    }else disarm();
  }
@@ -370,17 +403,21 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
  return CallNextHookEx(hook,code,event,data);
 }
 LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM p,LPARAM l){
+ if(activation_call&&((m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE)||
+    (m==WM_COMMAND&&(HIWORD(p)==EN_KILLFOCUS||HIWORD(p)==EN_CHANGE))))activation_context_changed=true;
  if(m==Boundary){pending_version=static_cast<std::uint64_t>(p);SetTimer(w,BeginTimer,40,nullptr);return 0;}
  if(m==WM_TIMER&&p==BeginTimer){KillTimer(w,BeginTimer);begin(pending_version);return 0;}
  if(m==WM_TIMER&&p==PollTimer){poll();return 0;}
- if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit||switch_intent))disarm("window-deactivated");
+ if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit||switch_intent||manual_candidate))disarm("window-deactivated");
  if(m==WM_COMMAND&&armed&&reinterpret_cast<HWND>(l)==armed&&
     (HIWORD(p)==EN_KILLFOCUS||(HIWORD(p)==EN_CHANGE&&pending_serial)))disarm();
  if(m==WM_COMMAND&&HIWORD(p)==EN_KILLFOCUS&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
     (verifying&&reinterpret_cast<HWND>(l)==verifying->field)||
-    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm("focus-killed");
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)||
+    (manual_candidate&&reinterpret_cast<HWND>(l)==manual_candidate->edit.field)))disarm("focus-killed");
  if(m==WM_COMMAND&&HIWORD(p)==EN_CHANGE&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
-    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)))disarm("field-change");
+    (switch_intent&&reinterpret_cast<HWND>(l)==switch_intent->edit.field)||
+    (manual_candidate&&reinterpret_cast<HWND>(l)==manual_candidate->edit.field)))disarm("field-change");
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
  return DefWindowProcW(w,m,p,l);
 }
@@ -646,7 +683,7 @@ int wmain(){
    auto_stock=true;const auto old=stock_switches, old_undo=undos;
    if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ")||!drain()||
       !exact(edit,L"привет ")||!stock_language(profiles.Get(),0x0419)||
-      stock_switches!=old+1||!last_edit)rc=53;
+      stock_switches!=old+1||(!last_edit&&!manual_candidate))rc=53;
    if(!rc&&(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"ghbdtn ")||
       !stock_language(profiles.Get(),0x0409)||stock_switches!=old+2||undos!=old_undo+1))rc=54;
    if(!rc)std::cout<<"PASS: confirmed English-to-Russian correction switched stock keyboard; F8 restored English and original token.\n";
@@ -656,7 +693,7 @@ int wmain(){
    const auto old=stock_switches, old_undo=undos;
    if(!rc&&(!select(rich)||!arm(rich)||!type_fixture(rich,"hello ")||!drain()||
       !exact(rich,L"hello ")||!stock_language(profiles.Get(),0x0409)||
-      stock_switches!=old+1||!last_edit))rc=56;
+      stock_switches!=old+1||(!last_edit&&!manual_candidate)))rc=56;
    if(!rc&&(!key(rich,VK_F8,FixtureTag)||!drain()||!exact(rich,L"руддщ ")||
       !stock_language(profiles.Get(),0x0419)||stock_switches!=old+2||undos!=old_undo+1))rc=57;
    if(!rc)std::cout<<"PASS: confirmed Russian-to-English correction switched stock keyboard; F8 restored Russian and original token.\n";
@@ -703,12 +740,24 @@ int wmain(){
    if(!select(unknown)||!arm(unknown)||!type_fixture(unknown)||!drain()||
       !exact(unknown,L"ghbdtn ")||!stock_language(profiles.Get(),0x0409)||stock_switches!=old)rc=67;
  }
- if(!rc&&(!stock_language(profiles.Get(),0x0409)||stock_switches!=4||switch_refused!=0))rc=68;
+ if(!rc){
+   // A subsequent tagged key must discard any confirmed or quarantined
+   // own edit, even if an explicit F8 follows later.
+   if(!select_stock(profiles.Get(),0x0419))rc=68;
+   const auto old=stock_switches, old_undo=undos;
+   if(!rc&&(!select(rich)||!arm(rich)||!type_fixture(rich,"hello ")||!drain()||
+      !exact(rich,L"hello ")||!stock_language(profiles.Get(),0x0409)||stock_switches!=old+1))rc=69;
+   if(!rc&&(!key(rich,'X',FixtureTag)||!key(rich,VK_F8,FixtureTag)||!drain()||
+      !exact(rich,L"hello x")||undos!=old_undo||last_edit||manual_candidate))rc=70;
+   if(!rc)std::cout<<"PASS: post-switch input discarded the own-edit record; F8 did not revive it.\n";
+ }
+ if(!rc&&(!stock_language(profiles.Get(),0x0409)||stock_switches!=5||switch_refused!=0))rc=71;
+ if(!rc&&observed_after_cancel&&manual_reproofs)std::cout<<"PASS: explicit F8 requested a new proof for a quarantined synthetic edit after stock activation.\n";
  auto_stock=false;hold_switch=false;
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
  sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);stock_profiles=nullptr;profiles.Reset();FreeLibrary(richedit);CoUninitialize();
- if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" switches="<<stock_switches<<" switch_refused="<<switch_refused<<" switch_cancelled="<<switch_cancelled<<" observed_after_cancel="<<observed_after_cancel<<" invalidated="<<invalidated_results<<"\n";return rc;}
+ if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" switches="<<stock_switches<<" switch_refused="<<switch_refused<<" switch_cancelled="<<switch_cancelled<<" observed_after_cancel="<<observed_after_cancel<<" manual_reproofs="<<manual_reproofs<<" invalidated="<<invalidated_results<<"\n";return rc;}
  std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos, backspace, one-shot undo and opt-in stock keyboard transitions verified; no physical input buffered.\n";
  return 0;
 }
