@@ -71,26 +71,47 @@ bool set_fixture(const Host& h,const std::wstring& text,Bounds b){
     return text.size()<=100&&message(h,WM_SETTEXT,0,reinterpret_cast<LPARAM>(text.c_str()),ignored)&&
            exact_text(h,text)&&set_selection(h,b);
 }
-std::optional<std::wstring> selected_word(const Host& h,IUIAutomation* automation){
-    if(!owned(h))return {};
+enum class Stage{None,Context,Fixture,Bounds,Element,Process,Scope,Pattern,Selection,Range,Word,Mismatch,Rule,Ready};
+const char* stage_name(Stage s){
+    switch(s){
+        case Stage::Context:return "focus-stock-context";
+        case Stage::Fixture:return "synthetic-text";
+        case Stage::Bounds:return "absolute-selection";
+        case Stage::Element:return "UIA-element";
+        case Stage::Process:return "UIA-process";
+        case Stage::Scope:return "UIA-scope";
+        case Stage::Pattern:return "UIA-TextPattern";
+        case Stage::Selection:return "UIA-selection-array";
+        case Stage::Range:return "UIA-range";
+        case Stage::Word:return "UIA-bounded-plain-word";
+        case Stage::Mismatch:return "selected-word-mismatch";
+        case Stage::Rule:return "equal-length-word-rule";
+        case Stage::Ready:return "ready";
+        default:return "none";
+    }
+}
+std::optional<std::wstring> selected_word(const Host& h,IUIAutomation* automation,Stage* stage=nullptr){
+    const auto reject=[&](Stage value)->std::optional<std::wstring>{if(stage)*stage=value;return {};};
+    if(!owned(h))return reject(Stage::Context);
     ComPtr<IUIAutomationElement> element;
-    if(FAILED(automation->ElementFromHandle(h.edit,element.GetAddressOf()))||!element)return {};
+    if(FAILED(automation->ElementFromHandle(h.edit,element.GetAddressOf()))||!element)return reject(Stage::Element);
     int pid=0;BOOL isPassword=TRUE,isEnabled=FALSE;
-    if(FAILED(element->get_CurrentProcessId(&pid))||static_cast<DWORD>(pid)!=h.pid||
-       FAILED(element->get_CurrentIsPassword(&isPassword))||isPassword||
-       FAILED(element->get_CurrentIsEnabled(&isEnabled))||!isEnabled)return {};
+    if(FAILED(element->get_CurrentProcessId(&pid))||static_cast<DWORD>(pid)!=h.pid)return reject(Stage::Process);
+    if(FAILED(element->get_CurrentIsPassword(&isPassword))||isPassword||
+       FAILED(element->get_CurrentIsEnabled(&isEnabled))||!isEnabled)return reject(Stage::Scope);
     ComPtr<IUIAutomationTextPattern> pattern;
-    if(FAILED(element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(pattern.GetAddressOf())))||!pattern)return {};
+    if(FAILED(element->GetCurrentPatternAs(UIA_TextPatternId,IID_PPV_ARGS(pattern.GetAddressOf())))||!pattern)return reject(Stage::Pattern);
     ComPtr<IUIAutomationTextRangeArray> selections;
     int count=0;
     if(FAILED(pattern->GetSelection(selections.GetAddressOf()))||!selections||
-       FAILED(selections->get_Length(&count))||count!=1)return {};
+       FAILED(selections->get_Length(&count))||count!=1)return reject(Stage::Selection);
     ComPtr<IUIAutomationTextRange> range;
     BSTR raw=nullptr;
     if(FAILED(selections->GetElement(0,range.GetAddressOf()))||!range||
-       FAILED(range->GetText(41,&raw))||!raw){SysFreeString(raw);return {};}
+       FAILED(range->GetText(41,&raw))||!raw){SysFreeString(raw);return reject(Stage::Range);}
     std::wstring word(raw,SysStringLen(raw));SysFreeString(raw);
-    if(!owned(h)||word.empty()||word.size()>40||!cybtype::plain_word(word))return {};
+    if(!owned(h))return reject(Stage::Context);
+    if(word.empty()||word.size()>40||!cybtype::plain_word(word))return reject(Stage::Word);
     return word;
 }
 bool complete_word(std::wstring_view seed,Bounds b){
@@ -102,19 +123,23 @@ bool complete_word(std::wstring_view seed,Bounds b){
     return (b.first==0||seed[b.first-1]==L' ')&&(b.second==seed.size()||seed[b.second]==L' ');
 }
 struct Plan{Bounds bounds;std::wstring seed,raw,replacement;};
-std::optional<Plan> prepare(const Host& h,IUIAutomation* automation,const std::wstring& expected,Bounds b){
-    if(!complete_word(expected,b)||!exact_text(h,expected)||current_bounds(h)!=b)return {};
-    const auto raw=selected_word(h,automation);
-    if(!raw||*raw!=expected.substr(b.first,b.second-b.first))return {};
+std::optional<Plan> prepare(const Host& h,IUIAutomation* automation,const std::wstring& expected,Bounds b,Stage* stage=nullptr){
+    const auto reject=[&](Stage value)->std::optional<Plan>{if(stage)*stage=value;return {};};
+    if(!complete_word(expected,b)||!exact_text(h,expected))return reject(Stage::Fixture);
+    if(current_bounds(h)!=b)return reject(Stage::Bounds);
+    const auto raw=selected_word(h,automation,stage);
+    if(!raw)return {};
+    if(*raw!=expected.substr(b.first,b.second-b.first))return reject(Stage::Mismatch);
     const auto fixed=cybtype::correct_word_boundary(*raw+L" ").text;
-    if(fixed.size()!=raw->size()+1||fixed.back()!=L' ')return {};
+    if(fixed.size()!=raw->size()+1||fixed.back()!=L' ')return reject(Stage::Rule);
     auto replacement=fixed.substr(0,fixed.size()-1);
-    if(replacement==*raw||!cybtype::plain_word(replacement))return {};
+    if(replacement==*raw||!cybtype::plain_word(replacement))return reject(Stage::Rule);
+    if(stage)*stage=Stage::Ready;
     return Plan{b,expected,*raw,std::move(replacement)};
 }
-std::optional<Plan> wait_prepare(const Host& h,IUIAutomation* automation,const std::wstring& expected,Bounds b){
+std::optional<Plan> wait_prepare(const Host& h,IUIAutomation* automation,const std::wstring& expected,Bounds b,Stage* stage=nullptr){
     for(int i=0;i<10;++i){
-        auto p=prepare(h,automation,expected,b);
+        auto p=prepare(h,automation,expected,b,stage);
         if(p)return p;
         Sleep(80);
     }
@@ -200,8 +225,12 @@ int wmain(){
     // real selection pass. No fallback to arbitrary whole-document UIA reads.
     const std::wstring sample=L"hello ghbdtn end";
     if(!set_fixture(host,sample,{6,12}))return report(77,"SKIP: synthetic selection unavailable.");
-    auto plan=wait_prepare(host,automation.Get(),sample,{6,12});
-    if(!plan)return report(77,"SKIP: exact bounded UIA selected word not proven.");
+    Stage stage=Stage::None;
+    auto plan=wait_prepare(host,automation.Get(),sample,{6,12},&stage);
+    if(!plan){
+        std::cout<<"Selection proof stage: "<<stage_name(stage)<<std::endl;
+        return report(77,"SKIP: exact bounded UIA selection path not proven.");
+    }
     if(plan->replacement!=L"привет"||!apply(host,automation.Get(),*plan)||!undo(host,sample))
         return report(2,"FAIL: stock selected layout repair or native undo.");
     std::cout<<"PASS: actual classic Notepad selected layout repair and native undo, ordinary stock keyboard retained; fixture registers no CybType TIP."<<std::endl;
