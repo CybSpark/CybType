@@ -74,20 +74,20 @@ std::optional<bool> boolean(IUIAutomationElement* e,PROPERTYID id) {
     result=v.boolVal==VARIANT_TRUE;
   VariantClear(&v);return result;
 }
-// The UIA pointer must correspond to this exact synthetic field. Do not query
-// the focused-element result: focus may move between the two native checks.
+// The UIA pointer must correspond to this exact synthetic field. Only a
+// native HWND with positive keyboard focus and exact returned identity is admitted.
 Verdict inspect(IUIAutomation* uia,IUIAutomationCacheRequest* cache, const Ticket& ticket) {
   const HWND field=ticket.field;
   if(!owner(field))return Verdict::OwnerDenied;
   if(!focused(field))return Verdict::FocusDenied;
-  ComPtr<IUIAutomationElement> expected, active;
+  // This route deliberately supports ONLY a native HWND that itself owns
+  // keyboard focus. Do not query the desktop-wide focused element: its
+  // provider may delay or return a different app after a focus change.
+  // Exact native focus, cached UIA HWND/PID/HasKeyboardFocus, and repeated
+  // native checks are required; HWND-less accessibility nodes are denied.
+  ComPtr<IUIAutomationElement> expected;
   if(FAILED(uia->ElementFromHandleBuildCache(field,cache,expected.GetAddressOf()))||!expected||
-     !focused(field)||FAILED(uia->GetFocusedElement(active.GetAddressOf()))||!active||
      !focused(field))return Verdict::ElementDenied;
-  BOOL same=FALSE;
-  if(FAILED(uia->CompareElements(expected.Get(),active.Get(),&same))||!same||
-     !focused(field))return Verdict::IdentityDenied;
-  active.Reset();
   const auto pid=number(expected.Get(),UIA_ProcessIdPropertyId);
   const auto handle=number(expected.Get(),UIA_NativeWindowHandlePropertyId);
   if(!pid||*pid!=static_cast<long>(owner_process)||!handle||
@@ -110,11 +110,7 @@ Verdict inspect(IUIAutomation* uia,IUIAutomationCacheRequest* cache, const Ticke
   // This lab knows its empty fixture's purpose explicitly. A real adapter
   // would need independent positive evidence; unknown/ambiguous is denied.
   if(!ticket.fixture_ordinary)return Verdict::Ambiguous;
-  ComPtr<IUIAutomationElement> last;
-  same=FALSE;
-  if(FAILED(uia->GetFocusedElement(last.GetAddressOf()))||!last||!focused(field)||
-     FAILED(uia->CompareElements(expected.Get(),last.Get(),&same))||!same||
-     !focused(field))return Verdict::FocusDenied;
+  if(!focused(field))return Verdict::FocusDenied;
   return Verdict::Allowed;
 }
 void pump(DWORD ms){
