@@ -85,10 +85,13 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
  // Before examining key data, require the owned foreground fixture. Never
  // read or act on other processes' events. Only tagged synthetic events
  // from this test may signal its predeclared boundary; actual keys ignored.
- if(code==HC_ACTION&&armed&&normal(armed)){
+ if(code==HC_ACTION&&armed){
+   if(!normal(armed)){disarm();return CallNextHookEx(hook,code,event,data);}
    const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
-   if(key&&key->dwExtraInfo==FixtureTag&&(key->flags&LLKHF_INJECTED)&&
-      event==WM_KEYUP&&key->vkCode==VK_SPACE){
+   if(!key||key->dwExtraInfo!=FixtureTag||!(key->flags&LLKHF_INJECTED)){
+     disarm();return CallNextHookEx(hook,code,event,data);
+   }
+   if(event==WM_KEYUP&&key->vkCode==VK_SPACE){
      ++boundaries;PostMessageW(root,Boundary,generation,0);
    }
  }
@@ -157,13 +160,13 @@ int wmain(){
  edit=make(L"EDIT",ES_MULTILINE,20);rich=make(L"RICHEDIT50W",ES_MULTILINE,110);masked=make(L"EDIT",ES_PASSWORD,200);
  if(!edit||!rich||!masked)return 7;
  ShowWindow(root,SW_SHOW);SetForegroundWindow(root);SetFocus(edit);pump(250);
- if(!owns(edit)||!select_stock(profiles,0x0409))return 8;
+ if(!owns(edit)||!select_stock(profiles.Get(),0x0409))return 8;
  hook=SetWindowsHookExW(WH_KEYBOARD_LL,low_level,c.hInstance,0);
  if(!hook)return 9;
  int rc=0;enabled=true;
  for(HWND field:{edit,rich}){
    if(!select(field)||!arm(field,L"ghbdtn ")||!type_fixture(field,FixtureTag)||
-      !exact(field,L"привет ")||!caret_at_end(field,7)||!stock_language(profiles,0x0409)){rc=10;break;}
+      !exact(field,L"привет ")||!caret_at_end(field,7)||!stock_language(profiles.Get(),0x0409)){rc=10;break;}
  }
  if(!rc&&(repairs!=2||boundaries!=2))rc=11;
  if(!rc&&(!select(masked)||arm(masked,L"ghbdtn ")||!type_fixture(masked,FixtureTag)||
@@ -179,13 +182,13 @@ int wmain(){
  disarm();
  if(!rc&&(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,FixtureTag,"abcdef ")||
           !exact(edit,L"abcdef ")||repairs!=2))rc=17;
- if(!rc&&!stock_language(profiles,0x0409))rc=18;
+ if(!rc&&!stock_language(profiles.Get(),0x0409))rc=18;
  if(!rc){
-   if(!select_stock(profiles,0x0419))rc=19;
+   if(!select_stock(profiles.Get(),0x0419))rc=19;
    else if(!select(rich)||!arm(rich,L"руддщ ")||!type_fixture(rich,FixtureTag,"hello ")||
-           !exact(rich,L"hello ")||!caret_at_end(rich,6)||!stock_language(profiles,0x0419)||repairs!=3)rc=20;
+           !exact(rich,L"hello ")||!caret_at_end(rich,6)||!stock_language(profiles.Get(),0x0419)||repairs!=3)rc=20;
  }
- if(!rc&&!select_stock(profiles,0x0409))rc=21;
+ if(!rc&&!select_stock(profiles.Get(),0x0409))rc=21;
  UnhookWindowsHookEx(hook);hook=nullptr;
  DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();
  if(rc){std::cerr<<"FAIL: owned stock transport test stage "<<rc<<"\n";return rc;}
