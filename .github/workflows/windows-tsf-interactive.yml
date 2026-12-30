@@ -2,7 +2,7 @@ name: Windows TSF synthetic UI acceptance
 on:
   workflow_call:
   push:
-    branches: [main, preview/word-unified]
+    branches: [main, preview/word-unified, preview/system-input]
     paths:
       - 'windows/**'
       - 'rust-core/**'
@@ -60,12 +60,15 @@ jobs:
             elseif (-not (Test-Path ui-acceptance.txt)) { throw 'No acceptance result.' }
             $generic = Join-Path (Split-Path $probe) 'CybTypeGenericProbe.exe'
             Copy-Item $probe $generic
-            foreach($mode in @('--universal-off','--universal-acceptance')) {
+            $modes = @('--universal-off','--universal-acceptance')
+            if ($env:GITHUB_REF_NAME -eq 'preview/system-input') { $modes = @('--universal-live') + $modes }
+            foreach($mode in $modes) {
               $report = $mode.TrimStart('-') + '.txt'
               $g = Start-Process -FilePath $generic -ArgumentList $mode -PassThru
               if (-not $g.WaitForExit(60000)) { $g.Kill(); throw 'Universal probe timed out' }
               if (Test-Path $report) { Get-Content $report }
-              if ($g.ExitCode -eq 77) { Write-Warning 'Universal mode not verified; see skip reason.' }
+              if ($g.ExitCode -eq 77 -and $mode -eq '--universal-live') { throw 'Required live activation regression test was skipped.' }
+              elseif ($g.ExitCode -eq 77) { Write-Warning 'Universal mode not verified; see skip reason.' }
               elseif ($g.ExitCode -ne 0) { throw "Universal mode failed: $($g.ExitCode)" }
               elseif (-not (Test-Path $report)) { throw 'Universal acceptance report missing.' }
             }
@@ -97,6 +100,7 @@ jobs:
           path: |
             ui-acceptance.txt
             notepad-acceptance.txt
+            universal-live.txt
             universal-off.txt
             universal-acceptance.txt
             renamed-notepad-off.txt

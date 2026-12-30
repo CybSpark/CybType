@@ -81,8 +81,8 @@ bool equals(HWND control,const wchar_t* expected){wchar_t text[128]{};GetWindowT
 // A separately named executable, NOT in the old process allowlist.
 // The fixture exercises real TSF key delivery in an arbitrary ordinary
 // application and verifies that application identity alone is insufficient.
-int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
- std::ofstream out(universal?"universal-acceptance.txt":"universal-off.txt",std::ios::trunc);
+int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global,bool live=false){
+ std::ofstream out(live?"universal-live.txt":universal?"universal-acceptance.txt":"universal-off.txt",std::ios::trunc);
  const auto report=[&](int rc,const char* text){
    out<<text<<"\n";
 #ifdef CYBTYPE_TEST_DIAGNOSTICS
@@ -111,6 +111,31 @@ int universal_acceptance(HWND w,bool universal,HANDLE permit,HANDLE global){
  pump(400);TF_INPUTPROCESSORPROFILE active{};if(SUCCEEDED(hr))hr=profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&active);
  if(FAILED(hr)||active.clsid!=CLSID_CybType||GetForegroundWindow()!=w||GetFocus()!=normal)return report(77,"SKIP: actual TSF profile/focus unavailable.");
  if(!enter_test(w))return report(77,"SKIP: synthetic input not delivered.");
+ if(live){
+   if(universal||!equals(normal,L"ghbdtn "))return report(60,"FAIL: live mode requires literal baseline with adapter disabled.");
+   const auto still_active=[&](){
+     TF_INPUTPROCESSORPROFILE row{};
+     return GetForegroundWindow()==w&&GetFocus()==normal&&
+       SUCCEEDED(profiles->GetActiveProfile(GUID_TFCAT_TIP_KEYBOARD,&row))&&
+       row.dwProfileType==TF_PROFILETYPE_INPUTPROCESSOR&&row.clsid==CLSID_CybType&&
+       row.langid==LangEn&&row.guidProfile==ProfileEn;
+   };
+   const auto fresh=[&](){SetWindowTextW(normal,L"");pump(250);return still_active();};
+   if(!still_active()||!cybtype::set_enabled(global,true)||!cybtype::universal_mode()||!fresh())return report(61,"FAIL: live opt-in setup failed.");
+   if(!enter_test(w)||!equals(normal,L"привет ")||!still_active())return report(62,"FAIL: enabling system mode after activation did not correct input without reselecting.");
+   if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(63,"FAIL: live mode undo failed.");
+   if(!fresh()||!enter(w,"ghb")||!equals(normal,L"ghb")||
+      !cybtype::set_enabled(global,false)||cybtype::universal_mode()||
+      !enter(w,"dtn ")||!equals(normal,L"ghbdtn ")||!still_active())
+     return report(64,"FAIL: disabling an unfinished composition did not preserve literal input.");
+   if(!fresh()||!enter_test(w)||!equals(normal,L"ghbdtn "))return report(65,"FAIL: disabled mode changed input.");
+   if(!cybtype::set_enabled(global,true)||!fresh()||!enter_test(w)||!equals(normal,L"привет "))return report(66,"FAIL: system mode did not resume.");
+   if(!cybtype::set_enabled(permit,false)||!fresh()||!enter_test(w)||!equals(normal,L"ghbdtn "))return report(67,"FAIL: helper pause did not preserve input.");
+   if(!cybtype::set_enabled(permit,true)||!fresh()||!enter_test(w)||!equals(normal,L"привет ")||!still_active())return report(68,"FAIL: helper resume did not restore correction.");
+   const auto raw_field=[&](HWND field){SetWindowTextW(field,L"");SetFocus(field);pump(250);return GetFocus()==field&&enter_test(w)&&equals(field,L"ghbdtn ");};
+   if(!raw_field(password)||!raw_field(default_field)||!raw_field(url_field))return report(69,"FAIL: private, ambiguous or URL field changed in live mode.");
+   return report(0,"PASS: one OS-selected input service, live enable/disable, unfinished composition, pause/resume, exact undo and protected fields without reselecting profile.");
+ }
  if(!universal)return equals(normal,L"ghbdtn ")?report(0,"PASS: unlisted process passes through with universal disabled."):report(3,"FAIL: unlisted process changed input while universal disabled.");
  if(!equals(normal,L"привет ")){out<<"ordinary synthetic field unchanged="<<equals(normal,L"ghbdtn ")<<"\n";return report(4,"FAIL: ordinary unlisted process correction failed.");}
  if(!send_key(w,VK_F8)||!equals(normal,L"ghbdtn "))return report(4,"FAIL: ordinary unlisted process undo failed.");
@@ -657,7 +682,7 @@ int acceptance(HWND w){
 }
 int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  const std::wstring_view arg=arguments?arguments:L"";
- const bool generic_test=arg==L"--universal-off"||arg==L"--universal-acceptance";
+ const bool generic_test=arg==L"--universal-off"||arg==L"--universal-acceptance"||arg==L"--universal-live";
  struct TestEvent{HANDLE h=nullptr;~TestEvent(){if(h){cybtype::set_enabled(h,false);CloseHandle(h);}}} testPermit,testGlobal;
  if(generic_test){
    wchar_t ci[16]{},path[MAX_PATH]{};GetEnvironmentVariableW(L"GITHUB_ACTIONS",ci,16);GetModuleFileNameW(nullptr,path,MAX_PATH);
@@ -680,8 +705,8 @@ int WINAPI wWinMain(HINSTANCE i,HINSTANCE,LPWSTR arguments,int n){
  auto w=CreateWindowW(c.lpszClassName,L"CybType — тестовое окно",WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,730,580,nullptr,nullptr,i,nullptr);
  if(!w){CoUninitialize();return 3;}
  ShowWindow(w,n);SetFocus(normal);
- if(arguments&&(std::wstring_view(arguments)==L"--universal-off"||std::wstring_view(arguments)==L"--universal-acceptance")){
-   int rc=universal_acceptance(w,std::wstring_view(arguments)==L"--universal-acceptance",testPermit.h,testGlobal.h);
+ if(generic_test){
+   int rc=universal_acceptance(w,arg==L"--universal-acceptance",testPermit.h,testGlobal.h,arg==L"--universal-live");
    DestroyWindow(w);thread->Deactivate();thread.Reset();FreeLibrary(rich);CoUninitialize();return rc;
  }
  if(arg==L"--stock-layouts"){
