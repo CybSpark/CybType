@@ -1,0 +1,46 @@
+name: Stock layout value event lab
+on:
+  push:
+    branches: [research/stock-system-input]
+    paths:
+      - 'research/stock-system-input/value_event_auto.cpp'
+      - 'research/stock-system-input/build-value-event.cmd'
+      - '.github/workflows/stock-value-event-lab.yml'
+permissions:
+  contents: read
+jobs:
+  owned-auto:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: research\stock-system-input\build-value-event.cmd
+        shell: cmd
+      - name: One toggle, multiple corrections in explicitly owned synthetic child
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          $exe=(Resolve-Path research/stock-system-input/dist/value_event_auto.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput value-event.txt -RedirectStandardError value-event-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned fixture timed out'}
+          Get-Content value-event.txt,value-event-errors.txt
+          if($p.ExitCode -ne 0){throw "Value event fixture failed with code $($p.ExitCode)"}
+          foreach($marker in @('PASS: one activation corrected two delivered words','PASS: pause left subsequent input literal','PASS: protected, readonly and unknown purpose refused')){
+            if(!(Select-String -Quiet -SimpleMatch $marker value-event.txt)){throw "Missing acceptance: $marker"}
+          }
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+          Write-Host "Stock unchanged: $($tips -join ',')"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: value-event-report-only
+          path: |
+            value-event.txt
+            value-event-errors.txt
+          if-no-files-found: warn
