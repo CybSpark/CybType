@@ -59,8 +59,13 @@ WriteResult write_plain(HWND window,std::wstring_view text,DWORD expected,DWORD&
  if(!EmptyClipboard()){CloseClipboard();GlobalFree(mem);return WriteResult::Failed;}
  if(!SetClipboardData(CF_UNICODETEXT,mem)){CloseClipboard();GlobalFree(mem);return WriteResult::Failed;}
  // On success ownership passed to the OS.
- updated=GetClipboardSequenceNumber();CloseClipboard();
- return updated?WriteResult::Ok:WriteResult::Failed;
+ CloseClipboard();
+ // Windows can advance the sequence when the writer closes the clipboard;
+ // obtain a stable post-close number and verify our own HWND still owns it.
+ // An intervening writer must not create permission to restore its data.
+ const DWORD observed=GetClipboardSequenceNumber();
+ if(!observed||GetClipboardOwner()!=window||GetClipboardSequenceNumber()!=observed)return WriteResult::Changed;
+ updated=observed;return WriteResult::Ok;
 }
 struct App {
  HWND window=nullptr,original=nullptr,corrected=nullptr,status=nullptr,read=nullptr,copy=nullptr,undo=nullptr,
@@ -282,7 +287,10 @@ int wmain(){
  };
  auto actual=[&](std::wstring_view text){ClipboardContent x;const bool ok=read_plain(w,x)&&x.text==text;erase(x.text);return ok;};
  if(!put(L"ghbdtn")||!app.load_explicit()||app.output!=L"привет"||!actual(L"ghbdtn"))return 13;
- if(!app.copy_explicit()||!actual(L"привет")||!app.restore_explicit()||!actual(L"ghbdtn"))return 14;
+ if(!app.copy_explicit()){std::cerr<<"FAIL: explicit copy state, seq="<<app.input.sequence<<" current="<<GetClipboardSequenceNumber()<<"\n";return 14;}
+ if(!actual(L"привет")){std::cerr<<"FAIL: copied content verification\n";return 24;}
+ if(!app.restore_explicit()){std::cerr<<"FAIL: restore state output seq="<<app.output_seq<<" current="<<GetClipboardSequenceNumber()<<"\n";return 25;}
+ if(!actual(L"ghbdtn")){std::cerr<<"FAIL: restored content verification\n";return 26;}
  if(!app.load_explicit()||!put(L"new clipboard")||app.copy_explicit()||!actual(L"new clipboard"))return 15;
  if(!put(L"ghbdtn")||!app.load_explicit()||!app.copy_explicit()||!put(L"new clipboard")||
     app.restore_explicit()||!actual(L"new clipboard"))return 16;
