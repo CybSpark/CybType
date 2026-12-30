@@ -22,6 +22,13 @@ jobs:
           if($LASTEXITCODE -ne 0){throw 'Rust gate build failed'}
           & "$env:RUNNER_TEMP/cyb_gate_test.exe"
           if($LASTEXITCODE -ne 0){throw 'Rust gate tests failed'}
+      - name: Check bounded tagged-token Rust model
+        shell: pwsh
+        run: |
+          rustc --edition=2021 --test research/stock-system-input/token.rs -o "$env:RUNNER_TEMP/cyb_token_test.exe"
+          if($LASTEXITCODE -ne 0){throw 'Rust token model build failed'}
+          & "$env:RUNNER_TEMP/cyb_token_test.exe"
+          if($LASTEXITCODE -ne 0){throw 'Rust token model tests failed'}
       - name: Configure exactly the two ordinary keyboards in disposable CI
         shell: pwsh
         run: |

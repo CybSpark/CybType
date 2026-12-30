@@ -1,6 +1,8 @@
 // Joint CI-only proof. The actual system hook accepts ONLY tagged synthetic
 // controls in its own PID, not physical keys or other applications. No input
-// buffer or document capture. UIA metadata is requested off the hook thread.
+// physical-input buffer or arbitrary document capture. The Rust token can hold
+// only bounded letters from this fixture's authenticated synthetic events.
+// UIA metadata is requested off the hook thread.
 #include "owned_uia.hpp"
 #include "bridge.hpp"
 #include <richedit.h>
@@ -18,6 +20,7 @@ HWND root=nullptr,edit=nullptr,rich=nullptr,unknown=nullptr,masked=nullptr,reado
 HHOOK hook=nullptr;
 HKL layout=nullptr;
 void* gate=nullptr;
+void* token=nullptr;
 std::unique_ptr<cyb_lab_uia::Sampler> sampler;
 std::optional<cyb_lab_uia::Sample> held;
 std::uint64_t generation=0,pending_serial=0,pending_issued=0;
@@ -46,15 +49,16 @@ WireFocus identity(HWND f){
 void disarm(){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
+ if(token)lab_token_clear(token);
  armed=nullptr;expected.clear();waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
  disarm();enabled=on;lab_gate_enable(gate,on?1:0);
 }
-bool arm(HWND field,std::wstring_view literal){
+bool arm(HWND field){
  disarm();
- if(!enabled||!normal(field)||(literal!=L"ghbdtn "&&literal!=L"руддщ "))return false;
- armed=field;expected=literal;return true;
+ if(!enabled||!normal(field))return false;
+ armed=field;lab_token_start(token);return true;
 }
 bool exact(HWND field,std::wstring_view value){
  // Only the three owned ordinary/ambiguous empty fixture controls can reach
@@ -167,7 +171,27 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
      disarm();return CallNextHookEx(hook,code,event,data);
    }
    if(waiting){++cancelled;disarm();return CallNextHookEx(hook,code,event,data);}
-   if(event==WM_KEYUP&&key->vkCode==VK_SPACE){
+   if(event==WM_KEYDOWN){
+     if(key->vkCode==VK_BACK){
+       if(!lab_token_backspace(token))disarm();
+     }else if(key->vkCode>='A'&&key->vkCode<='Z'){
+       // Only the authenticated, tagged fixture event is translated.
+       // Neutral modifier state is part of these known stock-layout tests;
+       // do not inspect actual physical keyboard state. Flag 4 avoids
+       // modifying Windows dead-key state.
+       BYTE neutral[256]{};wchar_t unit[4]{};
+       const auto scan=key->scanCode?key->scanCode:MapVirtualKeyExW(key->vkCode,MAPVK_VK_TO_VSC,layout);
+       const int n=ToUnicodeEx(key->vkCode,scan,neutral,unit,4,4,layout);
+       if(n!=1||!lab_token_push(token,static_cast<std::uint16_t>(unit[0])))disarm();
+     }else if(key->vkCode!=VK_SPACE)disarm();
+   }
+   if(armed&&event==WM_KEYUP&&key->vkCode==VK_SPACE){
+     std::array<std::uint16_t,80> value{};
+     const auto n=lab_token_finish(token,value.data(),static_cast<std::uint32_t>(value.size()));
+     // Only short known synthetic fixtures may reach the exact-text check.
+     if(!n||n>20){disarm();return CallNextHookEx(hook,code,event,data);}
+     expected.assign(value.begin(),value.begin()+n);
+     value.fill(0);
      waiting=true;settled=false;boundary_ms=GetTickCount64();
      if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0))disarm();
    }
@@ -250,8 +274,8 @@ int wmain(){
  SendMessageW(rich,EM_SETEVENTMASK,0,ENM_CHANGE);
  ShowWindow(root,SW_SHOW);SetForegroundWindow(root);SetFocus(edit);pump(250);
  if(!owns(edit)||!select_stock(profiles.Get(),0x0409))return 8;
- sampler=std::make_unique<cyb_lab_uia::Sampler>();gate=lab_gate_new();
- if(!gate)return 9;
+ sampler=std::make_unique<cyb_lab_uia::Sampler>();gate=lab_gate_new();token=lab_token_new();
+ if(!gate||!token)return 9;
  SetTimer(root,PollTimer,10,nullptr);hook=SetWindowsHookExW(WH_KEYBOARD_LL,low_level,c.hInstance,0);
  if(!hook)return 9;
  int rc=0;set_enabled(true);
@@ -261,7 +285,7 @@ int wmain(){
    bool corrected=false;
    for(int attempt=0;attempt<2&&!corrected;++attempt){
      const auto old=repairs;
-     if(!select(field)||!arm(field,L"ghbdtn ")||!type_fixture(field)||!drain()){rc=10;break;}
+     if(!select(field)||!arm(field)||!type_fixture(field)||!drain()){rc=10;break;}
      corrected=exact(field,L"привет ")&&caret_at_end(field,7)&&repairs==old+1;
      if(!corrected&&(!exact(field,L"ghbdtn ")||repairs!=old)){rc=11;break;}
    }
@@ -270,30 +294,30 @@ int wmain(){
  if(!rc&&repairs!=2)rc=13;
  if(!rc){
    const auto old=requests;
-   if(!select(masked)||arm(masked,L"ghbdtn ")||requests!=old||!select(readonly_field)||arm(readonly_field,L"ghbdtn ")||requests!=old)rc=14;
+   if(!select(masked)||arm(masked)||requests!=old||!select(readonly_field)||arm(readonly_field)||requests!=old)rc=14;
  }
  if(!rc){
    const auto old=requests;
-   if(!select(unknown)||!arm(unknown,L"ghbdtn ")||!type_fixture(unknown)||!drain()||
+   if(!select(unknown)||!arm(unknown)||!type_fixture(unknown)||!drain()||
       !exact(unknown,L"ghbdtn ")||repairs!=2||requests!=old+1)rc=15;
  }
  if(!rc){
    fixture_delay=140;const auto old=cancelled;
    // Deterministic delayed worker; continued tagged input is never held.
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn ",0)||!in_flight()||
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0)||!in_flight()||
       !key(edit,'X',FixtureTag)||!drain()||!exact(edit,L"ghbdtn x")||repairs!=2||cancelled!=old+1)rc=16;
    fixture_delay=0;
  }
  if(!rc){
    fixture_delay=140;const auto old=invalidated_results;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn ",0)||!in_flight())rc=17;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0)||!in_flight())rc=17;
    if(!rc){SetFocus(rich);SetFocus(edit);pump(400);
      if(!drain()||!exact(edit,L"ghbdtn ")||repairs!=2||invalidated_results<=old)rc=18;}
    fixture_delay=0;
  }
  if(!rc){
    fixture_delay=140;const auto old=invalidated_results;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn ",0)||!in_flight())rc=19;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0)||!in_flight())rc=19;
    if(!rc){set_enabled(false);set_enabled(true);pump(400);
      if(!drain()||!exact(edit,L"ghbdtn ")||repairs!=2||invalidated_results<=old)rc=20;}
    fixture_delay=0;
@@ -302,7 +326,7 @@ int wmain(){
    // Hold completion without blocking a single key. The 150ms proof age
    // must be enforced by Rust, even after a valid bounded UIA request.
    hold_result=true;const auto old=rejected;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn ",0))rc=21;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",0))rc=21;
    const auto deadline=GetTickCount64()+1000;
    while(!rc&&!held&&GetTickCount64()<deadline)pump(10);
    if(!rc&&(!held||held->result!=cyb_lab_uia::Verdict::Allowed))rc=22;
@@ -311,7 +335,7 @@ int wmain(){
  }
  if(!rc){
    const auto old=requests;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn ",350,0)||!drain()||!exact(edit,L"ghbdtn ")||repairs!=2||requests!=old)rc=24;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn ",350,0)||!drain()||!exact(edit,L"ghbdtn ")||repairs!=2||requests!=old)rc=24;
  }
  if(!rc){
    if(!select_stock(profiles.Get(),0x0419))rc=25;
@@ -319,7 +343,7 @@ int wmain(){
      bool corrected=false;
      for(int attempt=0;attempt<2&&!corrected;++attempt){
        const auto old=repairs;
-       if(!select(rich)||!arm(rich,L"руддщ ")||!type_fixture(rich,"hello ")||!drain()){rc=26;break;}
+       if(!select(rich)||!arm(rich)||!type_fixture(rich,"hello ")||!drain()){rc=26;break;}
        corrected=exact(rich,L"hello ")&&caret_at_end(rich,6)&&repairs==old+1;
        if(!corrected&&(!exact(rich,L"руддщ ")||repairs!=old)){rc=27;break;}
      }
@@ -329,7 +353,7 @@ int wmain(){
  if(!rc&&!select_stock(profiles.Get(),0x0409))rc=29;
  if(!rc){
    const auto old=requests, old_fast=fast_repairs, old_repairs=repairs;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdt",0)||!preflight()||
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdt",0)||!preflight()||
       !key(edit,'N',FixtureTag))rc=30;
    const auto deadline=GetTickCount64()+600;
    while(!rc&&preflight_serial&&GetTickCount64()<deadline)pump(5);
@@ -341,7 +365,7 @@ int wmain(){
  }
  if(!rc){
    const auto old=requests, old_fast=fast_repairs;
-   if(!select(edit)||!arm(edit,L"ghbdtn ")||!type_fixture(edit,"ghbdtn",0)||!preflight())rc=33;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbdtn",0)||!preflight())rc=33;
    const auto deadline=GetTickCount64()+600;
    while(!rc&&preflight_serial&&GetTickCount64()<deadline)pump(5);
    if(!rc&&!lab_gate_ready(gate,identity(edit),GetTickCount64()))rc=34;
@@ -352,10 +376,45 @@ int wmain(){
    if(!rc)std::cout<<"PASS: expired preflight was refused; a fresh asynchronous boundary query was required.\n";
  }
 
+ if(!rc){
+   const auto old=repairs;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||
+      !exact(edit,L"receive ")||repairs!=old+1)rc=36;
+   if(!rc)std::cout<<"PASS: English typo word derived from delivered synthetic stock keys.\n";
+ }
+ if(!rc){
+   const auto old=repairs;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"ghbx",0)||!key(edit,VK_BACK,FixtureTag)||
+      !type_fixture(edit,"dtn ")||!drain()||!exact(edit,L"привет ")||repairs!=old+1)rc=37;
+   if(!rc)std::cout<<"PASS: actual delivered backspace changed the bounded Rust token before correction.\n";
+ }
+ if(!rc){
+   const auto old=repairs;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"abcdef ")||!drain()||
+      !exact(edit,L"abcdef ")||repairs!=old)rc=38;
+ }
+ if(!rc){
+   const auto old=requests;
+   const std::string long_fixture(81,'a');
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,long_fixture,0)||!key(edit,VK_SPACE,FixtureTag)||
+      !drain()||requests!=old||GetWindowTextLengthW(edit)!=82||!caret_at_end(edit,82))rc=39;
+   if(!rc)std::cout<<"PASS: token overflow refused without blocking delivered synthetic keys.\n";
+ }
+ if(!rc){
+   if(!select_stock(profiles.Get(),0x0419))rc=40;
+   else{
+     const auto old=repairs;
+     if(!select(rich)||!arm(rich)||!type_fixture(rich,"ghtdtn ")||!drain()||!exact(rich,L"привет ")||
+        !select(rich)||!arm(rich)||!type_fixture(rich,"ptktysq ")||!drain()||!exact(rich,L"зелёный ")||
+        repairs!=old+2)rc=41;
+     if(!rc)std::cout<<"PASS: Russian typo and yo restoration derived from delivered synthetic stock keys.\n";
+   }
+ }
+ if(!rc&&!select_stock(profiles.Get(),0x0409))rc=42;
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
- sampler.reset();lab_gate_free(gate);gate=nullptr;DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();
+ sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();
  if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" invalidated="<<invalidated_results<<"\n";return rc;}
- std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. No physical input buffered.\n";
+ std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos and backspace verified; no physical input buffered.\n";
  return 0;
 }

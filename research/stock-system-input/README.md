@@ -125,3 +125,15 @@ An expired preflight was refused and required a fresh asynchronous request;
 protected, ambiguity, focus change/return, continuation, pause and other
 existing negative cases passed. This is measured in one disposable runner,
 not a latency promise for arbitrary applications or a released system helper.
+
+### Bounded tagged-token candidate
+
+The next fixture derives the candidate from actually delivered, injected
+fixture-tagged key-down events, mapped by Windows under the observed stock
+layout with a known neutral synthetic modifier state. It does not read
+physical keyboard state. The independent Rust token accepts only Latin and
+Cyrillic letters, one explicit space boundary and backspace; it is bounded
+to 80 UTF-16 units, clears on overflow/refusal, and never handles an untagged
+event. Exact owned field and caret verification still precede the Rust gate
+and replacement. The correction bridge remains a small explicit synthetic
+allowlist; production input tracking or arbitrary real text are not enabled.

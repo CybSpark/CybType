@@ -7,6 +7,13 @@ struct WireFocus {
 };
 static_assert(sizeof(WireFocus)==40,"Unexpected Win64 ABI");
 extern "C" {
+ void* lab_token_new();
+ void lab_token_free(void*);
+ void lab_token_start(void*);
+ void lab_token_clear(void*);
+ std::uint8_t lab_token_push(void*,std::uint16_t);
+ std::uint8_t lab_token_backspace(void*);
+ std::uint32_t lab_token_finish(void*,std::uint16_t*,std::uint32_t);
  void* lab_gate_new();
  void lab_gate_free(void*);
  void lab_gate_enable(void*,std::uint8_t);
