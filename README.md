@@ -6,7 +6,7 @@
 
 **An offline Russian/English typing assistant and touch-typing trainer.** Repair a mistyped word, keep the original keyboard workflow when using the browser extension, and practice typing with or without assistance.
 
-[Русский](README.ru.md) · [Compatibility](windows/COMPATIBILITY.md) · [Development](#build-and-test) · [Issues](https://github.com/CybSpark/CybType/issues)
+[Русский](README.ru.md) · [Compatibility](windows/COMPATIBILITY.md) · [Development](#build-and-test) · [Security](SECURITY.md) · [Issues](https://github.com/CybSpark/CybType/issues)
 
 > **Developer preview, not a production-ready universal keyboard.** The offline editor and independent browser extension work with ordinary RU/EN layouts. Native Windows TSF requires two additional input profiles and is tested only in specific contexts.
 
@@ -14,10 +14,10 @@
 
 | Choose your path | Download / test | Where it works |
 | --- | --- | --- |
-| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52644525527) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/50a3e0f9fa443202af756eee46b8733bf885010e/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
-| **Browser extension 0.2.15** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52644525527) · [Instructions](browser-extension/README.md) | Explicitly selected supported browser field; ordinary system RU/EN; no native TIP. |
+| **Offline editor + trainer** | [No-install RU/EN bundle](https://github.com/CybSpark/CybType/actions/runs/52656630506) · [Download CybType.html](https://raw.githubusercontent.com/CybSpark/CybType/55c45fc8f6f5d596154a55fd3f7bab0a365fb824/CybType.html) | Open locally in a modern browser on Windows, Linux or macOS; no installation. |
+| **Browser extension 0.2.17** | [Verified Chromium preview · artifact](https://github.com/CybSpark/CybType/actions/runs/52656630506) · [Instructions](browser-extension/README.md) | Chromium 106+; explicitly selected supported field; ordinary RU/EN; no native TIP. |
 | **Portable desktop editor** | [Linux/macOS builds and exact architectures](docs/PORTABLE-DESKTOP.md) | Own local editor/trainer launcher, not native system typing. |
-| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52644525528) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
+| **Native Windows preview** | [Verified x64/x86 installer · artifact](https://github.com/CybSpark/CybType/actions/runs/52656630494) · [Installation](installer/INSTALL-NOTICE.txt) | Windows x64, additional CybType TSF profiles; isolated Notepad/RichEdit tests passed. |
 
 The no-install bundle includes the offline file, unpacked experimental extension, Russian quick-start guide, data notices and checksum manifest; no native installer or keyboard profiles. [Guide](docs/STANDARD-LAYOUTS.md).
 
@@ -61,6 +61,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 - In the local editor, explicitly check selected text without changing adjacent words; complete selected tokens only, technical context preserved, compatible Undo. Long continuous lines keep working after 240 characters: the full local line is checked for known technical markers, then only trailing complete tokens are considered.
 - Smart editor completions use the existing independent lexical targets (up to six explicit choices, curated and personal words first). Tab or a click accepts a fresh complete token; partial/technical/stale contexts are refused. Lite stays compact. Manual unselected conversion requires a whole word.
 - Local JSON transfer between the offline editor and the browser extension, plus compatible UTF-8 native dictionary drafts. Imports are staged and refuse conflicts or lossy conversions; no automatic native-file changes.
+- The standalone file has an exact SHA-256 asset policy and a visible content fingerprint; the fingerprint is not a publisher signature. Browser activation is bound to the exact document and focused field and stops on navigation or focus drift.
 - Suggestions are explicitly accepted. F8 or two short solo Shift presses can undo the last compatible correction in supported contexts (offline editor has its own shortcuts).
 - Twelve Russian and English touch-typing lessons, raw speed/accuracy separated from assisted fixes. Session-only difficult-key feedback and a short adaptive drill; practice does not affect lesson history.
 - Light, dark and system themes; optional session journal records rule categories and time, not before/after text.
@@ -112,17 +113,18 @@ No cloud model, telemetry, global keyboard hook or automatic clipboard capture. 
 
 ## Verified engineering
 
-**Latest verified builds:** Windows and standard RU/EN `50a3e0f` · December 30, 2026. Each download points to its own independently verified platform run. [Developer preview notes, December 30](release-notes/2026-12-30-preview.md). The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs, 3,380 accidental-space repairs, 1,816 missing-internal-letter repairs and 2,267 extra neighboring-letter repairs in Smart mode, plus 250 authored exact two-word comma contexts. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate. The [cross-runtime audit](https://github.com/CybSpark/CybType/actions/runs/52636961385) found and resolved 28 Lite-mode differences: 147,829 bounded cases now agree and 382,808 clean-word/pair cases are unchanged in both engines.
+**Latest verified builds:** Windows and standard RU/EN `55c45fc` · December 30, 2026. Each download points to its own independently verified platform run. [Developer preview notes, December 30](release-notes/2026-12-30-preview.md). The independently licensed corpus adds 4,639 exact layout repairs, 2,662 exact adjacent-letter repairs, 3,113 repeated-letter repairs, 3,380 accidental-space repairs, 1,816 missing-internal-letter repairs and 2,267 extra neighboring-letter repairs in Smart mode, plus 250 authored exact two-word comma contexts. No additional changes to the 95,702 original source words in isolated or combined layout and typo checks, and no new join changes in 95,702 synthetic source-word pairs; this is a corpus regression test, not a measured real-world accuracy rate. The [cross-runtime audit](https://github.com/CybSpark/CybType/actions/runs/52636961385) found and resolved 28 Lite-mode differences: 147,829 bounded cases now agree and 382,808 clean-word/pair cases are unchanged in both engines. A [further contextual audit](https://github.com/CybSpark/CybType/actions/runs/52652020762) matched 1,500 contextual decisions and preserved six mid-line greeting cases that would otherwise gain an unwanted comma.
 
 | Check | Evidence |
 | --- | --- |
 | Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52620199424) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52614904465) |
 | Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52606081585) |
 | Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52646059360) |
-| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52644525528) |
+| Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52656630494) |
 | Compact lazy data, exact web parity | [441,734 differential outputs and cold-index benchmark](https://github.com/CybSpark/CybType/actions/runs/52606081581) |
-| Exact whole-text performance and local word tools | [64 tests and Chromium](https://github.com/CybSpark/CybType/actions/runs/52644525453) · [Bulk and completion parity](https://github.com/CybSpark/CybType/actions/runs/52644525467) |
-| Actual local browser extension tests | [Chromium model acceptance incl. React](https://github.com/CybSpark/CybType/actions/runs/52644525527) |
+| Exact whole-text performance and local word tools | [71 tests and Chromium](https://github.com/CybSpark/CybType/actions/runs/52656630519) · [Bulk and completion parity](https://github.com/CybSpark/CybType/actions/runs/52644525467) |
+| Long-token interaction (synthetic, exact output) | [12,000 comparisons and performance](https://github.com/CybSpark/CybType/actions/runs/52653031862) |
+| Actual local browser extension tests | [Chromium model acceptance incl. React](https://github.com/CybSpark/CybType/actions/runs/52656630506) |
 | README visuals, no fabricated results | [Synthetic editor and idle trainer capture](https://github.com/CybSpark/CybType/actions/runs/52597538589) |
 
 On the same GitHub Actions runner, compact lexical strings reduced synthetic cold Lite heap from 3,703.9 to 1,716.7 KiB and Smart from 4,690.3 to 3,463.8 KiB; the first 100 Lite operations including startup took 20.4 → 8.3 ms. This measures a Node engine fixture, not keyboard latency in a real app. All 441,734 differential outputs and all six source TSVs were unchanged.
