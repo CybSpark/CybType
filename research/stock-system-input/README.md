@@ -137,3 +137,22 @@ to 80 UTF-16 units, clears on overflow/refusal, and never handles an untagged
 event. Exact owned field and caret verification still precede the Rust gate
 and replacement. The correction bridge remains a small explicit synthetic
 allowlist; production input tracking or arbitrary real text are not enabled.
+
+### One-shot own-fixture undo candidate
+
+The tagged fixture's F8 requests reversal of only its last independently
+confirmed synthetic edit. Sending a replacement is insufficient: the
+expected output and collapsed caret must actually be observed. The record
+contains only a known bounded synthetic before/after pair, exact native
+focus and stock keyboard. The record is consumed before any asynchronous
+undo proof; the same Rust admission and exact range/caret checks govern
+the reverse edit. Repeated F8, changed text/caret, lost/returned focus and
+pause must not edit the fixture. The undo does not create another undo
+record. No real keystrokes, passwords, user texts or typing logs.
+
+[Hosted Windows run 52699245575](https://github.com/CybSpark/CybType/actions/runs/52699245575)
+source `7489364e360ce03805a64c129ae312a117f36271` confirmed 8 Rust gate
+tests, 3 token-model tests and the whole stock-layout fixture. English
+typo repair, actual backspace before correction, Russian typo/yo repair
+and bounded overflow pass-through were observed. Fast-path measured 46 ms
+in this run. No physical input was buffered.

@@ -25,10 +25,12 @@ std::unique_ptr<cyb_lab_uia::Sampler> sampler;
 std::optional<cyb_lab_uia::Sample> held;
 std::uint64_t generation=0,pending_serial=0,pending_issued=0;
 std::uint64_t pending_version=0,preflight_serial=0,preflight_issued=0,boundary_ms=0,fast_ms=0;
-unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_repairs=0,preflight_requests=0;
+unsigned repairs=0,requests=0,rejected=0,cancelled=0,invalidated_results=0,fast_repairs=0,preflight_requests=0,undos=0;
 HWND armed=nullptr;
-std::wstring expected;
-bool enabled=false,waiting=false,settled=false,hold_result=false;
+std::wstring expected,undo_replacement;
+struct OwnEdit {HWND field;HKL keyboard;std::wstring before,after;ULONGLONG deadline;bool undo_action;};
+std::optional<OwnEdit> verifying,last_edit;
+bool enabled=false,waiting=false,settled=false,hold_result=false,undo_mode=false;
 DWORD fixture_delay=0;
 bool owns(HWND field){
  DWORD p=0;
@@ -50,7 +52,8 @@ void disarm(){
  if(generation==UINT64_MAX)enabled=false;else ++generation;
  if(gate)lab_gate_invalidate(gate);
  if(token)lab_token_clear(token);
- armed=nullptr;expected.clear();waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
+ armed=nullptr;expected.clear();undo_replacement.clear();undo_mode=false;verifying.reset();last_edit.reset();
+ waiting=false;settled=false;pending_serial=0;pending_issued=0;preflight_serial=0;preflight_issued=0;
 }
 void set_enabled(bool on){
  disarm();enabled=on;lab_gate_enable(gate,on?1:0);
@@ -93,10 +96,17 @@ void apply_ready(bool fast){
    ++rejected;disarm();return;
  }
  std::array<std::uint16_t,20> input{},output{};
- for(std::uint32_t i=0;i<n;++i)input[i]=static_cast<std::uint16_t>(before[i]);
- if(lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()))!=n){
-   ++rejected;disarm();return;
+ const bool undo_action=undo_mode;
+ if(undo_action){
+   if(undo_replacement.size()!=n){++rejected;disarm();return;}
+   for(std::uint32_t i=0;i<n;++i)output[i]=static_cast<std::uint16_t>(undo_replacement[i]);
+ }else{
+   for(std::uint32_t i=0;i<n;++i)input[i]=static_cast<std::uint16_t>(before[i]);
+   if(lab_correct_fixture(input.data(),n,output.data(),static_cast<std::uint32_t>(output.size()))!=n){
+     ++rejected;disarm();return;
+   }
  }
+ const std::wstring after(output.begin(),output.begin()+n);
  // Only this known fixture may select and replace its exact complete token.
  if(!normal(field)||!exact(field,before)||!caret_at_end(field,n)){
    ++rejected;disarm();return;
@@ -116,9 +126,13 @@ void apply_ready(bool fast){
  }
  disarm();
  if(!normal(field)||!exact(field,before))return;
+ // A candidate is NOT an undo record until the actual tagged replacement
+ // has arrived and exact content/caret have been independently confirmed.
+ verifying=OwnEdit{field,layout,before,after,GetTickCount64()+250,undo_action};
  if(SendInput(static_cast<UINT>(batch.size()),batch.data(),sizeof(INPUT))==batch.size()){
-   ++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}
- }
+   if(!undo_action){++repairs;if(fast){++fast_repairs;fast_ms=GetTickCount64()-started;}}
+ }else verifying.reset();
+
 }
 // A posted boundary settles before checking the range. If a valid proof
 // already exists, no new UIA round trip is needed. Expiry is still enforced
@@ -153,6 +167,31 @@ void finish(const cyb_lab_uia::Sample& proof){
  }
  apply_ready(false);
 }
+void verify_own_edit(){
+ if(last_edit&&(!normal(last_edit->field)||last_edit->keyboard!=layout))last_edit.reset();
+ if(!verifying)return;
+ const auto& v=*verifying;
+ if(!normal(v.field)||v.keyboard!=layout||GetTickCount64()>v.deadline){
+   verifying.reset();return;
+ }
+ if(exact(v.field,v.after)&&caret_at_end(v.field,v.after.size())){
+   if(v.undo_action)++undos;else last_edit=v;
+   verifying.reset();
+ }
+}
+bool request_undo(){
+ if(!last_edit||!enabled||!normal(last_edit->field)||last_edit->keyboard!=layout){
+   disarm();return false;
+ }
+ // Consume before requesting proof. Failure, pause or a second F8 cannot
+ // revive this record, and no new undo record is created for the undo.
+ const auto own=*last_edit;
+ disarm();
+ armed=own.field;expected=own.after;undo_replacement=own.before;
+ undo_mode=true;waiting=true;settled=false;boundary_ms=GetTickCount64();
+ if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0)){disarm();return false;}
+ return true;
+}
 void poll(){
  if(!sampler)return;
  if(held&&!hold_result){const auto proof=*held;held.reset();finish(proof);}
@@ -160,6 +199,7 @@ void poll(){
    if(hold_result&&waiting&&proof->ticket.epoch==generation&&proof->ticket.field==armed)held=*proof;
    else finish(*proof);
  }
+ verify_own_edit();
 }
 LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
  if(code==HC_ACTION&&armed){
@@ -195,6 +235,18 @@ LRESULT CALLBACK low_level(int code,WPARAM event,LPARAM data){
      waiting=true;settled=false;boundary_ms=GetTickCount64();
      if(!PostMessageW(root,Boundary,static_cast<WPARAM>(generation),0))disarm();
    }
+ }else if(code==HC_ACTION&&(verifying||last_edit)){
+   const HWND owned=verifying?verifying->field:last_edit->field;
+   if(!normal(owned)){disarm();return CallNextHookEx(hook,code,event,data);}
+   const auto* key=reinterpret_cast<const KBDLLHOOKSTRUCT*>(data);
+   if(!key||!(key->flags&LLKHF_INJECTED)){disarm();return CallNextHookEx(hook,code,event,data);}
+   if((verifying||last_edit)&&key->dwExtraInfo==ReplacementTag)
+     return CallNextHookEx(hook,code,event,data);
+   // No untagged key code is inspected, and only the fixture's tagged F8
+   // may request one already-confirmed undo. Neither event is swallowed.
+   if(last_edit&&key->dwExtraInfo==FixtureTag&&key->vkCode==VK_F8){
+     if(event==WM_KEYUP)request_undo();
+   }else disarm();
  }
  // Never block a key, call COM, query text or wait in the hook.
  return CallNextHookEx(hook,code,event,data);
@@ -203,9 +255,12 @@ LRESULT CALLBACK wnd(HWND w,UINT m,WPARAM p,LPARAM l){
  if(m==Boundary){pending_version=static_cast<std::uint64_t>(p);SetTimer(w,BeginTimer,40,nullptr);return 0;}
  if(m==WM_TIMER&&p==BeginTimer){KillTimer(w,BeginTimer);begin(pending_version);return 0;}
  if(m==WM_TIMER&&p==PollTimer){poll();return 0;}
- if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&armed)disarm();
+ if(m==WM_ACTIVATE&&LOWORD(p)==WA_INACTIVE&&(armed||verifying||last_edit))disarm();
  if(m==WM_COMMAND&&armed&&reinterpret_cast<HWND>(l)==armed&&
     (HIWORD(p)==EN_KILLFOCUS||(HIWORD(p)==EN_CHANGE&&pending_serial)))disarm();
+ if(m==WM_COMMAND&&HIWORD(p)==EN_KILLFOCUS&&((last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)||
+    (verifying&&reinterpret_cast<HWND>(l)==verifying->field)))disarm();
+ if(m==WM_COMMAND&&HIWORD(p)==EN_CHANGE&&last_edit&&reinterpret_cast<HWND>(l)==last_edit->field)disarm();
  if(m==WM_DESTROY){PostQuitMessage(0);return 0;}
  return DefWindowProcW(w,m,p,l);
 }
@@ -223,8 +278,8 @@ bool type_fixture(HWND field,std::string_view keys="ghbdtn ",DWORD settle=350,UL
 }
 bool drain(){
  const auto end=GetTickCount64()+2000;
- while((waiting||!sampler->idle())&&GetTickCount64()<end){pump(10);poll();}
- return !waiting&&sampler->idle();
+ while((waiting||verifying||!sampler->idle())&&GetTickCount64()<end){pump(10);poll();}
+ return !waiting&&!verifying&&sampler->idle();
 }
 bool select(HWND field){disarm();if(!drain())return false;SetWindowTextW(field,L"");SetFocus(field);pump(100);return owns(field);}
 bool in_flight(){
@@ -411,10 +466,44 @@ int wmain(){
    }
  }
  if(!rc&&!select_stock(profiles.Get(),0x0409))rc=42;
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||
+      !exact(edit,L"receive ")||!last_edit||!key(edit,VK_F8,FixtureTag)||!drain()||
+      !exact(edit,L"recieve ")||!caret_at_end(edit,8)||undos!=old+1||last_edit)rc=43;
+   if(!rc&&(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"recieve ")||undos!=old+1))rc=44;
+   if(!rc)std::cout<<"PASS: one actual tagged F8 undid a confirmed own edit; repeat F8 was refused.\n";
+ }
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||!last_edit)rc=45;
+   if(!rc){SendMessageW(edit,EM_SETSEL,0,0);
+     if(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"receive ")||undos!=old||last_edit)rc=46;}
+ }
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||!last_edit)rc=47;
+   if(!rc){SetWindowTextW(edit,L"changed ");SetFocus(edit);pump(80);
+     if(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"changed ")||undos!=old)rc=48;}
+ }
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||!last_edit)rc=49;
+   if(!rc){SetFocus(rich);SetFocus(edit);pump(80);
+     if(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"receive ")||undos!=old)rc=50;}
+ }
+ if(!rc){
+   const auto old=undos;
+   if(!select(edit)||!arm(edit)||!type_fixture(edit,"recieve ")||!drain()||!last_edit)rc=51;
+   if(!rc){set_enabled(false);set_enabled(true);
+     if(!key(edit,VK_F8,FixtureTag)||!drain()||!exact(edit,L"receive ")||undos!=old)rc=52;}
+   if(!rc)std::cout<<"PASS: undo refused after moved caret, changed range, focus ABA and pause.\n";
+ }
+
  set_enabled(false);KillTimer(root,PollTimer);KillTimer(root,BeginTimer);
  UnhookWindowsHookEx(hook);hook=nullptr;
  sampler.reset();lab_token_free(token);token=nullptr;lab_gate_free(gate);gate=nullptr;DestroyWindow(root);profiles.Reset();FreeLibrary(richedit);CoUninitialize();
- if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" invalidated="<<invalidated_results<<"\n";return rc;}
- std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos and backspace verified; no physical input buffered.\n";
+ if(rc){std::cerr<<"FAIL: integrated fixture stage "<<rc<<" requests="<<requests<<" repairs="<<repairs<<" rejected="<<rejected<<" cancelled="<<cancelled<<" undos="<<undos<<" invalidated="<<invalidated_results<<"\n";return rc;}
+ std::cout<<"PASS: actual integrated tagged stock RU/EN, asynchronous metadata and original Rust gate+correction; ordinary Edit/RichEdit repaired, ambiguous/protected/readonly/untagged/continued/focus-ABA/paused/expired cases refused. Bounded tagged-only words, varied typos, backspace and exact one-shot undo verified; no physical input buffered.\n";
  return 0;
 }
