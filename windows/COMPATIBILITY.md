@@ -11,7 +11,7 @@ Use only synthetic text in a disposable Windows/browser profile.
 | Classic system Notepad | CybType profile | Actual hosted classic Notepad test: composition, F8/double Shift, pause, final commit on Enter. No automatic Space profile switch. Modern packaged Notepad not established. |
 | Explicit ordinary RichEdit | CybType profile | Actual hosted synthetic control: layout, first-word and observed sentence capitals, exact F8 and safe refusal. No arbitrary document range or unknown scope access. |
 | Native Chrome and Edge via TSF | CybType profile | Safe pass-through only. This is separate from the browser extension. |
-| Word desktop native candidate | CybType profile | Separately gated; earlier real Word x86 synthetic document accepted a limited equal-length token policy, both layouts, selected typos, ё and Ctrl+Z. No general Word/x64 compatibility, length-changing repairs or rich-document support claim. |
+| Word desktop native candidate | CybType profile | Separately gated; actual Word x86 on installed source 55c45fc: seven of seven selected layout/combined repairs, exact Ctrl+Z and literal paused input in a blank synthetic document. Earlier trials also tested Russian typos and ё. No general Word/x64 compatibility, length-changing repairs or rich-document support claim. |
 | LibreOffice Writer research | Yes (app-local only) | Actual private Linux Writer 26.2.7.3 built-in replacement and Undo; technical-command correction is a blocker. A separate exact selected-word Rust fixture preserved surrounding text and bold with native Undo. No released adapter. |
 | Office ordinary-layout trial | Yes | A fixed nine-rule AutoCorrect experiment; simulated adapter and read-only plan verified, real Office behavior not verified. Do not install into a real Office profile. No automatic OS layout switching. |
 | Synthetic WebView2 host | CybType profile | Actual private hosted WebView2 158 fixture: ordinary layout/capitalization and three protected fields stayed literal; TSF delivery unverified, no correction claim. |
@@ -44,6 +44,7 @@ reference in the bundled guide.
   actual classic Notepad/RichEdit and guarded scope/undo; standard RU/EN
   preserved throughout install, upgrade and removal, no forced restart.
   Word was absent from the hosted runner, and real ChatGPT Desktop was not tested.
+- [Actual Word x86 acceptance on 55c45fc](WORD-ACCEPTANCE.md#verified-limited-word-x86-trial-on-55c45fc-2026-12-30): separate fresh process after enabling Word preview, seven of seven selected synthetic repairs, precise Ctrl+Z and literal paused input; no full Word compatibility claim.
 - [Browser 0.2.17](https://github.com/CybSpark/CybType/actions/runs/52656630506):
   actual local Chromium plain and rich-editor fixtures, model parity, protected
   relabel/technical pass-through, reversible preference transfer and document-bound

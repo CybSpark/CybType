@@ -38,9 +38,9 @@ The tested scope includes controlled Chromium models, synthetic ordinary
 RichEdit, classic Notepad, installer ACL/registration/locked-file lifecycle,
 bounded UTF-16 ABI cases and local launcher checks. These are reproducible
 engineering tests, **not an independent penetration test or certification**.
-Real Word support for the latest build, ChatGPT Desktop, automatic correction
-with only the standard Windows keyboards, and general native Linux/macOS
-typing have not been established. See the [compatibility matrix](windows/COMPATIBILITY.md).
+Full Word support (beyond the latest limited real x86 synthetic trial), ChatGPT
+Desktop, automatic correction with only the standard Windows keyboards, and
+general native Linux/macOS typing have not been established. See the [compatibility matrix](windows/COMPATIBILITY.md).
 
 ## Reporting a vulnerability
 

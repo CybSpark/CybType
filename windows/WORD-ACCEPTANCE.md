@@ -683,3 +683,40 @@ unchanged, Word closed, diagnostics closed, helper paused and Word/System modes
 off. No Office AutoCorrect changes or standard keyboard configuration changes.
 This still requires an active CybType keyboard profile; ordinary-layout Office
 trial is a separate prototype and remains unverified in a real Office profile.
+
+
+## Verified limited Word x86 trial on 55c45fc (2026-12-30)
+
+The exact unsigned Windows installer built from
+[`55c45fc8f6f5d596154a55fd3f7bab0a365fb824`](https://github.com/CybSpark/CybType/tree/55c45fc8f6f5d596154a55fd3f7bab0a365fb824)
+([installation run 52656630494](https://github.com/CybSpark/CybType/actions/runs/52656630494),
+build identity `52656630494-1-1`) was updated on the authorized test PC without
+rebooting Windows. Archive and installer SHA-256 matched the CI manifests.
+The x86 installed module loaded in Word 16.0.5569.1000 x86. An initial empty
+synthetic document, opened before enabling the Word mode, showed literal input
+and no diagnostic events after the mode was enabled. Rather than reinstalling or
+rebooting, a separate fresh Word process was opened after enabling the live
+assistant and Word-only preview, with the selected English CybType profile.
+
+The fresh unsaved synthetic document produced the following visible results:
+
+| Physical input followed by Space | Observed result |
+| --- | --- |
+| ghbdtn | привет |
+| ghtdtn | привет |
+| Ctrl+Z immediately after the second repair | ghtdtn (exact raw word restored) |
+| ghbdtn, ghtdtn, rfr, rnj, gjrf after a warm-up word | привет, привет, как, кто, пока |
+| git checkout ghbdtn (new paragraph) | Git checkout ghbdtn (Word's first-letter capitalization; last token remained literal) |
+| ghbdtn after exiting diagnostics, switching Word preview off and pausing helper | Ghbdtn (literal except Word's capitalization) |
+
+Seven of seven selected positive cases were visibly repaired, with the actual
+session-only diagnostic reporting **Исправление собственной композиции выполнено**,
+TSF activation and Word editing/caret evidence. The technical example remained
+literal in this trial; the diagnostic also showed cancellation / unconfirmed
+cursor positions, so this is not proof of universal technical-context coverage.
+The paused input was literal. Only separately opened synthetic documents were
+used; no existing documents were read, written or saved; the assistant was
+paused after the test. This is a limited Word x86 result, not a general Word/x64
+support claim or proof of arbitrary rich-document editing; Office's independent
+capitalization must not be credited to CybType. Full timing, protected documents,
+other Office releases and all input patterns still require separate acceptance.

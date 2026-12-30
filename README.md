@@ -99,7 +99,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | Classic Notepad with stock US keyboard | [Explicit selected-word research](research/stock-notepad/README.md): actual physical stock typing, selected correction and native Ctrl+Z, no CybType TIP registration. Single short synthetic line; not an installed or automatic adapter. |
 | Windows ordinary RichEdit | Actual hosted synthetic control; verified layout, sentence capitals, punctuation and exact undo. |
 | LibreOffice Writer | [Private app-local research](linux/WRITER-RESEARCH.md): native AutoCorrect and Undo verified, technical-context blocker; separate selected-word Rust proof. Not released. |
-| Word desktop | Limited earlier real Word x86 synthetic acceptance; equal-length tokens only, separately gated. Full Word/x64 compatibility not established. |
+| Word desktop | Actual Word x86 on 55c45fc: seven selected synthetic corrections and exact Ctrl+Z; separately gated equal-length tokens. Full Word/x64 compatibility not established. |
 | Native Chrome / Edge via TSF | Safe pass-through only; independent browser extension is a different path. |
 | ChatGPT Desktop | Exact-process, opt-in stage-only diagnostic; actual composer repair not established. |
 | Stock Windows RU/EN | Both exact ordinary layouts preserve literal input before install, after install and activation, after upgrade, and after uninstall; extra CybType profiles still required for native correction. |
