@@ -194,7 +194,7 @@ void refuse_switch(const char* stage){
 }
 // An optional fixture-only transition at the next UI timer tick. It never
 // runs in the keyboard hook and never loads/registers a layout. Once the
-// existing keyboard is activated, only poll verification: no second
+// existing language is requested, only poll verification: no second
 // activation or further input is ever sent during this confirmation window.
 void advance_switch(){
  if(!switch_intent)return;
@@ -209,35 +209,36 @@ void advance_switch(){
    }
    const HKL target=loaded_stock(stock_profiles,lang);
    if(!target||target==layout||!valid_intent(intent)){refuse_switch("target-profile");return;}
-   // No KLF_REORDER or process/session-wide flags. This changes only the
-   // current UI thread's existing locale. Mark the call as issued first,
-   // so a reentrant focus or input event invalidates the transaction.
-   const auto old=layout;
+   // With exactly the two verified stock profiles, request the active
+   // language through TSF. No keyboard loading, enabling or registry flags.
+   // This is a separate one-shot experiment, not a fallback after another
+   // activation. Verify the exact target HKL/profile and fail closed otherwise.
+   ComPtr<ITfInputProcessorProfiles> languages;LANGID active_language=0;
+   if(FAILED(stock_profiles->QueryInterface(IID_PPV_ARGS(languages.GetAddressOf())))||
+      FAILED(languages->GetCurrentLanguage(&active_language))||active_language!=current||
+      !valid_intent(intent)){refuse_switch("language-query");return;}
    switch_intent->issued=true;switch_intent->target_hkl=target;
    switch_intent->deadline=GetTickCount64()+300; // verification only
-   const auto activated=ActivateKeyboardLayout(target,0);
-   std::cerr<<"Stock activation returned="<<(activated!=nullptr)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
+   const HRESULT changed=languages->ChangeCurrentLanguage(lang);
+   std::cerr<<"Stock language request returned="<<(changed==S_OK)<<" native-target="<<(GetKeyboardLayout(0)==target)<<" intent-live="<<(switch_intent.has_value())<<"\n";
    if(!switch_intent||generation!=intent.epoch){
-     // An intervening callback DURING the OS call has already revoked the
-     // intent and all undo/edit state. The completed OS call cannot be
-     // unissued. Observe only its actual native and stock-profile result
-     // on the still-owned fixture; never restart or restore the intent,
-     // read text, or make another change in response to this event.
+     // Any intervening callback revokes all edit/undo authority. Only
+     // observe the result of the already-issued request, never retry it.
      layout=GetKeyboardLayout(0);
-     if(activated==old&&layout==target&&native_ordinary(intent.edit.field)&&
+     if(changed==S_OK&&layout==target&&native_ordinary(intent.edit.field)&&
         stock_language(stock_profiles,lang)){
        ++stock_switches;++observed_after_cancel;
-       std::cout<<"OBSERVED: issued stock activation completed after revocation; no edit or undo permission restored.\n";
+       std::cout<<"OBSERVED: issued stock language request completed after revocation; no edit or undo permission restored.\n";
      }else{
        ++switch_refused;
-       std::cerr<<"Stock activation revoked before result could be verified.\n";
+       std::cerr<<"Stock language request revoked before result could be verified.\n";
      }
      return;
    }
-   if(!activated||activated!=old){refuse_switch("activate-result");return;}
+   if(changed!=S_OK){refuse_switch("language-result");return;}
    intent=*switch_intent;
  }
- // TSF may publish the active profile later than native ActivateKeyboardLayout
+ // TSF may publish the active profile later than the language request
  // returns. This phase only observes the already issued operation; it does
  // not prolong permission to initiate any new switch or edit.
  if(generation!=intent.epoch||!enabled||!auto_stock||
