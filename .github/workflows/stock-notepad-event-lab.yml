@@ -1,0 +1,47 @@
+name: Stock classic Notepad automatic lab
+on:
+  push:
+    branches: [research/stock-system-input]
+    paths:
+      - 'research/stock-system-input/notepad_value_event.cpp'
+      - 'research/stock-system-input/build-notepad-event.cmd'
+      - '.github/workflows/stock-notepad-event-lab.yml'
+permissions:
+  contents: read
+jobs:
+  actual-notepad:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: research\stock-system-input\build-notepad-event.cmd
+        shell: cmd
+      - name: Real classic Notepad automatic correction with one toggle
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          $exe=(Resolve-Path research/stock-system-input/dist/notepad_value_event.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput notepad-auto.txt -RedirectStandardError notepad-auto-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned Notepad fixture timed out'}
+          Get-Content notepad-auto.txt,notepad-auto-errors.txt
+          if($p.ExitCode -eq 77){throw 'Classic Notepad test unavailable; no positive evidence'}
+          if($p.ExitCode -ne 0){throw "Notepad automatic fixture failed with code $($p.ExitCode)"}
+          foreach($marker in @('PASS: actual classic System32 Notepad','PASS: second chord disabled','PASS: non-Edit target refused')){
+            if(!(Select-String -Quiet -SimpleMatch $marker notepad-auto.txt)){throw "Missing acceptance: $marker"}
+          }
+          $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+          if($tips.Count -ne 2 -or $tips -notcontains '0409:00000409' -or $tips -notcontains '0419:00000419'){throw 'Stock profiles unexpectedly changed'}
+          Write-Host "Stock unchanged: $($tips -join ',')"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: notepad-event-report-only
+          path: |
+            notepad-auto.txt
+            notepad-auto-errors.txt
+          if-no-files-found: warn
