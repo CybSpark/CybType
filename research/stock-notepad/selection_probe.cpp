@@ -200,32 +200,32 @@ int wmain(){
     // real selection pass. No fallback to arbitrary whole-document UIA reads.
     const std::wstring sample=L"hello ghbdtn end";
     if(!set_fixture(host,sample,{6,12}))return report(77,"SKIP: synthetic selection unavailable.");
-    auto plan=wait_prepare(host,automation,sample,{6,12});
+    auto plan=wait_prepare(host,automation.Get(),sample,{6,12});
     if(!plan)return report(77,"SKIP: exact bounded UIA selected word not proven.");
-    if(plan->replacement!=L"привет"||!apply(host,automation,*plan)||!undo(host,sample))
+    if(plan->replacement!=L"привет"||!apply(host,automation.Get(),*plan)||!undo(host,sample))
         return report(2,"FAIL: stock selected layout repair or native undo.");
     std::cout<<"PASS: actual classic Notepad selected layout repair and native undo, ordinary stock keyboard retained; fixture registers no CybType TIP."<<std::endl;
     const std::wstring reverse=L"hello руддщ end",typo=L"hello recieve end";
     for(const auto& row:{std::pair<std::wstring,std::wstring>{reverse,L"hello"},std::pair<std::wstring,std::wstring>{typo,L"receive"}}){
         Bounds b{6,static_cast<unsigned>(row.first.size()-4)};
         if(!set_fixture(host,row.first,b))return report(3,"FAIL: prepare second synthetic selection.");
-        auto p=wait_prepare(host,automation,row.first,b);
-        if(!p||p->replacement!=row.second||!apply(host,automation,*p)||!undo(host,row.first))
+        auto p=wait_prepare(host,automation.Get(),row.first,b);
+        if(!p||p->replacement!=row.second||!apply(host,automation.Get(),*p)||!undo(host,row.first))
             return report(4,"FAIL: reverse layout or typo selection/undo.");
     }
     const std::wstring technical=L"git ghbdtn end",twice=L"ghbdtn ghbdtn";
-    if(!set_fixture(host,technical,{4,10})||prepare(host,automation,technical,{4,10})||!exact_text(host,technical)||
-       !set_fixture(host,sample,{6,9})||prepare(host,automation,sample,{6,9})||!exact_text(host,sample)||
-       !set_fixture(host,sample,{6,6})||prepare(host,automation,sample,{6,6})||!exact_text(host,sample))
+    if(!set_fixture(host,technical,{4,10})||prepare(host,automation.Get(),technical,{4,10})||!exact_text(host,technical)||
+       !set_fixture(host,sample,{6,9})||prepare(host,automation.Get(),sample,{6,9})||!exact_text(host,sample)||
+       !set_fixture(host,sample,{6,6})||prepare(host,automation.Get(),sample,{6,6})||!exact_text(host,sample))
         return report(5,"FAIL: technical/partial/collapsed refusal.");
     if(!set_fixture(host,twice,{0,6}))return report(6,"FAIL: identical-occurrence fixture.");
-    auto stale=wait_prepare(host,automation,twice,{0,6});
-    if(!stale||!set_selection(host,{7,13})||apply(host,automation,*stale)||!exact_text(host,twice))
+    auto stale=wait_prepare(host,automation.Get(),twice,{0,6});
+    if(!stale||!set_selection(host,{7,13})||apply(host,automation.Get(),*stale)||!exact_text(host,twice))
         return report(7,"FAIL: moved identical occurrence accepted.");
     if(!set_fixture(host,sample,{6,12}))return report(8,"FAIL: stale-text fixture.");
-    auto changed=wait_prepare(host,automation,sample,{6,12});
+    auto changed=wait_prepare(host,automation.Get(),sample,{6,12});
     const std::wstring newText=L"other ghbdtn end";
-    if(!changed||!set_fixture(host,newText,{6,12})||apply(host,automation,*changed)||!exact_text(host,newText))
+    if(!changed||!set_fixture(host,newText,{6,12})||apply(host,automation.Get(),*changed)||!exact_text(host,newText))
         return report(9,"FAIL: intervening text change accepted.");
     return report(0,"STOCK_NOTEPAD_SELECTION_PASS: reverse layout, typo, exact native undo, protected/partial/collapsed and moved/stale refusals; research only.");
 }
