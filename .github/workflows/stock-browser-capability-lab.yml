@@ -1,0 +1,81 @@
+name: Stock browser provider lab
+on:
+  push:
+    branches: [research/stock-system-input]
+    paths:
+      - 'research/stock-system-input/browser_capability.cpp'
+      - 'research/stock-system-input/build-browser-capability.cmd'
+      - '.github/workflows/stock-browser-capability-lab.yml'
+permissions:
+  contents: read
+jobs:
+  provider:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: research\stock-system-input\build-browser-capability.cmd
+        shell: cmd
+      - name: Observe local synthetic web inputs through Windows provider
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $browser=@(
+            "$env:ProgramFiles\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+            "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+          ) | Where-Object {Test-Path -LiteralPath $_} | Select-Object -First 1
+          if(!$browser){throw 'No installed supported browser'}
+          Write-Host "Browser: $((Get-Item -LiteralPath $browser).VersionInfo.ProductVersion)"
+          $exe=(Resolve-Path research/stock-system-input/dist/browser_capability.exe).Path
+          $report=Join-Path $PWD 'browser-capabilities.txt'
+          $dir=Join-Path $env:RUNNER_TEMP ("cybtype-browser-"+[guid]::NewGuid().ToString("N"))
+          New-Item -ItemType Directory -Path $dir | Out-Null
+          $controls=[ordered]@{
+            input='<input id="f" type="text" maxlength="32" autofocus>'
+            textarea='<textarea id="f" maxlength="32" autofocus></textarea>'
+            rich='<div id="f" contenteditable="true" tabindex="0"></div>'
+            password='<input id="f" type="password" maxlength="32" autofocus>'
+            readonly='<input id="f" type="text" readonly autofocus>'
+          }
+          function Probe([string]$kind,[bool]$forced) {
+            $token="CybType-lab-"+[guid]::NewGuid().ToString("N")
+            $fixture=Join-Path $dir "$token.html"
+            $profile=Join-Path $dir "$token-profile"
+            $mutation=''
+            if($kind -in @('input','textarea')) {
+              $mutation="setTimeout(()=>{if(document.activeElement===f){f.value='recieve ';f.setSelectionRange(8,8);f.dispatchEvent(new Event('input',{bubbles:true}));}},9000);"
+            } elseif($kind -eq 'rich') {
+              $mutation="setTimeout(()=>{if(document.activeElement===f){f.textContent='recieve ';let r=document.createRange();r.selectNodeContents(f);r.collapse(false);let s=getSelection();s.removeAllRanges();s.addRange(r);f.dispatchEvent(new Event('input',{bubbles:true}));}},9000);"
+            }
+            $html="<!doctype html><meta charset=utf-8><title>$token</title><style>body{padding:40px}#f{display:block;width:380px;min-height:50px;border:1px solid black;font:22px sans-serif}</style>"+$controls[$kind]+"<script>const f=document.getElementById('f');f.focus();$mutation</script>"
+            Set-Content -LiteralPath $fixture -Value $html -Encoding utf8
+            $uri=([System.Uri]::new($fixture)).AbsoluteUri
+            $arguments=@("--user-data-dir=""$profile""",'--no-first-run','--no-default-browser-check','--disable-sync','--disable-background-networking',"--app=$uri")
+            if($forced){$arguments+='--force-renderer-accessibility'}
+            $p=Start-Process -FilePath $browser -ArgumentList $arguments -PassThru
+            $out=Join-Path $dir "$token.txt";$err=Join-Path $dir "$token.err"
+            try {
+              $probe=Start-Process -FilePath $exe -ArgumentList @("$($p.Id)",$token,$kind) -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError $err
+              if(!$probe.WaitForExit(45000)){$probe.Kill();throw 'Provider probe timed out'}
+              $lines=@("Fixture $kind forced-accessibility=$forced") + @(Get-Content -LiteralPath $out) + @(Get-Content -LiteralPath $err)
+              $lines | Tee-Object -FilePath $report -Append | Write-Host
+              if($probe.ExitCode -ne 0){throw "Provider probe failed: $($probe.ExitCode)"}
+              return [bool]($lines -match 'CAP: password=')
+            } finally {
+              if(!$p.HasExited){& taskkill.exe /PID $p.Id /T /F | Out-Null}
+            }
+          }
+          foreach($kind in $controls.Keys) {
+            $observed=Probe $kind $false
+            if(!$observed){$null=Probe $kind $true}
+          }
+          Write-Host 'Completed scoped capability observations, not a universal compatibility pass.'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: browser-capability-report-only
+          path: browser-capabilities.txt
+          if-no-files-found: warn
