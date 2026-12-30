@@ -96,8 +96,17 @@ bool blocked_process(const std::wstring& name){
  L"taskmgr.exe",L"cybtypecontrol.exe"};
  for(auto* item:names)if(_wcsicmp(name.data(),item)==0)return true;return false;
 }
+// Attachment belongs to the OS-selected text service, not to the helper's
+// live consent or an application list. A dormant sink never claims keys.
+bool attachment_eligible(){
+ const auto name=process_basename();
+ if(name.empty()||blocked_process(name))return false;
+ // Never attach a spoofed Office executable under the native-proof path.
+ return _wcsicmp(name.c_str(),L"winword.exe")!=0||word_process();
+}
 bool allowed_process(){
- auto name=process_basename();if(name.empty()||blocked_process(name))return false;
+ if(!attachment_eligible())return false;
+ const auto name=process_basename();
  if(_wcsicmp(name.c_str(),L"winword.exe")==0)return cybtype::word_preview()&&word_process();
  return known_process(name)||cybtype::universal_mode();
 }
@@ -541,7 +550,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    return true; // never claim or edit technical-line keys
  }
 
- std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false,initial_sentence=false;LANGID pending_language=0;
+ std::wstring owned,undo_before,candidate;bool sealed=false,foreground=false,initial_sentence=false,runtime_admitted=false;LANGID pending_language=0;
  CommittedUndo committed;
  SentenceAnchor sentence;
  cybtype::ShiftTaps shift_taps;
@@ -1080,6 +1089,26 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    if(ctx&&composition)sync_session(ctx.Get(),cid,TF_ES_READWRITE,[this](TfEditCookie ec){finish(ec);return S_OK;});
    clear();
  }
+ // The selected TSF profile can remain alive for hours while the user
+ // changes permission or mode. Sample live permission BEFORE handling a
+ // key; the individual edit session still verifies its exact text scope.
+ // Closing the gate tears down only CybType's own bounded transaction.
+ void close_runtime_gate(){
+   if(!runtime_admitted)return;
+   runtime_admitted=false;
+   word_detach();reset_word_idle();finish_old();
+ }
+ bool admit_runtime(){
+   if(!manager||!foreground||!cybtype::enabled()||!allowed_process()||
+      !exclusions.permits(process_basename())||protected_window()){
+     close_runtime_gate();return false;
+   }
+   if(!runtime_admitted){
+     runtime_admitted=true;
+     if(word_process())request_word_baseline();
+   }
+   return true;
+ }
  bool same_context(ITfContext* c){return c==owned_context.Get();}
  bool check_owned(ITfContext* ctx,TfEditCookie ec,ITfRange* caret,ComPtr<ITfRange>& range){
    if(!composition||!same_context(ctx)||owned.size()>MaxOwned)return false;
@@ -1307,16 +1336,16 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  STDMETHODIMP Activate(ITfThreadMgr* tm,TfClientId id)override{return ActivateEx(tm,id,0);}
  STDMETHODIMP ActivateEx(ITfThreadMgr* tm,TfClientId id,DWORD flags)override{
    tick(Activated);word_stage(WordStage::Activation);if(!tm||manager)return E_INVALIDARG;
-   // Never install a key sink in secure/unknown process contexts.
-   if((flags&TF_TMAE_SECUREMODE)||!allowed_process()){word_stage(WordStage::ActivationDenied);return S_OK;}
+   // Secure/unidentified/defensively blocked contexts never get a sink.
+   // Mode and consent are live policy, not reasons to miss activation.
+   if((flags&TF_TMAE_SECUREMODE)||!attachment_eligible()){word_stage(WordStage::ActivationDenied);return S_OK;}
    ComPtr<ITfKeystrokeMgr> keys;
    HRESULT hr=tm->QueryInterface(IID_PPV_ARGS(keys.GetAddressOf()));if(FAILED(hr)){word_stage(WordStage::SinkDenied);return hr;}
    manager=tm;cid=id;foreground=true;
    hr=keys->AdviseKeyEventSink(cid,static_cast<ITfKeyEventSink*>(this),TRUE);
    if(FAILED(hr)){word_stage(WordStage::SinkDenied);manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;}else{
      tick(SinkAdvised);word_stage(WordStage::SinkReady);
-     if(word_process())request_word_baseline();
-     if(transfer&&transfer->value.ready()&&GetFocus()==transfer->value.focus&&cybtype::instant_layout()){
+     if(admit_runtime()&&transfer&&transfer->value.ready()&&GetFocus()==transfer->value.focus&&cybtype::instant_layout()){
        committed=std::move(transfer->value);transfer->adopted=true;tick(TransferAdopted);
      }
    }
@@ -1327,18 +1356,22 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
    reset_word_idle();word_idle.destroy();
    finish_old();
    if(manager){ComPtr<ITfKeystrokeMgr> keys;if(SUCCEEDED(manager.As(&keys)))keys->UnadviseKeyEventSink(cid);}
-   manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;return S_OK;
+   manager.Reset();cid=TF_CLIENTID_NULL;foreground=false;runtime_admitted=false;return S_OK;
  }
  STDMETHODIMP OnSetFocus(BOOL f)override{
-   if(!f){word_detach();reset_word_idle();finish_old();}
+   if(!f){runtime_admitted=false;word_detach();reset_word_idle();finish_old();}
    foreground=f!=FALSE;
-   if(f&&word_process()){
-     word_detach();request_word_baseline();
+   if(f){
+     // A focus change invalidates previous native metadata even if the
+     // application is still active. The next callback can reopen the gate.
+     if(runtime_admitted&&word_process()){word_detach();runtime_admitted=false;}
+     admit_runtime();
    }
    return S_OK;
  }
  STDMETHODIMP OnTestKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(TestKey);word_stage(WordStage::TestCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(!admit_runtime())return S_OK;
    if(word_process()){
      if(cybtype::word_metadata_busy){word_cancel_all();return S_OK;}
      word_note_key(ctx,w,l);return S_OK; // never eat Word's ordinary input
@@ -1381,6 +1414,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnKeyDown(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* eaten)override{
    tick(KeyDown);word_stage(WordStage::EditCallback);if(!eaten)return E_POINTER;*eaten=FALSE;
+   if(!admit_runtime())return S_OK;
    if(word_process())return S_OK;
    if(cybtype::word_metadata_busy)return S_OK;
    if(technical_passthrough(ctx,w))return S_OK;
@@ -1421,6 +1455,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnTestKeyUp(ITfContext* ctx,WPARAM w,LPARAM,BOOL* e)override{
    if(!e)return E_POINTER;*e=FALSE;
+   if(!admit_runtime())return S_OK;
    if(cybtype::word_metadata_busy)return S_OK;
    if(shift_key(w)){
      if(shift_context.Get()==ctx&&shift_focus==GetFocus()&&shift_taps.pressed()&&shift_undo_available(ctx))*e=TRUE;
@@ -1431,6 +1466,7 @@ class Service final:public ITfTextInputProcessorEx,public ITfKeyEventSink,public
  }
  STDMETHODIMP OnKeyUp(ITfContext* ctx,WPARAM w,LPARAM l,BOOL* e)override{
    if(!e)return E_POINTER;*e=FALSE;
+   if(!admit_runtime())return S_OK;
    if(cybtype::word_metadata_busy)return S_OK;
    if(shift_key(w)){
      if(shift_context.Get()!=ctx||shift_focus!=GetFocus()||!shift_scope(ctx)){reset_shift();committed.reset();undo_before.clear();pending_language=0;return S_OK;}
