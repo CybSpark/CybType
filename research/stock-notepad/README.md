@@ -35,6 +35,28 @@ identity, scope, selection/formatting and transaction proof. Modern Notepad,
 Word, ChatGPT Desktop and general stock-layout automatic input are outside
 this experiment. A skipped or failed host is not acceptance.
 
+## Actual result · 30 December 2026
+
+[Hosted Windows run 52647404321](https://github.com/CybSpark/CybType/actions/runs/52647404321),
+exact source `a7e929afab0436a9dc51a91749c8e7f71bd1aea4`, passed the **separate
+classic Unicode Edit one-line build**. A freshly launched actual classic
+Notepad under the existing stock US keyboard received physical `ghbdtn`
+literally. The explicit selected-word operation then changed it to
+`привет`, and physical native Ctrl+Z restored the original. The fixture
+also verified reverse layout (`руддщ` → `hello`), `recieve` → `receive`,
+surrounding text preservation and native Undo. Technical, partial and
+collapsed selections, moved identical words and intervening synthetic
+document edits were refused. No CybType TIP was registered and the stock
+keyboard remained active.
+
+The prior UIA route failed closed at TextPattern on the actual hosted
+classic Edit ([run 52647006749](https://github.com/CybSpark/CybType/actions/runs/52647006749)).
+The successful line build uses no UI Automation and is not an unrestricted
+fallback. No runtime software or installable adapter is added to the
+Windows preview. Production transactions, real documents, arbitrary
+applications, automatic stock-layout correction and the Russian stock
+profile itself were not established by this fixture.
+
 Primary API references:
 - [UI Automation GetCurrentPatternAs](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationelement-getcurrentpatternas)
 - [UI Automation selected text ranges](https://learn.microsoft.com/en-us/windows/win32/api/uiautomationclient/nf-uiautomationclient-iuiautomationtextpattern-getselection)

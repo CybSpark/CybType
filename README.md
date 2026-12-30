@@ -95,6 +95,7 @@ Examples are verified in the standalone editor/browser preview under the appropr
 | Standalone editor / trainer | Tested Chromium UI; no OS keyboard switching. |
 | Browser extension | Verified local Chromium tests with textarea, simple plaintext editing, Quill 2.0.3 and ProseMirror 1.40.0 fresh ordinary paragraphs, and React 18.3.1 controlled textarea/input with exact model parity and rerender. Trix 2.1.21 and CodeMirror 5.65.16 are verified pass-through only. Unsupported/private/marked-up fields pass through, including explicit personal/medical descriptors, associated labels/descriptions and numeric/contact autofill hints. |
 | Windows classic Notepad | Actual isolated hosted test; composition and undo, commit on Enter. |
+| Classic Notepad with stock US keyboard | [Explicit selected-word research](research/stock-notepad/README.md): actual physical stock typing, selected correction and native Ctrl+Z, no CybType TIP registration. Single short synthetic line; not an installed or automatic adapter. |
 | Windows ordinary RichEdit | Actual hosted synthetic control; verified layout, sentence capitals, punctuation and exact undo. |
 | LibreOffice Writer | [Private app-local research](linux/WRITER-RESEARCH.md): native AutoCorrect and Undo verified, technical-context blocker; separate selected-word Rust proof. Not released. |
 | Word desktop | Limited earlier real Word x86 synthetic acceptance; equal-length tokens only, separately gated. Full Word/x64 compatibility not established. |
@@ -117,7 +118,7 @@ No cloud model, telemetry, global keyboard hook or automatic clipboard capture. 
 | --- | --- |
 | Rust rules and JS parity, combined layout + typo corpus | [Tests](https://github.com/CybSpark/CybType/actions/runs/52620199424) · [Rust benchmark and unit tests](https://github.com/CybSpark/CybType/actions/runs/52614904465) |
 | Reproducible licensed corpus and preservation of source words | [Corpus acceptance](https://github.com/CybSpark/CybType/actions/runs/52606081585) |
-| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52637972434) |
+| Actual Windows synthetic input and classic Notepad | [Acceptance](https://github.com/CybSpark/CybType/actions/runs/52646059360) |
 | Protected install, both bitnesses, stock layout preservation, update while previous DLLs locked | [Installer tests](https://github.com/CybSpark/CybType/actions/runs/52644525528) |
 | Compact lazy data, exact web parity | [441,734 differential outputs and cold-index benchmark](https://github.com/CybSpark/CybType/actions/runs/52606081581) |
 | Exact whole-text performance and local word tools | [64 tests and Chromium](https://github.com/CybSpark/CybType/actions/runs/52644525453) · [Bulk and completion parity](https://github.com/CybSpark/CybType/actions/runs/52644525467) |
