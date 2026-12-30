@@ -18,4 +18,5 @@ set "RUST_SYSTEM="
 for /f "tokens=1,2,*" %%a in ('findstr /c:"native-static-libs:" dist\rust-native-libs.txt') do if "%%a"=="note:" if "%%b"=="native-static-libs:" set "RUST_SYSTEM=%%c"
 if not defined RUST_SYSTEM exit /b 5
 cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 stock_probe.cpp ..\..\windows\rules.cpp /Fe:dist\stock_probe.exe /link "%RUSTLIB%" %RUST_SYSTEM% ole32.lib uuid.lib user32.lib || exit /b 1
+cl /nologo /std:c++17 /EHsc /utf-8 /O2 /MT /DUNICODE /D_UNICODE /DNOMINMAX /W4 uia_metadata_probe.cpp /Fe:dist\uia_metadata_probe.exe /link ole32.lib oleaut32.lib uuid.lib user32.lib uiautomationcore.lib || exit /b 1
 exit /b 0

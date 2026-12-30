@@ -41,3 +41,18 @@ regression and failed exact-range validation deny correction. The exhaustive
 test covers all 2,187 three-valued combinations of seven evidence properties;
 only the fully proven ordinary editable case is admitted. This is pure policy,
 not proof that any arbitrary accessibility provider supplies reliable metadata.
+
+## Metadata-only UI Automation fixture
+
+The new lab samples only numeric and boolean properties of **empty native
+controls belonging to its own process**; it checks exact foreground, HWND,
+PID, keyboard focus and matching UIA element before considering editability.
+It rejects missing properties using the non-defaulting UIA API. No names,
+text values, selected text, typing events or clipboard data are queried.
+A separate COM worker samples the properties while the fixture's UI thread
+dispatches messages. Evidence expires, and focus changes invalidate it even
+if the user returns to the same HWND. An explicitly known synthetic ordinary
+purpose is separately required: a false password flag alone is insufficient.
+This is a research-only proof, not a way to infer the purpose of arbitrary
+application fields or a production input backend. A real adapter still needs
+its own independent positive purpose and atomic edit proof.

@@ -43,6 +43,16 @@ jobs:
           Get-Content stock-lab.txt,stock-lab-errors.txt
           if($p.ExitCode -ne 0){throw "Stock transport fixture failed with code $($p.ExitCode)"}
           if(!(Select-String -Quiet -SimpleMatch 'PASS: actual Windows hook' stock-lab.txt)){throw 'Missing acceptance marker'}
+      - name: Read-only UI Automation metadata of owned empty fixtures
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $exe=(Resolve-Path research/stock-system-input/dist/uia_metadata_probe.exe).Path
+          $p=Start-Process -FilePath $exe -PassThru -NoNewWindow -RedirectStandardOutput uia-lab.txt -RedirectStandardError uia-lab-errors.txt
+          if(!$p.WaitForExit(60000)){$p.Kill();throw 'Owned metadata fixture timed out'}
+          Get-Content uia-lab.txt,uia-lab-errors.txt
+          if($p.ExitCode -ne 0){throw "UIA metadata fixture failed with code $($p.ExitCode)"}
+          if(!(Select-String -Quiet -SimpleMatch 'PASS: actual Windows UI Automation metadata-only' uia-lab.txt)){throw 'Missing UIA acceptance marker'}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -50,4 +60,6 @@ jobs:
           path: |
             stock-lab.txt
             stock-lab-errors.txt
+            uia-lab.txt
+            uia-lab-errors.txt
           if-no-files-found: warn
