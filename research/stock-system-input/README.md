@@ -182,3 +182,25 @@ actual reverse edit. Same-alphabet spelling changes do not switch. The
 workflow verifies exactly two unchanged stock profile identifiers after the
 fixture. This is a disposable CI/owned-window experiment, not a released
 or cross-application production transition.
+
+### Verified opt-in stock transition and fresh manual reproof
+
+[Hosted Windows run 52704027176](https://github.com/CybSpark/CybType/actions/runs/52704027176)
+on source `2b5186834c90a96c7c91b1be35973abac7b7b24c` passed both real stock
+layout directions, F8 restoring the original token and original stock
+language, same-alphabet no-switch cases, continuation/pause cancelling a
+queued transition, and post-switch input invalidating the own-edit record.
+The workflow verified exactly the same two ordinary RU/EN profiles afterward.
+
+The previous experiments recorded a real reentrant unknown input callback
+during the already-issued stock activation. It still revokes the old
+transaction, with no automatic edit or old undo permission restored.
+The fixture may separately keep only its own previously confirmed synthetic
+edit as a short-lived manual candidate after observing the completed
+activation, exact owned focus/text/caret, and no subsequent context changes.
+Only an explicit tagged F8 can consume that candidate and request a wholly
+new UIA/Rust-gated proof. Further input, focus/caret/text change, pause or
+expiry prevents reversal. No physical input is processed; the callback is
+not presumed harmless or classified by key code. The owned fixture has the
+entire exact synthetic range; this is not yet a production proof for
+foreign controls, cross-application switching, or arbitrary user input.
