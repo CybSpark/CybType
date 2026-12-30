@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 #include <cwchar>
+#include <new>
 using cyb_lab_uia::pump;
 namespace {
 struct Wire {std::uint64_t root{},field{};DWORD pid{},tid{};};
@@ -142,10 +143,38 @@ const Scope* allowed_scope=nullptr;
 Wire allowed{};
 bool on=false,queued=false,editing=false;
 DWORD last_signal=0;
-unsigned signals=0,repairs=0,toggles=0,ignored=0;
+unsigned signals=0,uia_signals=0,repairs=0,toggles=0,ignored=0;
 std::wstring last_confirmed;
+// TextChanged events are provider capability signals, not typed characters.
+// The handler is attached only to the exact owned, proven fixture element.
+class UiaEvents final:public IUIAutomationEventHandler {
+ std::atomic<ULONG> refs{1};
+public:
+ std::atomic<unsigned> events{0};
+ std::atomic<DWORD> newest{0};
+ HRESULT STDMETHODCALLTYPE QueryInterface(REFIID id,void** out)override{
+   if(!out)return E_POINTER;*out=nullptr;
+   if(id==IID_IUnknown||id==IID_IUIAutomationEventHandler){*out=static_cast<IUIAutomationEventHandler*>(this);AddRef();return S_OK;}
+   return E_NOINTERFACE;
+ }
+ ULONG STDMETHODCALLTYPE AddRef()override{return ++refs;}
+ ULONG STDMETHODCALLTYPE Release()override{const ULONG n=--refs;if(!n)delete this;return n;}
+ HRESULT STDMETHODCALLTYPE HandleAutomationEvent(IUIAutomationElement*,EVENTID id)override{
+   if(id==UIA_Text_TextChangedEventId){newest.store(GetTickCount());events.fetch_add(1);}
+   return S_OK;
+ }
+};
+ComPtr<IUIAutomation> automation;
+ComPtr<IUIAutomationElement> subscribed_element;
+ComPtr<UiaEvents> subscribed_handler;
+void unsubscribe(){
+ if(automation&&subscribed_element&&subscribed_handler)
+   automation->RemoveAutomationEventHandler(UIA_Text_TextChangedEventId,subscribed_element.Get(),subscribed_handler.Get());
+ subscribed_element.Reset();subscribed_handler.Reset();
+}
 void clear_record(){last_confirmed.clear();queued=false;}
 void stop(){
+ unsubscribe();
  on=false;clear_record();allowed={};
  if(event_hook){UnhookWinEvent(event_hook);event_hook=nullptr;}
 }
@@ -181,6 +210,34 @@ bool snapshot(std::wstring& text,DWORD& start,DWORD& end){
  text.assign(buffer,static_cast<std::size_t>(n));SecureZeroMemory(buffer,sizeof(buffer));
  return true;
 }
+bool subscribe_text(){
+ if(!automation||!exact_scope())return false;
+ const auto field=reinterpret_cast<HWND>(static_cast<UINT_PTR>(allowed.field));
+ ComPtr<IUIAutomationCacheRequest> cache;
+ if(FAILED(automation->CreateCacheRequest(cache.GetAddressOf()))||!cache||
+    FAILED(cache->put_TreeScope(TreeScope_Element))||
+    FAILED(cache->put_AutomationElementMode(AutomationElementMode_Full)))return false;
+ for(auto id:{UIA_ProcessIdPropertyId,UIA_NativeWindowHandlePropertyId,UIA_ControlTypePropertyId})
+   if(FAILED(cache->AddProperty(id)))return false;
+ ComPtr<IUIAutomationElement> el;
+ if(FAILED(automation->ElementFromHandleBuildCache(field,cache.Get(),el.GetAddressOf()))||!el||!exact_scope())return false;
+ const auto pid=cyb_lab_uia::number(el.Get(),UIA_ProcessIdPropertyId);
+ const auto hwnd=cyb_lab_uia::number(el.Get(),UIA_NativeWindowHandlePropertyId);
+ const auto kind=cyb_lab_uia::number(el.Get(),UIA_ControlTypePropertyId);
+ const auto password=cyb_lab_uia::boolean(el.Get(),UIA_IsPasswordPropertyId);
+ const auto readonly=cyb_lab_uia::boolean(el.Get(),UIA_ValueIsReadOnlyPropertyId);
+ const auto focus=cyb_lab_uia::boolean(el.Get(),UIA_HasKeyboardFocusPropertyId);
+ const auto text=cyb_lab_uia::boolean(el.Get(),UIA_IsTextPatternAvailablePropertyId);
+ if(!pid||*pid!=static_cast<long>(allowed.pid)||!hwnd||static_cast<std::uint32_t>(*hwnd)!=static_cast<std::uint32_t>(allowed.field)||
+    !kind||(*kind!=UIA_EditControlTypeId&&*kind!=UIA_DocumentControlTypeId)||
+    !password||*password||!readonly||*readonly||!focus||!*focus||!text||!*text||!exact_scope())return false;
+ ComPtr<UiaEvents> handler;
+ handler.Attach(new(std::nothrow) UiaEvents);
+ if(!handler)return false;
+ const HRESULT hr=automation->AddAutomationEventHandler(UIA_Text_TextChangedEventId,el.Get(),TreeScope_Element,nullptr,handler.Get());
+ if(FAILED(hr))return false;
+ subscribed_element=el;subscribed_handler=handler;return true;
+}
 bool enable(const Scope& scope,const Wire& w,bool known_ordinary){
  if(on){stop();++toggles;return false;}
  if(!known_ordinary||!scope.focus(w))return false;
@@ -189,7 +246,9 @@ bool enable(const Scope& scope,const Wire& w,bool known_ordinary){
  if(!snapshot(before,a,b)||!before.empty()||a||b){stop();return false;}
  event_hook=SetWinEventHook(EVENT_OBJECT_VALUECHANGE,EVENT_OBJECT_VALUECHANGE,nullptr,value_event,
     w.pid,w.tid,WINEVENT_OUTOFCONTEXT);
- if(!event_hook){stop();return false;}
+ const bool subscribed=subscribe_text();
+ if(!event_hook&&!subscribed){stop();return false;}
+ std::cout<<"Event capabilities: native="<<(event_hook!=nullptr)<<" UIA TextChanged="<<subscribed<<"\n";
  ++toggles;return true;
 }
 void apply_if_event(){
@@ -228,7 +287,15 @@ void apply_if_event(){
 }
 void dispatch(DWORD ms){
  const auto end=GetTickCount64()+ms;
- do{pump(5);if(on&&!exact_scope()){stop();return;}apply_if_event();}while(GetTickCount64()<end);
+ do{
+   pump(5);
+   if(on&&!exact_scope()){stop();return;}
+   if(on&&subscribed_handler){
+     const auto n=subscribed_handler->events.exchange(0);
+     if(n){uia_signals+=n;last_signal=subscribed_handler->newest.load();queued=true;}
+   }
+   apply_if_event();
+ }while(GetTickCount64()<end);
 }
 bool type_fixture(const Scope& scope,const Wire& w,std::string_view keys){
  for(char ch:keys){
@@ -256,6 +323,8 @@ int wmain(int argc,wchar_t** argv){
  if(!cyb_lab_uia::hosted()){std::cerr<<"REFUSED: disposable GitHub-hosted CI only.\n";return 77;}
  if(argc==2&&std::wcscmp(argv[1],L"--child")==0)return child();
  if(argc!=1)return 2;
+ if(FAILED(CoInitializeEx(nullptr,COINIT_MULTITHREADED)))return 17;
+ if(FAILED(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(automation.GetAddressOf())))||!automation)return 18;
  Child target;if(!target.start())return 3;
  Wire edit{},rich{},masked{},ro{},unknown{};
  if(!target.choose('0',edit))return 4;
@@ -273,12 +342,13 @@ int wmain(int argc,wchar_t** argv){
  // The same native implementation must either actually correct RichEdit
  // or positively report that its event provider is not supported.
  if(!target.choose('1',rich)||!enable(scope,rich,true))return 9;
- const auto pre=repairs;const auto initial_signals=signals;
+ const auto pre=repairs;const auto initial_signals=signals,initial_uia=uia_signals;
  if(!type_fixture(scope,rich,"recieve ghbdtn "))return 10;
  const bool rich_ok=literal(scope,rich,L"receive привет ")&&repairs==pre+2;
  const bool literal_ok=literal(scope,rich,L"recieve ghbdtn ")&&repairs==pre;
- std::cout<<"RichEdit auto event capability: corrected="<<rich_ok<<" literal="<<literal_ok<<" events="<<signals-initial_signals<<"\n";
+ std::cout<<"RichEdit auto event capability: corrected="<<rich_ok<<" literal="<<literal_ok<<" events="<<signals-initial_signals<<" UIA-events="<<uia_signals-initial_uia<<"\n";
  if(!rich_ok&&!literal_ok){stop();return 11;}
+ if(rich_ok)std::cout<<"PASS: one activation also corrected two words through standard UIA/provider events in RichEdit.\n";
  if(!target.choose('4',unknown))return 15;
  dispatch(80);
  if(on||event_hook)return 16;
@@ -289,5 +359,5 @@ int wmain(int argc,wchar_t** argv){
  // Focus loss invalidates authority: no arbitrary other child is read.
  if(!enable(scope,unknown,false)&&on)return 13;
  std::cout<<"PASS: protected, readonly and unknown purpose refused; scope never extended outside owned child.\n";
- return 0;
+ stop();automation.Reset();CoUninitialize();return 0;
 }
