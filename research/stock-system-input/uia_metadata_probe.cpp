@@ -8,6 +8,8 @@
 #include <UIAutomation.h>
 #include <wrl/client.h>
 #include <atomic>
+#include <condition_variable>
+#include <mutex>
 #include <cstdint>
 #include <iostream>
 #include <optional>
@@ -60,7 +62,7 @@ bool focused(HWND field){
 }
 std::optional<long> number(IUIAutomationElement* e,PROPERTYID id) {
   VARIANT v{};VariantInit(&v);
-  const HRESULT hr=e->GetCurrentPropertyValueEx(id,TRUE,&v);
+  const HRESULT hr=e->GetCachedPropertyValueEx(id,TRUE,&v);
   const auto result=(SUCCEEDED(hr)&&v.vt==VT_I4)?std::optional<long>(v.lVal):std::nullopt;
   VariantClear(&v);return result;
 }
@@ -74,12 +76,12 @@ std::optional<bool> boolean(IUIAutomationElement* e,PROPERTYID id) {
 }
 // The UIA pointer must correspond to this exact synthetic field. Do not query
 // the focused-element result: focus may move between the two native checks.
-Verdict inspect(IUIAutomation* uia, const Ticket& ticket) {
+Verdict inspect(IUIAutomation* uia,IUIAutomationCacheRequest* cache, const Ticket& ticket) {
   const HWND field=ticket.field;
   if(!owner(field))return Verdict::OwnerDenied;
   if(!focused(field))return Verdict::FocusDenied;
   ComPtr<IUIAutomationElement> expected, active;
-  if(FAILED(uia->ElementFromHandle(field,expected.GetAddressOf()))||!expected||
+  if(FAILED(uia->ElementFromHandleBuildCache(field,cache,expected.GetAddressOf()))||!expected||
      !focused(field)||FAILED(uia->GetFocusedElement(active.GetAddressOf()))||!active||
      !focused(field))return Verdict::ElementDenied;
   BOOL same=FALSE;
@@ -122,34 +124,83 @@ void pump(DWORD ms){
     Sleep(2);
   }while(GetTickCount64()<deadline);
 }
-Sample sample(Ticket ticket){
-  Sample result{};result.ticket=ticket;
-  if(!owner(ticket.field)){result.result=Verdict::OwnerDenied;return result;}
-  if(!focused(ticket.field)){result.result=Verdict::FocusDenied;return result;}
-  std::atomic<bool> done{false};
-  // Separate COM worker so the fixture UI thread continues dispatching
-  // messages. No actual user-process scanning or control content access.
-  std::thread worker([&]{
+// Persistent COM worker; no first-use setup on the hot path. The cache
+// request batches only the eight explicit metadata properties, for one
+// element. Never request names, values, text patterns or descendants.
+class Sampler {
+  struct Request {Ticket ticket;ULONGLONG issued;};
+  std::mutex mutex_;
+  std::condition_variable signal_;
+  std::optional<Request> request_;
+  std::optional<Sample> result_;
+  bool ready_=false,stop_=false;
+  std::thread worker_;
+  void run() {
     const HRESULT init=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
-    if(SUCCEEDED(init)){
-      ComPtr<IUIAutomation> uia;
-      if(SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(uia.GetAddressOf())))&&uia){
-        result.started=GetTickCount64();
-        result.result=inspect(uia.Get(),ticket);
-        result.finished=GetTickCount64();
-        if(result.result==Verdict::Allowed&&(result.finished<result.started||
-          result.finished-result.started>request_limit))result.result=Verdict::Slow;
-      }
-      uia.Reset();CoUninitialize();
+    ComPtr<IUIAutomation> uia;
+    ComPtr<IUIAutomationCacheRequest> cache;
+    if(SUCCEEDED(init)&&SUCCEEDED(CoCreateInstance(CLSID_CUIAutomation,nullptr,CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(uia.GetAddressOf())))&&uia&&
+       SUCCEEDED(uia->CreateCacheRequest(cache.GetAddressOf()))&&cache){
+      if(FAILED(cache->put_TreeScope(TreeScope_Element))||
+         FAILED(cache->put_AutomationElementMode(AutomationElementMode_Full)))cache.Reset();
+      const PROPERTYID properties[]={UIA_ProcessIdPropertyId,UIA_NativeWindowHandlePropertyId,
+        UIA_IsPasswordPropertyId,UIA_ControlTypePropertyId,UIA_HasKeyboardFocusPropertyId,
+        UIA_IsKeyboardFocusablePropertyId,UIA_IsEnabledPropertyId,UIA_ValueIsReadOnlyPropertyId};
+      for(auto id:properties){if(cache&&FAILED(cache->AddProperty(id)))cache.Reset();}
     }
-    done.store(true,std::memory_order_release);
-  });
-  const auto deadline=GetTickCount64()+5000;
-  while(!done.load(std::memory_order_acquire)&&GetTickCount64()<deadline)pump(5);
-  if(!done.load(std::memory_order_acquire)){std::cerr<<"FAIL: metadata worker timeout\n";ExitProcess(23);}
-  worker.join();return result;
-}
+    {
+      std::lock_guard<std::mutex> lock(mutex_);ready_=true;
+    }
+    while(true){
+      Request job{};
+      {
+        std::unique_lock<std::mutex> lock(mutex_);
+        signal_.wait(lock,[&]{return stop_||request_.has_value();});
+        if(stop_)break;
+        job=*request_;request_.reset();
+      }
+      Sample result{};result.ticket=job.ticket;result.started=job.issued;
+      if(uia&&cache)result.result=inspect(uia.Get(),cache.Get(),job.ticket);
+      result.finished=GetTickCount64();
+      if(result.result==Verdict::Allowed&&(result.finished<result.started||
+        result.finished-result.started>request_limit))result.result=Verdict::Slow;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);result_=result;
+      }
+    }
+    cache.Reset();uia.Reset();if(SUCCEEDED(init))CoUninitialize();
+  }
+public:
+  Sampler():worker_([this]{run();}) {
+    const auto deadline=GetTickCount64()+5000;
+    for(;;){
+      {std::lock_guard<std::mutex> lock(mutex_);if(ready_)break;}
+      if(GetTickCount64()>=deadline){std::cerr<<"FAIL: metadata worker setup timeout\n";ExitProcess(23);}
+      pump(5);
+    }
+  }
+  ~Sampler(){
+    {std::lock_guard<std::mutex> lock(mutex_);stop_=true;}
+    signal_.notify_one();worker_.join();
+  }
+  Sample sample(Ticket ticket){
+    Sample refusal{};refusal.ticket=ticket;
+    if(!owner(ticket.field)){refusal.result=Verdict::OwnerDenied;return refusal;}
+    if(!focused(ticket.field)){refusal.result=Verdict::FocusDenied;return refusal;}
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      result_.reset();request_=Request{ticket,GetTickCount64()};
+    }
+    signal_.notify_one();
+    const auto deadline=GetTickCount64()+5000;
+    for(;;){
+      {std::lock_guard<std::mutex> lock(mutex_);if(result_)return *result_;}
+      if(GetTickCount64()>=deadline){std::cerr<<"FAIL: metadata worker timeout\n";ExitProcess(23);}
+      pump(5);
+    }
+  }
+};
 bool admit(const Sample& proof,ULONGLONG now){
   return proof.result==Verdict::Allowed&&proof.ticket.fixture_ordinary&&
     proof.ticket.epoch==focus_epoch&&focused(proof.ticket.field)&&
@@ -187,14 +238,20 @@ int wmain(){
   HWND button=make(L"BUTTON",BS_PUSHBUTTON,320);
   if(!edit||!rich||!masked||!readonly||!unknown||!button)return 5;
   ShowWindow(root,SW_SHOW);SetForegroundWindow(root);
+  Sampler sampler;
   auto test=[&](HWND field,bool ordinary,const char* name){
     if(!focus(field)){std::cerr<<"FAIL: fixture focus "<<name<<"\n";ExitProcess(24);}
-    const auto s=sample(Ticket{field,focus_epoch,ordinary});
+    const auto s=sampler.sample(Ticket{field,focus_epoch,ordinary});
     std::cout<<name<<": "<<verdict(s.result)<<" sampled="<<(s.finished>=s.started?s.finished-s.started:0)<<"ms\n";
     return s;
   };
   int rc=0;
-  const auto first=test(edit,true,"ordinary-edit");
+  const auto cold=test(edit,true,"ordinary-edit-cold");
+  // A slow first provider use never grants permission. Re-request with a
+  // new epoch and the now-warm persistent worker; do not extend TTL.
+  if(cold.result!=Verdict::Allowed&&cold.result!=Verdict::Slow)rc=9;
+  if(cold.result==Verdict::Slow&&admit(cold,GetTickCount64()))rc=9;
+  const auto first=test(edit,true,"ordinary-edit-warm");
   if(!admit(first,GetTickCount64()))rc=10;
   if(!rc){
     const auto next=test(rich,true,"ordinary-richedit");
@@ -221,9 +278,9 @@ int wmain(){
     if(u.result!=Verdict::Ambiguous||admit(u,GetTickCount64()))rc=19;
     const auto non=test(button,true,"non-text-control");
     if(non.result!=Verdict::PropertyDenied||admit(non,GetTickCount64()))rc=20;
-    const auto wrong=sample(Ticket{edit,focus_epoch,true});
+    const auto wrong=sampler.sample(Ticket{edit,focus_epoch,true});
     if(wrong.result!=Verdict::FocusDenied||admit(wrong,GetTickCount64()))rc=21;
-    const auto outside=sample(Ticket{GetDesktopWindow(),focus_epoch,true});
+    const auto outside=sampler.sample(Ticket{GetDesktopWindow(),focus_epoch,true});
     if(outside.result!=Verdict::OwnerDenied||admit(outside,GetTickCount64()))rc=22;
   }
   DestroyWindow(root);FreeLibrary(richlib);
