@@ -258,5 +258,6 @@ Chrome/Chromium 106+ document IDs bind a click to a single top-level document an
 the focused element before preferences are loaded. Same-origin navigation,
 focus drift and a second action during pending activation fail closed. No field
 value is read for this proof, no extra permissions are requested, and the short
-reference is never stored. Reload the page and explicitly click again if
-activation is refused.
+reference is never stored. Wait for the prior stop to finish before explicitly
+arming a fresh field; rapid additional clicks while it is stopping are ignored.
+Refused activation never needs broader browser permissions.

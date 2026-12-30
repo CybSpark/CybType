@@ -35,7 +35,13 @@ def main():
                              ("style.css", "--")]:
             with urllib.request.urlopen(base + path, timeout=5) as response:
                 assert response.status == 200
-                assert "connect-src 'none'" in response.headers["Content-Security-Policy"]
+                policy=response.headers["Content-Security-Policy"]
+                directives={parts[0]:parts[1:] for raw in policy.split(";") if (parts:=raw.strip().split())}
+                for directive in ("default-src","connect-src","form-action","base-uri","frame-ancestors"):
+                    assert directives[directive]==["'none'"]
+                for directive in ("script-src","style-src"):
+                    assert directives[directive]==["'self'"]
+                assert "'unsafe-inline'" not in policy and "'unsafe-eval'" not in policy
                 assert response.headers["Cross-Origin-Resource-Policy"] == "same-origin"
                 assert response.headers["X-Frame-Options"] == "DENY"
                 assert marker in response.read().decode("utf-8")
