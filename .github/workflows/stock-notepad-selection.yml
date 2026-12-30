@@ -1,0 +1,28 @@
+name: Stock Windows Notepad selected-word research
+on:
+  workflow_dispatch:
+  push:
+    branches: [preview/word-unified]
+    paths:
+      - 'research/stock-notepad/**'
+      - '.github/workflows/stock-notepad-selection.yml'
+permissions:
+  contents: read
+jobs:
+  isolated:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: research\stock-notepad\build.cmd
+        shell: cmd
+      - name: Actual owned synthetic Notepad, ordinary keyboard, no TSF registration
+        shell: pwsh
+        run: |
+          $probe = (Resolve-Path research/stock-notepad/dist/stock_notepad_selection.exe).Path
+          $p = Start-Process -FilePath $probe -PassThru -NoNewWindow
+          if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'Synthetic probe timed out' }
+          if ($p.ExitCode -eq 77) { throw 'Real stock Notepad selection not verified; see exact skip reason' }
+          if ($p.ExitCode -ne 0) { throw "Synthetic stock Notepad selection failed: $($p.ExitCode)" }
