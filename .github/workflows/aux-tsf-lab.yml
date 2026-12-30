@@ -1,0 +1,87 @@
+name: Auxiliary TSF coexistence lab
+on:
+  push:
+    branches: [research/stock-system-input]
+    paths:
+      - 'research/stock-system-input/aux_tsf_*'
+      - 'research/stock-system-input/build-aux.cmd'
+      - '.github/workflows/aux-tsf-lab.yml'
+permissions:
+  contents: read
+jobs:
+  coexistence:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: research\stock-system-input\build-aux.cmd
+        shell: cmd
+      - name: Observe stock keyboards and inert process-local auxiliary TSF candidate
+        shell: pwsh
+        run: |
+          if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Disposable hosted Windows runner required'}
+          $list=New-WinUserLanguageList 'en-US'
+          $list.Add('ru-RU')
+          Set-WinUserLanguageList -LanguageList $list -Force
+          function Check-Stock([string]$stage) {
+            $tips=@((Get-WinUserLanguageList) | ForEach-Object {$_.InputMethodTips})
+            Write-Host "${stage}: $($tips -join ',')"
+            return ($tips.Count -eq 2 -and $tips -contains '0409:00000409' -and $tips -contains '0419:00000419')
+          }
+          if(!(Check-Stock 'before')){throw 'Stock baseline not established'}
+          $dir=Join-Path $env:RUNNER_TEMP 'cyb-aux-stage'
+          New-Item -ItemType Directory -Path $dir -ErrorAction Stop | Out-Null
+          $exe=(Resolve-Path research/stock-system-input/dist/aux_tsf_probe.exe).Path
+          $labKey='HKCU:\Software\Classes\CLSID\{E39FA5B1-C0AD-4595-95CD-5E04DC32C2A1}'
+          if(Test-Path $labKey){throw 'Unique COM lab key already exists; refuse overwrite'}
+          $p=$null
+          $stages=@()
+          $denied=$false
+          try {
+            $p=Start-Process -FilePath $exe -ArgumentList ('"'+$dir+'"') -PassThru -NoNewWindow -RedirectStandardOutput auxiliary-lab.txt -RedirectStandardError auxiliary-lab-errors.txt
+            $end=(Get-Date).AddSeconds(65)
+            while(!$p.HasExited -and (Get-Date) -lt $end) {
+              foreach($stage in @('registered','active-en','active-ru')) {
+                if($stage -notin $stages -and (Test-Path (Join-Path $dir "$stage.ready"))) {
+                  $stages += $stage
+                  if(Check-Stock $stage){New-Item -ItemType File -Path (Join-Path $dir "$stage.ok") | Out-Null}
+                  else {
+                    $denied=$true
+                    New-Item -ItemType File -Path (Join-Path $dir 'deny') | Out-Null
+                    break
+                  }
+                }
+              }
+              Start-Sleep -Milliseconds 50
+            }
+            if(!$p.HasExited){
+              New-Item -ItemType File -Force -Path (Join-Path $dir 'deny') | Out-Null
+              if(!$p.WaitForExit(15000)){$p.Kill();throw 'Owned lab timed out after cleanup grace period'}
+            }
+            Get-Content auxiliary-lab.txt,auxiliary-lab-errors.txt
+            $code=$p.ExitCode
+            if(!(Check-Stock 'after')){throw 'Stock profiles unexpectedly changed'}
+            if(Test-Path $labKey){throw 'Unique COM class was not cleaned by probe'}
+            if($code -eq 0 -and !$denied -and $stages.Count -eq 3 -and (Select-String -Quiet -SimpleMatch 'PASS: inert auxiliary TSF' auxiliary-lab.txt)){
+              Write-Host 'PASS: observed coexistence and exactly two stock keyboards before, during and after.'
+            } elseif($code -ge 20 -and $code -le 23 -and (Select-String -Quiet -SimpleMatch 'RESULT: hypothesis-not-proven' auxiliary-lab.txt)){
+              Write-Host "CONCLUSION: auxiliary TSF coexistence not proven (stage $code); no positive acceptance."
+            } else {throw "Fixture error $code; no positive acceptance"}
+          } finally {
+            if($p -and !$p.HasExited){
+              New-Item -ItemType File -Force -Path (Join-Path $dir 'deny') | Out-Null
+              if(!$p.WaitForExit(15000)){$p.Kill()}
+            }
+            # Only the unique disposable CI COM key, never a user class/profile.
+            if(Test-Path $labKey){Remove-Item -LiteralPath $labKey -Recurse -Force}
+          }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: auxiliary-coexistence-report-only
+          path: |
+            auxiliary-lab.txt
+            auxiliary-lab-errors.txt
+          if-no-files-found: warn
